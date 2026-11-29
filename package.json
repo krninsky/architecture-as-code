@@ -22,6 +22,14 @@
         "calm-plugins/vscode",
         "calm-guard",
         "calm-guard/docs",
+        "calm-studio/apps/studio",
+        "calm-studio/packages/calm-core",
+        "calm-studio/packages/calmscript",
+        "calm-studio/packages/extensions",
+        "calm-studio/packages/github-action",
+        "calm-studio/packages/mcp-server",
+        "calm-studio/packages/vscode-extension",
+        "calm-studio/packages/web-component",
         "docs"
     ],
     "scripts": {
