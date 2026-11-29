@@ -178,7 +178,7 @@ class TestGitHubPatternStoreShould {
 
         when(cloneManager.getRepoForNamespace("finos")).thenReturn("finos/architecture-as-code");
         when(cloneManager.getBranchForNamespace("finos")).thenReturn("main");
-        when(versionService.getFileVersions("finos/architecture-as-code", "main", "patterns/event-driven.json"))
+        when(versionService.getFileVersions("finos/architecture-as-code", "main", Path.of("patterns/event-driven.json").toString()))
                 .thenReturn(List.of("abc1234", "def5678"));
 
         String stem = "event-driven";
@@ -228,7 +228,7 @@ class TestGitHubPatternStoreShould {
         when(registryService.getSnapshot()).thenReturn(snapshot);
 
         when(cloneManager.getRepoForNamespace("finos")).thenReturn("finos/repo");
-        when(versionService.getFileAtVersion("finos/repo", "patterns/event-driven.json", "abc1234"))
+        when(versionService.getFileAtVersion("finos/repo", Path.of("patterns/event-driven.json").toString(), "abc1234"))
                 .thenReturn("{\"nodes\":[{\"name\":\"old\"}]}");
 
         String stem = "event-driven";

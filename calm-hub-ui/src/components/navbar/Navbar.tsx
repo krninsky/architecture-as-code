@@ -7,6 +7,7 @@ import { ThemeToggle } from './ThemeToggle.js';
 import { useTheme } from '../../theme/useTheme.js';
 import { UserMenu } from '../user-menu/UserMenu.js';
 import { isAuthServiceEnabled } from '../../authService.js';
+import { CalmStudioLink } from '../calm-studio-link/CalmStudioLink.js';
 import { useUiConfig } from '../ui-config/UiConfigContext.js';
 import { EnvironmentPill } from './EnvironmentPill.js';
 import { BrandLockup } from '../branding/BrandLockup.js';
@@ -92,6 +93,10 @@ export function Navbar({ storage }: NavbarProps = {}) {
                 {/* Portal target for page-level actions (e.g. the diagram's
                     view-options menu), always visible across breakpoints. */}
                 <div id="navbar-actions" className="flex items-center" />
+                <CalmStudioLink
+                    label="Studio"
+                    className="btn btn-ghost btn-sm text-primary shrink-0"
+                />
                 <ThemeToggle theme={theme} onToggle={toggleTheme} />
                 <div className="hidden lg:flex items-center">
                     <GlobalSearchBar />

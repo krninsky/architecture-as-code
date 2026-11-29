@@ -4,6 +4,7 @@ import { UserAccessContext } from '../../admin/context/UserAccessContext.js';
 import { useUiConfig } from '../ui-config/UiConfigContext.js';
 import { ExtensionMenuGroup } from '../navbar/ExtensionMenuGroup.js';
 import { MenuInfo } from '../navbar/MenuInfo.js';
+import { CalmStudioLink } from '../calm-studio-link/CalmStudioLink.js';
 import { extensionsHeading, useNavigationSettings } from './navigation-settings.js';
 
 function menuNavClass({ isActive }: { isActive: boolean }) {
@@ -30,6 +31,9 @@ export function NavigationMenu({ onNavigate }: NavigationMenuProps) {
                     <NavLink to="/" className={menuNavClass} onClick={onNavigate} end>
                         Home
                     </NavLink>
+                </li>
+                <li>
+                    <CalmStudioLink className="w-full flex items-center px-4 py-3 text-left hover:bg-base-200 active:bg-base-200" onClick={onNavigate} />
                 </li>
                 {showAdminLink && (
                     <li>

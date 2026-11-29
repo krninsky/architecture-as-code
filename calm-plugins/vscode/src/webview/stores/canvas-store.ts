@@ -15,6 +15,12 @@ export interface DrillEntry {
     readonly?: boolean;
 }
 
+export interface UpdateInfo {
+    nodeId: string;
+    currentSha: string;
+    latestSha: string;
+}
+
 export interface CanvasState {
     nodes: Node[];
     edges: Edge[];
@@ -32,6 +38,8 @@ export interface CanvasState {
     standardNodes: unknown[];
     loadedPatterns: unknown[];
     hubLoading: boolean;
+    packRevision: number;
+    availableUpdates: UpdateInfo[];
 
     // Actions
     setNodes: (nodes: Node[]) => void;
@@ -67,6 +75,8 @@ export const useCanvasStore = create<CanvasState>((set) => ({
     standardNodes: [],
     loadedPatterns: [],
     hubLoading: false,
+    packRevision: 0,
+    availableUpdates: [],
 
     setNodes: (nodes) => set({ nodes }),
     setEdges: (edges) => set({ edges }),

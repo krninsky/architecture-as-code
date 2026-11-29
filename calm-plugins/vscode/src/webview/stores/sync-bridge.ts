@@ -25,6 +25,7 @@ type ModelUpdateCallback = (
 ) => void;
 type PatternsLoadedCallback = (patterns: unknown[]) => void;
 type StandardNodesLoadedCallback = (nodes: unknown[]) => void;
+type PacksLoadedCallback = (packs: unknown[]) => void;
 type DrillResultCallback = (
     json: string,
     label: string,
@@ -42,6 +43,7 @@ type DefinitionResolutionFailedCallback = (
 let modelUpdateCallback: ModelUpdateCallback | undefined;
 let patternsLoadedCallback: PatternsLoadedCallback | undefined;
 let standardNodesLoadedCallback: StandardNodesLoadedCallback | undefined;
+let packsLoadedCallback: PacksLoadedCallback | undefined;
 let drillResultCallback: DrillResultCallback | undefined;
 let definitionResolvedCallback: DefinitionResolvedCallback | undefined;
 let definitionResolutionFailedCallback: DefinitionResolutionFailedCallback | undefined;
@@ -97,6 +99,9 @@ export function setStandardNodesLoadedCallback(
 ): void {
     standardNodesLoadedCallback = cb;
 }
+export function setPacksLoadedCallback(cb: PacksLoadedCallback): void {
+    packsLoadedCallback = cb;
+}
 export function setDrillResultCallback(cb: DrillResultCallback): void {
     drillResultCallback = cb;
 }
@@ -135,6 +140,9 @@ export function initBridge(): void {
                     break;
                 case 'standardNodesLoaded':
                     standardNodesLoadedCallback?.(msg.nodes);
+                    break;
+                case 'packsLoaded':
+                    packsLoadedCallback?.(msg.packs);
                     break;
                 case 'drillResult':
                     drillResultCallback?.(

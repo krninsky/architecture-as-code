@@ -4,6 +4,7 @@ import * as nodePath from 'path';
 import { getWebviewHtml } from './html-provider';
 import { SyncCoordinator } from '../services/sync-coordinator';
 import { WorkspaceAssetService } from '../services/workspace-asset-service';
+import { PackLoaderService } from '../services/pack-loader-service';
 import { DiagramExportService } from '../services/diagram-export-service';
 import { HubClient, describeHubError, tagsFromIdentity, type Tags } from '../services/hub-client';
 import { HubAssetService, type HubNamespace } from '../services/hub-asset-service';
@@ -52,6 +53,7 @@ export class CanvasPanel {
     private editorViewColumn: vscode.ViewColumn = vscode.ViewColumn.One;
     private syncCoordinator = new SyncCoordinator();
     private assetService: WorkspaceAssetService | undefined;
+    private packLoader: PackLoaderService;
     private exportService = new DiagramExportService();
     private hubClient: HubClient | undefined;
     private hubAssetService: HubAssetService | undefined;
@@ -82,6 +84,12 @@ export class CanvasPanel {
             `[CanvasPanel] constructor, workspaceRoot: ${workspaceRoot}`
         );
         this.assetService = new WorkspaceAssetService(workspaceRoot);
+        this.packLoader = new PackLoaderService(context, outputChannel);
+        this.packLoader.load();
+        this.packLoader.registerWatchers(() => {
+            this.packLoader.load();
+            this.sendPacks();
+        });
         this.controlAssetService = new ControlAssetService(
             undefined,
             () => this.assetService?.getControls() ?? []
@@ -237,6 +245,7 @@ export class CanvasPanel {
         this.fileWatcher?.dispose();
         this.syncCoordinator.dispose();
         this.assetService?.dispose();
+        this.packLoader.dispose();
         for (const d of this.disposables) d.dispose();
         this.disposables = [];
         for (const cb of this.disposeCallbacks) cb();
@@ -254,6 +263,7 @@ export class CanvasPanel {
                     `[CanvasPanel] Webview ready. scanReady=${this.scanReady}`
                 );
                 this.sendInitialData();
+                this.sendPacks();
                 // Load Hub cache on ready so palette appears instantly
                 if (this.hubClient && this.hubAssetService && this.hubBaseHash) {
                     this.shaCache.getPalette(this.hubBaseHash).then((cached) => {
@@ -409,6 +419,20 @@ export class CanvasPanel {
         return this.editorViewColumn;
     }
 
+    private sendPacks(): void {
+        const packs = this.packLoader.getPacks();
+        this.log.appendLine(
+            `[CanvasPanel] Sending ${packs.length} extension packs to webview`
+        );
+        this.postMessage({ type: 'packsLoaded', packs });
+    }
+
+    /**
+     * Restore a breadcrumb level. `index === 0` (or a missing filePath) returns
+     * to the root document; any deeper index reloads the file at `filePath`.
+     * Uses `modelUpdated` (not `drillResult`) so the webview does not re-push
+     * onto its own drill stack — it has already truncated on navigate.
+     */
     private async handleDrillUp(
         index: number,
         filePath?: string,

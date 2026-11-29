@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { initAllPacks, getAllPacks, type PackDefinition, type NodeTypeEntry } from '@finos/calm-diagram/packs';
 import { standardIdentity, standardKey } from '../../extension/services/standard-identity';
+import { useCanvasStore } from '../stores/canvas-store';
 import { theme, tint } from '../canvas/theme-colors';
 
 initAllPacks();
@@ -24,6 +25,7 @@ interface NodePaletteProps {
 }
 
 export function NodePalette({ standardNodes, hubLoading }: NodePaletteProps) {
+    const packRevision = useCanvasStore((s) => s.packRevision);
     const [searchQuery, setSearchQuery] = useState('');
     const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ containers: true, infra: true, hub: false });
 
@@ -42,7 +44,7 @@ export function NodePalette({ standardNodes, hubLoading }: NodePaletteProps) {
             })).filter((p) => p.nodes.length > 0);
         }
         return filtered;
-    }, []);
+    }, [packRevision]);
 
     const lowerQuery = searchQuery.toLowerCase().trim();
     const isSearching = lowerQuery.length > 0;

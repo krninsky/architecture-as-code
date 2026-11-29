@@ -35,7 +35,7 @@ export { CalmHubDocumentLoader } from './document-loader/calmhub-document-loader
 export { DirectUrlDocumentLoader } from './document-loader/direct-url-document-loader.js';
 export { MultiStrategyDocumentLoader } from './document-loader/multi-strategy-document-loader.js';
 export { buildBrowserDocumentLoader, type BrowserDocumentLoaderOptions } from './document-loader/browser-document-loader.js';
-export { generate, type GenerateOptions } from './commands/generate/generate-core.js';
+export { generate, generateArchitecture, type GenerateOptions } from './commands/generate/generate-core.js';
 export { extractOptions, selectChoices, CalmChoice, CalmOption } from './commands/generate/components/options.js';
 export {
     diffDocuments,

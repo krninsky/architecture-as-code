@@ -175,7 +175,7 @@ class TestGitHubArchitectureStoreShould {
 
         when(cloneManager.getRepoForNamespace("finos")).thenReturn("finos/architecture-as-code");
         when(cloneManager.getBranchForNamespace("finos")).thenReturn("main");
-        when(versionService.getFileVersions("finos/architecture-as-code", "main", "architectures/test.json"))
+        when(versionService.getFileVersions("finos/architecture-as-code", "main", Path.of("architectures/test.json").toString()))
                 .thenReturn(List.of("abc1234", "def5678"));
 
         String stem = "test-arch";
@@ -225,7 +225,7 @@ class TestGitHubArchitectureStoreShould {
         when(registryService.getSnapshot()).thenReturn(snapshot);
 
         when(cloneManager.getRepoForNamespace("finos")).thenReturn("finos/repo");
-        when(versionService.getFileAtVersion("finos/repo", "architectures/test.json", "abc1234"))
+        when(versionService.getFileAtVersion("finos/repo", Path.of("architectures/test.json").toString(), "abc1234"))
                 .thenReturn("{\"nodes\":[{\"name\":\"old\"}]}");
 
         String stem = "test-arch";

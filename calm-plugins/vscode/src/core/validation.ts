@@ -20,14 +20,16 @@ import addFormats from 'ajv-formats';
 import type { CalmArchitecture, CalmRelationship } from './types.js';
 import { getRelationshipVariant, getReferencedNodeIds } from './helpers.js';
 
-import calmSchema from '@finos/calm-schema/schema/calm.json' with { type: 'json' };
-import coreSchema from '@finos/calm-schema/schema/core.json' with { type: 'json' };
-import controlSchema from '@finos/calm-schema/schema/control.json' with { type: 'json' };
-import controlRequirementSchema from '@finos/calm-schema/schema/control-requirement.json' with { type: 'json' };
-import interfaceSchema from '@finos/calm-schema/schema/interface.json' with { type: 'json' };
-import flowSchema from '@finos/calm-schema/schema/flow.json' with { type: 'json' };
-import evidenceSchema from '@finos/calm-schema/schema/evidence.json' with { type: 'json' };
-import unitsSchema from '@finos/calm-schema/schema/units.json' with { type: 'json' };
+// Import attributes (`with { type: 'json' }`) trip Vite's JSON plugin on Windows
+// (`File: [object Object]`). Bundler resolution + resolveJsonModule is enough.
+import calmSchema from '@finos/calm-schema/schema/calm.json';
+import coreSchema from '@finos/calm-schema/schema/core.json';
+import controlSchema from '@finos/calm-schema/schema/control.json';
+import controlRequirementSchema from '@finos/calm-schema/schema/control-requirement.json';
+import interfaceSchema from '@finos/calm-schema/schema/interface.json';
+import flowSchema from '@finos/calm-schema/schema/flow.json';
+import evidenceSchema from '@finos/calm-schema/schema/evidence.json';
+import unitsSchema from '@finos/calm-schema/schema/units.json';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 

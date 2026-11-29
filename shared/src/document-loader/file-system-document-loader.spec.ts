@@ -1,5 +1,6 @@
 import { SchemaDirectory } from '../schema-directory';
 import { fs, vol } from 'memfs';
+import path from 'path';
 import { FileSystemDocumentLoader, isLocalPath, isRelativePath } from './file-system-document-loader';
 import { DocumentLoadError } from './document-loader';
 
@@ -72,21 +73,21 @@ describe('file-system-document-loader', () => {
 
     it('resolves absolute path when resolvePath is called with relative path and basePath', () => {
         const loader = new FileSystemDocumentLoader(['test_fixtures'], false, '/project');
-        expect(loader.resolvePath('subdir/file.json')).toBe('/project/subdir/file.json');
+        expect(loader.resolvePath('subdir/file.json')).toBe(path.join('/project', 'subdir', 'file.json'));
     });
 
     it('reports a missing local file as a non-recoverable ENOENT error', async () => {
         const thrown = await fileSystemDocumentLoader.loadMissingDocument('missing.json', 'architecture').catch((e) => e);
         expect(thrown).toBeInstanceOf(DocumentLoadError);
         expect(thrown).toMatchObject({ recoverable: false });
-        expect(thrown.message).toMatch(/^ENOENT: no such file or directory, open '\/missing\.json'$/);
+        expect(thrown.message).toBe(`ENOENT: no such file or directory, open '${path.resolve('missing.json')}'`);
     });
 
     it('reports a missing file under the base path with its resolved path', async () => {
         const loader = new FileSystemDocumentLoader(['test_fixtures'], false, '/project');
         const thrown = await loader.loadMissingDocument('standards/missing.json', 'standard').catch((e) => e);
         expect(thrown).toMatchObject({ recoverable: false });
-        expect(thrown.message).toContain('\'/project/standards/missing.json\'');
+        expect(thrown.message).toContain(`'${path.join('/project', 'standards', 'missing.json')}'`);
     });
 
     it('reports invalid JSON in a local file as non-recoverable and names the file', async () => {
@@ -94,7 +95,7 @@ describe('file-system-document-loader', () => {
         const thrown = await fileSystemDocumentLoader.loadMissingDocument('broken.json', 'architecture').catch((e) => e);
         expect(thrown).toBeInstanceOf(DocumentLoadError);
         expect(thrown).toMatchObject({ recoverable: false });
-        expect(thrown.message).toMatch(/^\/broken\.json is not valid JSON: /);
+        expect(thrown.message.startsWith(`${path.resolve('broken.json')} is not valid JSON: `)).toBe(true);
         expect(thrown.cause).toBeInstanceOf(SyntaxError);
     });
 

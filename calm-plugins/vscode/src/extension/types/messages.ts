@@ -26,6 +26,7 @@ export type ExtToWebviewMessage =
     | { type: 'hubLoading'; loading: boolean }
     | { type: 'patternsLoaded'; patterns: unknown[] }
     | { type: 'standardNodesLoaded'; nodes: unknown[] }
+    | { type: 'packsLoaded'; packs: unknown[] }
     | {
           type: 'drillResult';
           json: string;

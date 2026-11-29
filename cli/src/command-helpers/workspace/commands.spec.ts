@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Command } from 'commander';
+import path from 'path';
 import { CALM_NARRATIVE_DOCUMENT_TYPES_LIST } from '@finos/calm-models/types';
 import { setupWorkspaceCommands } from './commands';
 
@@ -184,7 +185,7 @@ describe('setupWorkspaceCommands', () => {
         it('should call ensureWorkspaceBundle with custom dir', async () => {
             await program.parseAsync(['node', 'test', 'workspace', 'init', 'my-ws', '--dir', '/custom/dir']);
             expect(mocks.ensureWorkspaceBundle).toHaveBeenCalledWith(
-                '/custom/dir',
+                path.resolve('/custom/dir'),
                 'my-ws'
             );
         });

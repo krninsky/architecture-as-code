@@ -3,6 +3,12 @@
 # Sandbox folder for AI agent working files (not for check-in)
 /sandbox/
 
+# CalmStudio portable distribution artifacts (built locally)
+/calm-studio/dist/
+
+# Local CodeAtlas index
+.codeatlas/
+
 # Docusaurus generated folders
 website/translated_docs/
 website/build/
@@ -71,3 +77,4 @@ test-results/
 conferences/qcon/scenario*/infrastructure/
 conferences/qcon/scenario*/generated/
 conferences/qcon/scenario*/generated-*/
+calm-suite/calm-studio/architecture-as-code.code-workspace

@@ -4,6 +4,7 @@ import { BrandLockup } from '../../../components/branding/BrandLockup.js';
 import { useNavigationSettings } from '../../../components/navigation/navigation-settings.js';
 import { IntroSearchBar } from './IntroSearchBar.js';
 import { IntroBrowse } from './IntroBrowse.js';
+import { CalmStudioLink } from '../../../components/calm-studio-link/CalmStudioLink.js';
 import { MyNamespaceCard } from './MyNamespaceCard.js';
 import { PersonalNamespaceControl } from '../../hooks/usePersonalNamespace.js';
 
@@ -22,6 +23,9 @@ export function IntroBody({ namespaceCounts, domainCounts, personalNamespace, th
 
             <div className="w-full flex justify-center mt-10 sm:mt-12">
                 <IntroSearchBar />
+            </div>
+            <div className="w-full flex justify-center mt-6">
+                <CalmStudioLink className="link link-primary text-sm font-medium" />
             </div>
             {personalNamespace && showNamespaces && (
                 <div className="w-full flex justify-center mt-14 sm:mt-16 empty:hidden">

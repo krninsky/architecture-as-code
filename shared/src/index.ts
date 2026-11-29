@@ -18,6 +18,13 @@ export {
 export { OutputFormat, ValidateOutputFormat } from './commands/validate/validate.js';
 export { runGenerate } from './commands/generate/generate.js';
 export {
+    generate,
+    generateArchitecture,
+    instantiate,
+    flattenAllOf,
+    type GenerateOptions,
+} from './commands/generate/generate-core.js';
+export {
     runDiff,
     formatDiff,
     detectDocumentType,
@@ -171,6 +178,5 @@ export {
 } from './commands/validate/validation-enrichment.js';
 export { InMemoryDocumentLoader } from './document-loader/in-memory-document-loader.js';
 export { buildBrowserDocumentLoader, type BrowserDocumentLoaderOptions } from './document-loader/browser-document-loader.js';
-export { generate, type GenerateOptions } from './commands/generate/generate-core.js';
 export { diffDocuments, diffTimeline, tryDetectDocumentType, type DiffDocumentsOptions } from './commands/diff/diff-core.js';
 export { BROWSER_COMMAND_SUPPORT, browserSupportFor, type BrowserCommandSupport, type BrowserOptionSupport } from './browser-capabilities.js';

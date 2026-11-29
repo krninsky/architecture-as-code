@@ -26,6 +26,7 @@ import {
     setPatternsLoadedCallback,
     setStandardNodesLoadedCallback,
     setHubLoadingCallback,
+    setPacksLoadedCallback,
     setDrillResultCallback,
     setDefinitionResolvedCallback,
     setDefinitionResolutionFailedCallback,
@@ -49,6 +50,11 @@ import { parseCALMData } from './transforms/calm-parser';
 import { updateInstances, hasSharedDrawings, pathOf } from './transforms/node-instances';
 import { resolveLiveSelectedNode } from './utils/live-selected-node';
 import { deleteDrawings, unparentDrawing, withIssueCounts, pastedNode, originalsOf } from './transforms/canvas-edits';
+import {
+    ensureSchemaOnFirstElement,
+    hasDocumentSchema,
+} from './utils/documentEnvelope';
+import { registerPack, resetRegistry, resolvePackNode, type PackDefinition } from '@finos/calm-diagram/packs';
 import { NodePalette } from './panels/NodePalette';
 import { EdgeProperties, hasSeparateReverseEdge } from './panels/EdgeProperties';
 import { InterfaceList } from './panels/InterfaceList';
@@ -172,8 +178,13 @@ function CanvasApp() {
             const currentNodes = pendingNodesRef.current ?? reactFlowInstance.getNodes();
             pendingNodesRef.current = null;
             const currentEdges = reactFlowInstance.getEdges();
-            const arch = flowToCalm(currentNodes, currentEdges, currentState.documentControls);
+            let arch = flowToCalm(currentNodes, currentEdges, currentState.documentControls);
             if (forReload) (arch.metadata as Record<string, unknown>)._layout = relayoutByPath(arch, currentNodes);
+            if (!hasDocumentSchema(arch) && arch.nodes.length > 0) {
+                const firstType = (currentNodes[0]?.data as { calmType?: string } | undefined)?.calmType;
+                arch = ensureSchemaOnFirstElement(arch, firstType);
+                setLastParsedArch(arch);
+            }
             const json = JSON.stringify(arch, null, 2);
             lastEmittedJson.current = json;
             notifyCanvasChanged(json);
@@ -325,6 +336,13 @@ function CanvasApp() {
         setPatternsLoadedCallback((p) => useCanvasStore.setState({ loadedPatterns: p as any }));
         setHubLoadingCallback((loading) => useCanvasStore.setState({ hubLoading: loading }));
         setStandardNodesLoadedCallback((n) => useCanvasStore.setState({ standardNodes: n as any }));
+        setPacksLoadedCallback((incoming) => {
+            const packs = incoming as PackDefinition[];
+            if (packs.length === 0) return;
+            resetRegistry();
+            for (const pack of packs) registerPack(pack);
+            useCanvasStore.setState({ packRevision: Date.now() });
+        });
         setDrillResultCallback((json, label, _filePath, readonly) => {
             undoStack.current = [];
             redoStack.current = [];
@@ -705,16 +723,29 @@ function CanvasApp() {
 
         if (!nodeType) return;
         const id = `${nodeType.replace(/[^a-zA-Z0-9]/g, '-')}-${Date.now()}`;
+        const packEntry = resolvePackNode(nodeType);
+        const metadata = packEntry?.defaults?.metadata
+            ? JSON.parse(JSON.stringify(packEntry.defaults.metadata))
+            : {};
+        const placeAsContainer = isContainer || packEntry?.isContainer === true;
 
-        if (isContainer) {
+        if (placeAsContainer) {
             setNodes((nds) => [...nds, {
                 id, type: 'container', position, width: 400, height: 300,
-                data: { label: nodeLabel || 'Container', calmId: id, calmType: nodeType, description: '', containerRole: 'default', containmentType: 'deployed-in' },
+                data: { label: nodeLabel || 'Container', calmId: id, calmType: nodeType, description: '', containerRole: 'default', containmentType: 'deployed-in', metadata },
             } as Node]);
         } else {
             setNodes((nds) => [...nds, {
                 id, type: resolveFlowNodeType(nodeType), position,
-                data: { label: nodeLabel || nodeType, calmId: id, calmType: nodeType, description: '', interfaces: [], metadata: {} },
+                data: {
+                    label: nodeLabel || nodeType,
+                    calmId: id,
+                    calmType: nodeType,
+                    description: '',
+                    interfaces: [],
+                    metadata,
+                    rectangleLayout: packEntry?.rectangleLayout === true,
+                },
             }]);
         }
         setTimeout(() => emitChange(true), 0);
