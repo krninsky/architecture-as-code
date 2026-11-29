@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
-import type { PackDefinition } from '../../packs/types';
+import type { PackDefinition } from '@finos/calm-diagram/packs';
 import {
     loadPacksFromDirectories,
     orderedPackDirectories,

@@ -4,7 +4,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { PackDefinition } from '../types.js';
+import type { PackDefinition } from '@finos/calm-diagram/packs';
 import { duplicateTypeIdWarnings, parsePackJson } from './parsePack.js';
 
 export interface PackLoadWarning {

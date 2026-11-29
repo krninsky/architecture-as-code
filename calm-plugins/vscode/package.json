@@ -2,7 +2,7 @@
   "name": "calm-vscode-plugin",
   "displayName": "CALM Canvas",
   "description": "Visual architecture editor for CALM models using ReactFlow",
-  "version": "0.9.0",
+  "version": "0.9.7",
   "publisher": "FINOS",
   "license": "Apache-2.0",
   "repository": {
@@ -20,11 +20,7 @@
   ],
   "activationEvents": [
     "workspaceContains:**/*.calm.json",
-    "workspaceContains:**/*.architecture.json",
-    "workspaceContains:**/*.template.json",
-    "workspaceContains:**/*.solution.json",
-    "workspaceContains:**/*.standard.json",
-    "workspaceContains:**/*.guideline.json"
+    "workspaceContains:**/*.architecture.json"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -39,6 +35,18 @@
         }
       },
       {
+        "command": "calm.connectToHub",
+        "title": "CALM: Connect to Hub"
+      },
+      {
+        "command": "calm.disconnectFromHub",
+        "title": "CALM: Disconnect from Hub"
+      },
+      {
+        "command": "calm.refreshFromHub",
+        "title": "CALM: Refresh from Hub"
+      },
+      {
         "command": "calm.importSvg",
         "title": "Import SVG as CALM Architecture",
         "category": "CALM"
@@ -49,28 +57,28 @@
         "command": "calm.openCanvas",
         "key": "ctrl+shift+k",
         "mac": "cmd+shift+k",
-        "when": "resourceFilename =~ /\\.(calm|architecture|template|solution|standard|guideline)\\.json$/"
+        "when": "resourceFilename =~ /\\.(calm|architecture)\\.json$/"
       }
     ],
     "menus": {
       "editor/title": [
         {
           "command": "calm.openCanvas",
-          "when": "resourceFilename =~ /\\.(calm|architecture|template|solution|standard|guideline)\\.json$/",
+          "when": "resourceFilename =~ /\\.(calm|architecture)\\.json$/",
           "group": "navigation"
         }
       ],
       "editor/context": [
         {
           "command": "calm.openCanvas",
-          "when": "resourceFilename =~ /\\.(calm|architecture|template|solution|standard|guideline)\\.json$/",
+          "when": "resourceFilename =~ /\\.(calm|architecture)\\.json$/",
           "group": "navigation"
         }
       ],
       "explorer/context": [
         {
           "command": "calm.openCanvas",
-          "when": "resourceFilename =~ /\\.(calm|architecture|template|solution|standard|guideline)\\.json$/",
+          "when": "resourceFilename =~ /\\.(calm|architecture)\\.json$/",
           "group": "navigation"
         },
         {
@@ -111,6 +119,21 @@
           },
           "default": [],
           "markdownDescription": "Extra directories of `*.extension.json` palette packs (absolute or workspace-relative). Loaded after workspace `extensions/` and `calm.externalAssetsPath/extensions`. Same pack `id` overwrites."
+        },
+        "calm.hub.url": {
+          "type": "string",
+          "default": "",
+          "description": "CalmHub endpoint URL (e.g. https://calmhub.example.com)"
+        },
+        "calm.hub.autoConnect": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically connect to CalmHub on startup when URL is configured"
+        },
+        "calm.hub.selectedNamespaces": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Selected Hub namespaces to show in the palette. Empty or not set shows all namespaces."
         }
       }
     }
@@ -123,9 +146,11 @@
     "package": "npm run build && npx @vscode/vsce package --no-dependencies",
     "vscode:prepublish": "npm run build",
     "test": "vitest run",
-    "lint": "eslint src/"
+    "lint": "eslint src/",
+    "changelog": "node ../../scripts/vscode-changelog.mjs"
   },
   "dependencies": {
+    "@finos/calm-diagram": "*",
     "@finos/calm-models": "file:../../calm-models",
     "@finos/calm-shared": "file:../../shared",
     "react": "^19.1.0",
@@ -133,7 +158,7 @@
     "reactflow": "^11.11.4",
     "html-to-image": "1.11.13",
     "yaml": "^2.7.0",
-    "@dagrejs/dagre": "^1.1.4",
+    "@dagrejs/dagre": "^3.1.3",
     "zustand": "^5.0.15",
     "ajv": "^8.17.0",
     "ajv-formats": "^3.0.0",
@@ -147,11 +172,12 @@
     "@tailwindcss/vite": "^4.1.0",
     "tailwindcss": "^4.1.0",
     "esbuild": "^0.25.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "@types/vscode": "^1.88.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "typescript": "^5.8.0",
-    "vitest": "^4.1.0",
+    "vitest": "^5.0.5",
     "@vscode/vsce": "^4.0.0",
     "@types/xml2js": "^0.4.14"
   }

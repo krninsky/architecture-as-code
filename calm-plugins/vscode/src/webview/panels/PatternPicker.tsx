@@ -1,17 +1,18 @@
 import React, { useState } from 'react';
+import type { StandardNodeDef } from '../../extension/services/workspace-asset-service';
+import { useCanvasStore } from '../stores/canvas-store';
 import { instantiateFromPattern } from './pattern-instantiation';
 
 interface PatternEntry { id: string; name: string; description: string; category: string; schema: unknown }
 
 interface PatternPickerProps {
     visible: boolean;
-    mode: 'new' | 'apply';
     patterns: PatternEntry[];
     onApply: (arch: any, patternId: string) => void;
     onClose: () => void;
 }
 
-export function PatternPicker({ visible, mode, patterns, onApply, onClose }: PatternPickerProps) {
+export function PatternPicker({ visible, patterns, onApply, onClose }: PatternPickerProps) {
     const [search, setSearch] = useState('');
     if (!visible) return null;
 
@@ -28,7 +29,8 @@ export function PatternPicker({ visible, mode, patterns, onApply, onClose }: Pat
     }
 
     const handleApply = (entry: PatternEntry) => {
-        const arch = instantiateFromPattern(entry.schema);
+        const standardNodes = useCanvasStore.getState().standardNodes as StandardNodeDef[];
+        const arch = instantiateFromPattern(entry.schema, standardNodes);
         onApply(arch, entry.id);
         onClose();
     };
@@ -37,7 +39,7 @@ export function PatternPicker({ visible, mode, patterns, onApply, onClose }: Pat
         <div style={overlayStyle}>
             <div style={modalStyle}>
                 <div style={headerStyle}>
-                    <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 600 }}>{mode === 'new' ? 'New from Pattern' : 'Apply Pattern'}</h3>
+                    <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 600 }}>Apply Pattern</h3>
                     <button onClick={onClose} style={closeBtnStyle}>&times;</button>
                 </div>
                 <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search patterns..." style={searchStyle} />

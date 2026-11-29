@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { IoShieldCheckmarkOutline } from 'react-icons/io5';
 import { ControlService } from '../../../service/control-service.js';
 import { ControlDetail } from '../../../model/control.js';
+import { withResourceIdentity } from '../../../model/search.js';
 import { colors } from '../../../theme/colors.js';
 import { ControlCard } from './ControlCard.js';
 
@@ -22,23 +23,17 @@ interface DomainPageProps {
  */
 export function DomainPage({ domain, controlCount }: DomainPageProps) {
     const controlService = useMemo(() => new ControlService(), []);
-    const [controls, setControls] = useState<ControlDetail[]>([]);
-    const [loading, setLoading] = useState(true);
+    const [loaded, setLoaded] = useState<{ domain: string; controls: ControlDetail[] } | null>(null);
+    const loading = loaded?.domain !== domain;
+    const controls = loading ? [] : loaded.controls;
 
     useEffect(() => {
         let cancelled = false;
-        setLoading(true);
-        setControls([]);
         controlService
             .fetchControlsForDomain(domain)
+            .catch((): ControlDetail[] => [])
             .then((result) => {
-                if (!cancelled) setControls(result);
-            })
-            .catch(() => {
-                if (!cancelled) setControls([]);
-            })
-            .finally(() => {
-                if (!cancelled) setLoading(false);
+                if (!cancelled) setLoaded({ domain, controls: result });
             });
         return () => {
             cancelled = true;
@@ -87,11 +82,11 @@ export function DomainPage({ domain, controlCount }: DomainPageProps) {
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                         {controls.map((control) => (
                             <ControlCard
-                                key={control.id}
+                                key={`${control.id}|${control.tags?.path ?? ''}|${control.tags?.variant ?? ''}`}
                                 name={control.title ?? control.name}
                                 description={control.description}
                                 controlId={control.id}
-                                href={`/${encodeURIComponent(domain)}/controls/${control.id}/detail`}
+                                href={withResourceIdentity(`/${encodeURIComponent(domain)}/controls/${encodeURIComponent(control.id)}/detail`, control.tags)}
                             />
                         ))}
                     </div>

@@ -136,7 +136,7 @@ Options:
   --timeline <file>             Path to the timeline file to validate. May be a file path or a URL.
   -s, --schema-directory <path> Path to the directory containing the meta schemas to use. (default: the bundled schemas)
   -c, --calm-hub-url <url>      URL to CalmHub to use when loading documents.
-  --assets-path <path>          Local path to CALM assets directory for resolving detailed-architecture CURIEs without a Hub
+  --assets-path <path>          Local path to CALM assets directory for resolving CURIEs without a Hub
   -u, --url-to-local-file-mapping <path>  Path to mapping file which maps URLs to local paths
   --strict                  When run in strict mode, the CLI will fail if any warnings are reported. (default: false)
   -f, --format <format>         The format of the output (choices: "json", "junit", "pretty", default: "json")
@@ -309,7 +309,7 @@ Generate files from a CALM model using a template bundle, a single file, or a di
 Options:
   -a, --architecture <path>               Path to the CALM model JSON file.
   -o, --output <path>                     Path to output directory.
-      --clear-output-directory            Completely delete the contents of the output path before generation.
+      --clear-output-directory            Clear the output directory before processing (default: false)
   -b, --bundle <path>                     Path to the template bundle directory.
   -t, --template <path>                   Path to a single .hbs or .md template file
   -d, --template-dir <path>               Path to a directory of .hbs/.md templates
@@ -323,7 +323,10 @@ Options:
 If the output directory exists, files will be modified if they already
 exist. Files that are not in the template bundle will be unmodified.
 The `--clear-output-directory` option changes this behaviour to delete all
-files and subdirectories from the output path first.
+files and subdirectories from the output directory first. `calm template --template`
+rejects `--clear-output-directory` when `--output` is a file, and the CLI refuses
+to clear a filesystem root or any directory that is or contains the current
+working directory, the architecture file, or the template/bundle path.
 
 ### Creating a Template Bundle
 
@@ -362,11 +365,12 @@ Generate a documentation website from your CALM model using a template or templa
 Options:
   -a, --architecture <path>               Path to the CALM model JSON file.
   -o, --output <path>                     Path to output directory.
-      --clear-output-directory            Completely delete the contents of the output path before generation.
+      --clear-output-directory            Clear the output directory before processing (default: false)
       --scaffold                          Generate scaffold only (templates with placeholders, no rendering).
   -t, --template <path>                   Path to a single .hbs or .md template file
   -d, --template-dir <path>               Path to a directory of .hbs/.md templates
   -u, --url-to-local-file-mapping <path>  Path to mapping file which maps URLs to local paths.
+      --c4-mapping <file|url>             C4 mapping for c4-diagram widgets. Defaults to c4.mapping in .calm-workspace/config.json, then the CALM Hub namespace default, then the default mapping
       --export-diagrams <svg|png>         Render mermaid diagrams to image files using a local Chromium-based browser (adds roughly 10-40s depending on diagram count).
       --browser-path <path>               Path to a Chromium-based browser executable, only needed if automatic detection fails.
       --diagram-render-timeout <ms>       Per-diagram render timeout in milliseconds, only used with --export-diagrams (default: 30000).
@@ -379,7 +383,11 @@ Options:
 If the output directory exists, files will be modified if they already
 exist. Other files will be unmodified.
 The `--clear-output-directory` option changes this behaviour to delete all
-files and subdirectories from the output path first.
+files and subdirectories from the output directory first. When `--template`
+is used with a file `--output` path, `--clear-output-directory` is rejected,
+and the CLI refuses to clear a filesystem root or any directory that is or
+contains the current working directory, the architecture file, or the
+template/bundle path.
 
 ### Two-Stage Workflow (Scaffold Mode)
 
@@ -452,7 +460,7 @@ This differs:
 
 ## CALM init-ai
 
-The `init-ai` command sets up AI-powered development assistance for CALM architecture modeling by configuring specialized prompt files with comprehensive tool prompts. At present four AI Assistant providers are supported: GitHub Copilot, Claude Code, AWS Kiro, and Codex.
+The `init-ai` command sets up AI-powered development assistance for CALM architecture modeling by configuring specialized prompt files with comprehensive tool prompts. At present six AI Assistant providers are supported: GitHub Copilot, Claude Code, AWS Kiro, Codex, IBM Bob, and OpenCode.
 
 ```shell
 calm init-ai --help
@@ -461,7 +469,7 @@ Usage: calm init-ai [options]
 Augment a git repository with AI assistance for CALM
 
 Options:
-  -p, --provider <provider>  AI provider to initialize (choices: "copilot", "kiro", "claude", "codex")
+  -p, --provider <provider>  AI provider to initialize (choices: "copilot", "kiro", "claude", "codex", "bob", "opencode")
   -d, --directory <path>     Target directory (defaults to current directory) (default: ".")
   -v, --verbose              Enable verbose logging. (default: false)
   -h, --help                 display help for command
@@ -487,7 +495,7 @@ calm init-ai -p <provider>
 calm init-ai -p <provider> --directory /path/to/your/calm-project
 ```
 
-This will create the necessary assistant-specific configuration files to enable CALM-specific AI assistance. Once set up, your selected assistant can use specialized CALM tools that understand schema requirements, validation rules, and best practices. For Codex, this creates a CALM skill under `.agents/skills/calm` and does not create or modify root `AGENTS.md`.
+This will create the necessary assistant-specific configuration files to enable CALM-specific AI assistance. Once set up, your selected assistant can use specialized CALM tools that understand schema requirements, validation rules, and best practices. For Codex, this creates a CALM skill under `.agents/skills/calm` and does not create or modify root `AGENTS.md`. For OpenCode, this creates a CALM skill under `.opencode/skills/finos-calm`.
 
 ### Tool Prompts
 
@@ -506,7 +514,7 @@ Each tool includes complete schema definitions, validation rules, realistic exam
 
 ## Diffing two CALM documents
 
-This command compares two versions of a CALM document and reports what changed between them. It works on **architectures**, **patterns**, and the moments of a **CALM timeline**, matching nodes and relationships by their `unique-id` and classifying each as added, removed, modified, or renamed. For two-document diffing, the document type is auto-detected; use `--type` to override detection.
+This command compares two versions of a CALM document and reports what changed between them. It works on **architectures**, **patterns**, and the moments of a **CALM timeline**, matching nodes and relationships by their `unique-id` and classifying each as added, removed, modified, or renamed. Architecture diffs also report flows, matched by `unique-id` and classified as added, removed, modified, or unchanged. For two-document diffing, the document type is auto-detected; use `--type` to override detection.
 
 ```shell
 % calm diff --help
@@ -545,6 +553,7 @@ CALM architecture diff
 ----------------------
 Nodes:         +1  -0  ~1  ↔0  =3
 Relationships: +1  -0  ~0  ↔0  =2
+Flows:         +0  -0  ~1  =1
 
 Nodes added:
   - audit-service
@@ -697,11 +706,14 @@ Usage: calm hub [command]
 Interact with CALM Hub
 
 Commands:
-  push [command]     Push a CALM document to CALM Hub
-  pull [command]     Pull a CALM document from CALM Hub
-  list [command]     List CALM Hub resources
-  create [command]   Create CALM Hub resources
-  help [command]     display help for command
+  push [command]                Push a CALM document to CALM Hub
+  pull [command]                Pull a CALM document from CALM Hub
+  list [command]                List CALM Hub resources
+  whoami [options]              Show your personal namespace in CALM Hub, and whether it exists
+  create [command]              Create CALM Hub resources
+  extensions [command]          List and describe the extensions that CALM Hub enabled
+  ext [options] <id> <command>  Run an extension command through CALM Hub and print the reply
+  help [command]                display help for command
 ```
 
 Every subcommand accepts `-c, --calm-hub-url <url>` (falls back to `calmHubUrl` in `~/.calm.json` if omitted).
@@ -711,13 +723,13 @@ Every subcommand accepts `-c, --calm-hub-url <url>` (falls back to `calmHubUrl` 
 Pushes a document whose `$id` contains a full CalmHub document ID (namespace, type, mapping slug, and version). The type in the `$id` must match the subcommand, or the push fails before it contacts CalmHub. By default, `push` **auto-bumps**: it computes a new version off the latest published release (or creates the mapping at `1.0.0` if it doesn't exist yet). If CalmHub holds only snapshots, it publishes the release of the highest snapshot, for example `1.0.0` for `1.0.0-SNAPSHOT`. CalmHub deletes `V-SNAPSHOT` when `V` is published, so push refuses to publish a version that has a snapshot unless the document's `$id` is already at that version. A document whose `$id` is at a `-SNAPSHOT` version is never bumped: it is pushed at that version and overwrites the snapshot in CalmHub, or is skipped if unchanged. `--change-type` and `--fail-if-modified` do not apply to it.
 
 ```
-calm hub push <architecture|pattern|standard|interface|flow|control-requirement|control-configuration> <file> [options]
+calm hub push <architecture|pattern|standard|interface|flow|timeline|control-requirement|control-configuration> <file> [options]
 ```
 
 | Option | Applies to | Description |
 |--------|------------|-------------|
-| `--name <name>` | `architecture`, `pattern`, `standard`, `interface`, `flow` | Overrides the document's `title` field in CalmHub (a flow's `name` field). |
-| `--description <description>` | `architecture`, `pattern`, `standard`, `interface`, `flow` | Overrides the document's `description` field. |
+| `--name <name>` | `architecture`, `pattern`, `standard`, `interface`, `flow`, `timeline` | Overrides the document's `title` field in CalmHub (a flow's `name` field). |
+| `--description <description>` | `architecture`, `pattern`, `standard`, `interface`, `flow`, `timeline` | Overrides the document's `description` field. |
 | `-c, --calm-hub-url <url>` | all | CalmHub instance to push to. |
 | `-f, --format <format>` | all | Output format: `json` (default) or `pretty`. |
 | `-t, --change-type <type>` | all | Version bump type when auto-bumping: `patch` (default), `minor`, or `major`. |
@@ -732,6 +744,7 @@ calm hub push pattern ./patterns/microservice-pattern.json --fail-if-modified
 
 calm hub push interface ./interfaces/payment-api.interface.json
 calm hub push flow ./flows/payment-processing.flow.json
+calm hub push timeline ./timelines/roadmap.timeline.json
 
 # Control documents don't take --name/--description
 calm hub push control-requirement ./controls/encryption-at-rest.requirement.json
@@ -745,13 +758,13 @@ The local document is normalised the same way CalmHub stores it before comparing
 Pulls a specific (or latest) version of a resource from CalmHub.
 
 ```
-calm hub pull <architecture|pattern|standard|interface|flow|control-requirement|control-configuration> [options]
+calm hub pull <architecture|pattern|standard|interface|flow|timeline|control-requirement|control-configuration> [options]
 ```
 
 | Option | Applies to | Description |
 |--------|------------|-------------|
-| `--namespace <namespace>` | `architecture`, `pattern`, `standard`, `interface`, `flow` (required) | Source namespace. |
-| `-m, --mapping <mapping>` | `architecture`, `pattern`, `standard`, `interface`, `flow` (required) | Mapping slug of the document to pull. |
+| `--namespace <namespace>` | `architecture`, `pattern`, `standard`, `interface`, `flow`, `timeline` (required) | Source namespace. |
+| `-m, --mapping <mapping>` | `architecture`, `pattern`, `standard`, `interface`, `flow`, `timeline` (required) | Mapping slug of the document to pull. |
 | `--domain <domain>` | `control-requirement`, `control-configuration` (required) | Source domain. |
 | `--control-name <controlName>` | `control-requirement`, `control-configuration` (required) | Control name. |
 | `--config-name <configName>` | `control-configuration` (required) | Configuration name. |
@@ -763,6 +776,7 @@ calm hub pull <architecture|pattern|standard|interface|flow|control-requirement|
 calm hub pull architecture --namespace com.example --mapping payment-service --ver 2.1.0 -o ./payment-service.json
 calm hub pull interface --namespace com.example --mapping payment-api
 calm hub pull flow --namespace com.example --mapping payment-processing --ver 1.0.0
+calm hub pull timeline --namespace com.example --mapping roadmap --ver 1.0.0
 calm hub pull control-configuration --domain security --control-name encryption-at-rest --config-name default
 ```
 
@@ -771,12 +785,12 @@ calm hub pull control-configuration --domain security --control-name encryption-
 Lists resources of a given kind.
 
 ```
-calm hub list <architectures|patterns|standards|interfaces|flows|namespaces|domains|controls|control-configurations> [options]
+calm hub list <architectures|patterns|standards|interfaces|flows|timelines|namespaces|domains|controls|control-configurations> [options]
 ```
 
 | Option | Applies to | Description |
 |--------|------------|-------------|
-| `--namespace <namespace>` | `architectures`, `patterns`, `standards`, `interfaces`, `flows` | Target namespace (default: `"default"`). |
+| `--namespace <namespace>` | `architectures`, `patterns`, `standards`, `interfaces`, `flows`, `timelines` | Target namespace (default: `"default"`). |
 | `--domain <domain>` | `controls` (required), `control-configurations` (required) | Target domain. |
 | `--control-name <controlName>` | `control-configurations` (required) | Control name. |
 | `-c, --calm-hub-url <url>` | all | CalmHub instance. |
@@ -786,16 +800,30 @@ calm hub list <architectures|patterns|standards|interfaces|flows|namespaces|doma
 calm hub list architectures --namespace com.example
 calm hub list interfaces --namespace com.example
 calm hub list flows --namespace com.example
+calm hub list timelines --namespace com.example
 calm hub list namespaces
 calm hub list control-configurations --domain security --control-name encryption-at-rest
 ```
 
+### Conventions
+
+A convention is versioned JSON that tools read, such as a `c4-mapping`. A convention has no `$id`, so the commands take the convention type and `--namespace`. `push convention` finds the convention by its name, which defaults to the convention's `unique-id`. A new name creates the convention at `1.0.0`. A known name gets the next version (see `--change-type`), or is skipped when the content is unchanged. `--set-default` also makes the pushed version the namespace default, which child namespaces inherit. It needs namespace admin.
+
+`pull convention` without `--id` pulls the default that applies to the namespace, which can come from a parent namespace. It writes the convention JSON to stdout, and on stderr it says where the default comes from.
+
+```shell
+calm hub push convention c4-mapping ./acme-c4-mapping.json --namespace org --set-default
+calm hub list conventions c4-mapping --namespace org
+calm hub pull convention c4-mapping --namespace org.payments            # the namespace default
+calm hub pull convention c4-mapping --namespace org --id 1 --ver 1.0.0
+```
+
 ### `calm hub create`
 
-Creates a new namespace or domain.
+Creates a new namespace or domain, or your personal namespace.
 
 ```
-calm hub create <namespace|domain> [options]
+calm hub create <namespace|domain|my-namespace> [options]
 ```
 
 | Option | Applies to | Description |
@@ -808,6 +836,43 @@ calm hub create <namespace|domain> [options]
 ```shell
 calm hub create namespace --name com.example --description "Example org namespace"
 calm hub create domain --name security
+```
+
+`calm hub create my-namespace` creates your personal namespace when the CALM Hub operator has turned on personal namespaces. It takes only `-c` and `-f`, and does nothing if you already own the namespace.
+
+### `calm hub whoami`
+
+Shows your personal namespace and whether it exists, is yours, or is held by another user. Takes `-c` and `-f`.
+
+```shell
+calm hub whoami --format pretty
+```
+
+### `calm hub extensions` and `calm hub ext`
+
+Run the commands of the extensions that a CalmHub operator enabled. The commands are fixed, so `--help` works without a CalmHub. An extension command runs only under `calm hub ext <id>`, so it cannot replace a built-in command.
+
+```
+calm hub extensions list [options]
+calm hub extensions describe <id> [command] [options]
+calm hub ext <id> <command> [--input <file|->] [--arg key=value]... [--timeout <seconds>] [options]
+```
+
+| Option | Applies to | Description |
+|--------|------------|-------------|
+| `--input <file>` | `ext` | JSON file with the command input object, or `-` for stdin. |
+| `--arg <key=value>` | `ext` | Sets a top-level input property. Repeatable, and overrides `--input`. The value gets the type that the input schema declares for the property. A number converts only when it is written as it is sent, so `0x10`, `1e3`, `1.0`, `NaN`, `Infinity` and an integer above 2^53 stay strings. It cannot set `__proto__`. If you repeat a key, only the last value stays: for an array, use `--arg k='["a","b"]'`. |
+| `--timeout <seconds>` | `ext` | Stops waiting for the reply, after a decimal number of seconds up to 2147483. With none, CalmHub ends the call at the `request-timeout-seconds` of the extension. A write can still complete after the CLI stops waiting. |
+| `-c, --calm-hub-url <url>` | all | CalmHub instance. |
+| `-f, --format <format>` | all | Output format: `json` (default) or `pretty`. For `ext`, it changes only the error format. |
+
+`ext` reads the command's route from CalmHub. Input properties that match a `{param}` in the route path fill the path. A value that fills the path must not be empty or `.`, or contain `..`, `/`, `\`, `%`, `@`, a look-alike of `/`, `\`, `.`, `%`, `@` or `;`, a code point whose NFKC form contains `/` or `\` (such as U+2100, `a/c`), a control character or a lone surrogate. A value that makes the path match another route of the extension is refused too. A query name or value must not contain a control character or a lone surrogate. `ext` refuses such a value before the call (see [the CLI hub docs](../docs/docs/calm-cli/hub.md#run-a-command)). The other properties go to the query for `GET` and `DELETE`, and to the JSON body for other methods. A number fills the path or query in plain notation, as for an MCP tool. CalmHub checks the route, the path and the scope, but not the input: the extension checks it. An error is printed with its body as CalmHub sent it. CalmHub sends a generic `502` in place of the reply when the extension refuses the connection, when the reply is too large, when the extension replies with a 3xx, 401, 407 or 5xx status, or when the reply has a content type that CalmHub does not pass on. It sends `504` when the connection or the reply takes too long.
+
+```shell
+calm hub extensions list -f pretty
+calm hub extensions describe example-services list-services
+calm hub ext example-services list-services --arg namespace=finos
+echo '{"namespace":"finos","name":"payments"}' | calm hub ext example-services add-service --input -
 ```
 
 ## CALM Workspace
@@ -867,7 +932,7 @@ To restore a removed narrative document without creating a new CalmHub document,
 
 **JSON document `$id` handling.** For JSON mapping documents, `add` inspects the file's CalmHub `$id`:
 - **No `$id`** → you are prompted interactively to build one from its components (see below); the `$id` is written into the file and the document is added.
-- **Conformant `$id`** → left untouched; the manifest namespace is derived from it. The document type must agree with the `$id`, or `add` fails and adds nothing: for a namespace resource, `push` and `bump` use the type in the `$id`, but `check` validates by the manifest type. The `$id` types map to `pattern`, `architecture`, `flow`, `schema` (standards), `interface` and `control` (requirements and configurations). A `timeline` or `adr` has no `$id` type of its own, so it is added with a warning that `push` and `bump` use the type in its `$id`.
+- **Conformant `$id`** → left untouched; the manifest namespace is derived from it. The document type must agree with the `$id`, or `add` fails and adds nothing: for a namespace resource, `push` and `bump` use the type in the `$id`, but `check` validates by the manifest type. The `$id` types map to `pattern`, `architecture`, `flow`, `schema` (standards), `interface` and `control` (requirements and configurations). A `timeline` or `adr` has no CalmHub `$id` type of its own, so a conformant CalmHub `$id` is rejected as a type mismatch.
 - **Non-conformant `$id`** → left as-is; a warning is printed and the document is still tracked, but it cannot be pushed to CalmHub until the `$id` is fixed (silently rewriting it would lose data for types that don't use CalmHub URLs, e.g. `adr`, `timeline`).
 
 **Manifest name resolution** (when `--id` is not given): the `title` field from the JSON file (`name` for a flow with no `title`) or Markdown frontmatter, else an interactive prompt.
@@ -914,7 +979,7 @@ control requirement:   $BASE_URL/calm/domains/$DOMAIN/controls/$CONTROL/requirem
 control configuration: $BASE_URL/calm/domains/$DOMAIN/controls/$CONTROL/configurations/$CONFIG/versions/$VERSION
 ```
 
-where `$TYPE` is one of `patterns`, `architectures`, `flows`, `standards`, `interfaces`. When the document type fixes the resource type (for example `flow` gives `flows`), the scope and resource type are not asked. A `control` document is asked only whether it is a requirement or a configuration.
+where `$TYPE` is one of `patterns`, `architectures`, `flows`, `standards`, `interfaces`. When the document type fixes the resource type (for example `flow` gives `flows`), the scope and resource type are not asked. A `control` document is asked only whether it is a requirement or a configuration. A `timeline` or `adr` has no CalmHub resource type, so it asks only for a document id.
 
 #### `calm workspace push`
 
@@ -928,13 +993,16 @@ If a create request has an uncertain outcome, the entry stays pending and anothe
 - If you confirm that no document was created, run `calm workspace rm <workspace-id>`, then `calm workspace add <file> --id <workspace-id> --type <type> --namespace <namespace>`. Removal clears the pending entry and keeps the file. Re-adding starts at version `1.0.0`. Correct the Hub URL or connection problem before pushing again.
 
 ```
-calm workspace push [--calm-hub-url <url>] [--fail-if-modified]
+calm workspace push [--calm-hub-url <url>] [--fail-if-modified] [--base-url <url>]
 ```
 
 | Option | Description |
 |--------|-------------|
 | `--calm-hub-url <url>` | CalmHub base URL. If omitted, falls back to `calmHubUrl` in `~/.calm.json`. |
 | `--fail-if-modified` | Fail the push if a document that already exists in CalmHub at its declared version has changed on disk. Overrides `push.failIfModified` in the workspace config. |
+| `--base-url <url>` | The base URL each document's `$id` must start with. Defaults to the CalmHub URL, with trailing slashes removed. Set it when CalmHub's `calm.hub.base-url` is different from the URL you use to reach it, for example behind a proxy. |
+
+Push does not send a JSON mapping document whose `$id` base URL does not match, because CalmHub would reject it. It reports an error and the push fails.
 
 For each tracked document, push looks up the existing versions in CalmHub:
 - **Version does not exist** → creates it.
@@ -967,8 +1035,15 @@ calm workspace push --calm-hub-url http://localhost:8080
 Check whether any tracked document has changed on disk relative to CalmHub but has **not** been version-bumped. Intended as a CI/PR gate — it **exits non-zero** when a bump is required, so a PR cannot merge with unversioned changes.
 
 ```
-calm workspace check [--calm-hub-url <url>]
+calm workspace check [--calm-hub-url <url>] [--base-url <url>]
 ```
+
+| Option | Description |
+|--------|-------------|
+| `--calm-hub-url <url>` | CalmHub base URL. If omitted, falls back to `calmHubUrl` in `~/.calm.json`. |
+| `--base-url <url>` | The base URL each document's `$id` must start with. Defaults to the CalmHub URL. |
+
+`check` fails for each JSON mapping document whose `$id` base URL does not match, because CalmHub would reject it. A bump does not correct this, so `check` does not also report that document as needing a bump.
 
 A document is flagged when its on-disk `$id` version still matches a version in CalmHub but its content differs. Brand-new documents (not yet in CalmHub) and already-bumped documents (whose version is ahead of CalmHub) are not flagged. A modified `-SNAPSHOT` document is never flagged — it's mutable, so `push` just overwrites it.
 
@@ -987,14 +1062,22 @@ or, if a document fails:
   my-arch (2 error(s)) — run `calm validate -a .calm-workspace/files/my-arch.json` to see full output
 ```
 
-The command exits non-zero if any documents need bumping **or** if any document fails validation. It also exits non-zero if validation cannot run. A `~/.calm.json` setting that stops `calm validate`, for example a direct-URL authentication setting that is not valid, also stops `check` before it compares the workspace with CalmHub.
+The command exits non-zero if any documents need bumping, if a `$id` base URL does not match, **or** if any document fails validation. It also exits non-zero if validation cannot run. A `~/.calm.json` setting that stops `calm validate`, for example a direct-URL authentication setting that is not valid, also stops `check` before it compares the workspace with CalmHub.
+
+`check` also warns when a tracked file is in a directory where CALM Hub GitHub mode will not import it as its type (`architectures/`, `patterns/`, `standards/` [or `standard-nodes/`], `flows/`, `interfaces/`, `controls/`, `adrs/`, `timelines/`, `decorators/`):
+
+```
+Tracked file 'drafts/payments.json' has $id type 'architectures' but is not in an 'architectures/' directory. CALM Hub GitHub mode will not import the file.
+```
+
+Directory layout warnings alert authors to misplaced files before merge and do not change the exit code.
 
 #### `calm workspace bump`
 
 Bump the version of every document that has changed on disk relative to CalmHub, and update every reference to those documents across the workspace so everything stays in sync.
 
 ```
-calm workspace bump [--calm-hub-url <url>] [--major | --minor | --patch] [--inherit-change-type]
+calm workspace bump [--calm-hub-url <url>] [--major | --minor | --patch] [--inherit-change-type] [--base-url <url>]
 ```
 
 | Option | Description |
@@ -1004,6 +1087,9 @@ calm workspace bump [--calm-hub-url <url>] [--major | --minor | --patch] [--inhe
 | `--minor` | Apply a minor bump to all changed documents without prompting (e.g. `1.2.3` → `1.3.0`). |
 | `--patch` | Apply a patch bump to all changed documents without prompting (e.g. `1.2.3` → `1.2.4`). |
 | `--inherit-change-type` | Suppress prompts for cascade-bumped dependents; they silently inherit the trigger's bump type. |
+| `--base-url <url>` | The base URL each document's `$id` must start with. Defaults to the CalmHub URL. |
+
+If a document's `$id` base URL does not match, `bump` fails before it changes a file. A new version does not correct the base URL, and push would reject it.
 
 When none of `--major`, `--minor`, or `--patch` is given, `bump` prompts interactively for each changed document:
 
@@ -1069,11 +1155,11 @@ calm workspace tree
 ```
 
 ```
-payment-service (architecture)
-├── payment-pattern (pattern)
-│   └── https://calm.finos.org/draft/2025-03/meta/core.json (schema)
-└── https://calm.finos.org/draft/2025-03/meta/interface.json (schema)
+└─ payment-service (./../../../architectures/payment-service.json)
+   └─ payment-pattern (./../../../patterns/payment-pattern.json)
 ```
+
+A reference can be a manifest ID, a path relative to the bundle, or the `$id` of a tracked document at any version. The tree does not show references to documents that the workspace does not track.
 
 #### `calm workspace list`
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import ReactFlow, {
+import {
+    ReactFlow,
     Node,
     Edge,
     Background,
@@ -9,9 +10,11 @@ import ReactFlow, {
     useNodesState,
     useEdgesState,
     type Viewport,
-} from 'reactflow';
-import 'reactflow/dist/style.css';
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
 import { MotionToggleButton } from './MotionToggleButton.js';
+import { ExportButton } from './ExportButton.js';
+import { TextSizeButtons } from './TextSizeButtons.js';
 import { readViewportForKey, saveViewportForKey } from './utils/viewportStore.js';
 import { FloatingEdge } from './FloatingEdge.js';
 import { CustomNode } from './CustomNode.js';
@@ -93,7 +96,6 @@ export function PatternGraph({
     const sourceNodesRef = useRef<Node[]>([]);
     const sourceEdgesRef = useRef<Edge[]>([]);
 
-    const [decisionPoints, setDecisionPoints] = useState<ReturnType<typeof extractDecisionPoints>>([]);
     const isMobile = useIsMobile();
 
     const {
@@ -103,6 +105,7 @@ export function PatternGraph({
         handleNodeMouseEnter,
         handleNodeMouseLeave,
     } = useGraphInteractions({
+        nodes,
         setNodes,
         onNodesChangeBase,
         onNodeClick,
@@ -125,6 +128,7 @@ export function PatternGraph({
     // below are decided on the first frame instead of after node state fills.
     const parsed = useMemo(() => parsePatternData(patternData), [patternData]);
     const rules = useMemo(() => extractPatternRules(patternData), [patternData]);
+    const decisionPoints = useMemo(() => extractDecisionPoints(parsed.nodes), [parsed]);
 
     useEffect(() => {
         if (awaitingDefaultLayout) return;
@@ -142,7 +146,6 @@ export function PatternGraph({
         setNodes(positionedNodes);
         setEdges(parsedEdges);
         setAvailableNodeTypes(getUniqueNodeTypes(parsedNodes));
-        setDecisionPoints(extractDecisionPoints(parsedNodes));
         reportPositions(toStoredPositions(positionedNodes));
     }, [
         parsed,
@@ -275,6 +278,8 @@ export function PatternGraph({
                         }}
                     >
                         <MotionToggleButton />
+                        <TextSizeButtons />
+                        <ExportButton diagramKey={viewportKey} />
                     </Controls>
                 )}
                 {!isMobile && (

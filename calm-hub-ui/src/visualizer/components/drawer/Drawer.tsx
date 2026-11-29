@@ -5,11 +5,16 @@ import { ReactFlowVisualizer } from '../reactflow/ReactFlowVisualizer.js';
 import { PatternVisualizer } from '../reactflow/PatternVisualizer.js';
 import { MetadataPanel } from '../reactflow/MetadataPanel.js';
 import { toSidebarNodeData, toSidebarEdgeData } from '../reactflow/utils/patternClickHandlers.js';
-import { CalmService } from '../../../service/calm-service.js';
 import { buildViewportKey } from '../../services/node-position-service.js';
 import { DropzoneEmptyState } from './DropzoneEmptyState.js';
 import { colors } from '../../../theme/colors.js';
-import type { DrawerProps, Control, Decorator } from '../../contracts/contracts.js';
+import { DecoratorOverlayContext, isControlEvaluationView, type DecoratorOverlayState } from '../../context/DecoratorOverlayContext.js';
+import { containersOfContainment, hasOverlay, matchesView, overlayByElement } from '../../overlay/overlayEngine.js';
+import { useDecoratorViews } from '../../overlay/decoratorViews.js';
+import { useOverlayVisibility } from '../../overlay/useOverlayVisibility.js';
+import type { DrawerProps, Control, ControlEvaluationDecorator, Decorator, ViewOverlay } from '../../contracts/contracts.js';
+
+const NO_DECORATORS: Decorator[] = [];
 
 /**
  * A pattern declares its nodes under `properties.nodes`, as `prefixItems` or `items`.
@@ -30,18 +35,17 @@ function extractId(item: CalmNodeSchema | CalmRelationshipSchema): string {
 export function Drawer({
     data,
     onItemSelect,
-    decorators: decoratorsProp,
     viewportKeyOverride,
     defaultLayout,
     layoutEpoch,
     onPositionsChange,
+    onDroppedFileChange,
+    decorators = NO_DECORATORS,
+    onOpenView,
+    storage,
 }: DrawerProps) {
-    const calmService = useMemo(() => new CalmService(), []);
-    const [calmInstance, setCALMInstance] = useState<CalmArchitectureSchema | undefined>(undefined);
-    const [patternInstance, setPatternInstance] = useState<Record<string, unknown> | undefined>(undefined);
     const [fileInstance, setFileInstance] = useState<Record<string, unknown> | undefined>(undefined);
     const [dropError, setDropError] = useState<string | undefined>(undefined);
-    const [decoratorsState, setDecoratorsState] = useState<Decorator[]>([]);
     const [isMetadataCollapsed, setIsMetadataCollapsed] = useState(true);
     const [metadataPanelHeight, setMetadataPanelHeight] = useState(250);
 
@@ -87,32 +91,40 @@ export function Drawer({
     const effectiveDefaultLayout = fileInstance ? undefined : defaultLayout;
     const effectiveLayoutEpoch = fileInstance ? undefined : layoutEpoch;
 
+    const source = fileInstance ?? data?.data;
+    const isPattern = !!source && (isPatternData(source) || (!fileInstance && data?.calmType === 'Patterns'));
+    const patternInstance = isPattern ? (source as Record<string, unknown>) : undefined;
+    const calmInstance = isPattern ? undefined : (source as CalmArchitectureSchema | undefined);
+
+    // Decorators and evaluations exist only for a loaded architecture, never for a dropped file.
+    const architectureData = data && data.calmType === 'Architectures' && !fileInstance ? data : undefined;
+
+    const showsDroppedFile = !!fileInstance;
     useEffect(() => {
-        const source = fileInstance ?? data?.data;
-        const isPattern = !!source && (isPatternData(source) || (!fileInstance && data?.calmType === 'Patterns'));
+        onDroppedFileChange?.(showsDroppedFile);
+    }, [showsDroppedFile, onDroppedFileChange]);
+    useEffect(() => () => onDroppedFileChange?.(false), [onDroppedFileChange]);
 
-        setPatternInstance(isPattern ? (source as Record<string, unknown>) : undefined);
-        setCALMInstance(isPattern ? undefined : (source as CalmArchitectureSchema | undefined));
-    }, [fileInstance, data]);
-
-    useEffect(() => {
-        if (decoratorsProp !== undefined) return; // controlled externally — skip fetch
-        if (!data || data.calmType !== 'Architectures' || fileInstance) {
-            setDecoratorsState([]);
-            return;
-        }
-        let cancelled = false;
-
-        calmService
-            .fetchDeploymentDecoratorsForArchitecture(data.name, data.id, data.version)
-            .then((values) => { if (!cancelled) setDecoratorsState(values); })
-            .catch(() => { if (!cancelled) setDecoratorsState([]); });
-
-        return () => { cancelled = true; };
-    }, [data, fileInstance, decoratorsProp, calmService]);
-
-    const decorators = decoratorsProp ?? decoratorsState;
-
+    const views = useDecoratorViews();
+    const overlayDecorators = architectureData ? decorators : NO_DECORATORS;
+    const overlays = useMemo((): ViewOverlay[] => {
+        const drawnAs = containersOfContainment(calmInstance?.relationships);
+        return views
+            .filter(hasOverlay)
+            .map((view) => ({ view, elements: overlayByElement(view, overlayDecorators, drawnAs) }))
+            .filter(({ elements }) => elements.size > 0);
+    }, [views, overlayDecorators, calmInstance]);
+    const { hiddenViews, toggleView, setViewsShown } = useOverlayVisibility(views, storage);
+    const overlayState = useMemo(
+        (): DecoratorOverlayState => ({ overlays, hiddenViews, toggleView, setViewsShown, onOpenView }),
+        [overlays, hiddenViews, toggleView, setViewsShown, onOpenView],
+    );
+    // The evaluation history for the panel under the diagram, which lists every evaluation, not only the newest.
+    const evaluationView = useMemo(() => views.find(isControlEvaluationView), [views]);
+    const evaluations = useMemo(
+        () => (evaluationView ? overlayDecorators.filter((d) => matchesView(evaluationView, d)) as ControlEvaluationDecorator[] : []),
+        [evaluationView, overlayDecorators],
+    );
 
     const adrs = useMemo((): string[] => {
         const calmData = calmInstance as CalmArchitectureSchema & { adrs?: unknown };
@@ -171,7 +183,8 @@ export function Drawer({
         return { ...nodeControls, ...relationshipControls, ...rootControls };
     }, [calmInstance]);
 
-    const hasMetadata = Object.keys(controls).length > 0 || decorators.length > 0 || adrs.length > 0;
+    const hasMetadata =
+        Object.keys(controls).length > 0 || adrs.length > 0 || evaluations.length > 0;
 
     const hasContent = !!(calmInstance || patternInstance);
 
@@ -226,41 +239,43 @@ export function Drawer({
                             {dropError}
                         </div>
                     )}
-                    <div
-                        style={{
-                            flex: 1,
-                            minHeight: 0,
-                            ...(hasMetadata && !isMetadataCollapsed ? { height: `calc(100% - ${metadataPanelHeight}px)` } : {}),
-                        }}
-                    >
-                        {patternInstance ? (
-                            <PatternVisualizer
-                                patternData={patternInstance}
-                                onNodeClick={handlePatternNodeClick}
-                                onEdgeClick={handlePatternEdgeClick}
-                                onBackgroundClick={closeSidebar}
-                                viewportKey={viewportKey}
-                                defaultLayout={effectiveDefaultLayout}
-                                layoutEpoch={effectiveLayoutEpoch}
-                                onPositionsChange={fileInstance ? undefined : onPositionsChange}
-                            />
-                        ) : calmInstance ? (
-                            <ReactFlowVisualizer
-                                calmData={calmInstance}
-                                onNodeClick={handleNodeClick}
-                                onEdgeClick={handleEdgeClick}
-                                onBackgroundClick={closeSidebar}
-                                viewportKey={viewportKey}
-                                defaultLayout={effectiveDefaultLayout}
-                                layoutEpoch={effectiveLayoutEpoch}
-                                // Withheld for a dropped file. This feeds DiagramSection's
-                                // "Save as default layout", which is scoped to the loaded
-                                // architecture, so passing it through would save a dropped
-                                // file's positions as that architecture's shared default.
-                                onPositionsChange={fileInstance ? undefined : onPositionsChange}
-                            />
-                        ) : null}
-                    </div>
+                    <DecoratorOverlayContext.Provider value={overlayState}>
+                        <div
+                            style={{
+                                flex: 1,
+                                minHeight: 0,
+                                ...(hasMetadata && !isMetadataCollapsed ? { height: `calc(100% - ${metadataPanelHeight}px)` } : {}),
+                            }}
+                        >
+                            {patternInstance ? (
+                                <PatternVisualizer
+                                    patternData={patternInstance}
+                                    onNodeClick={handlePatternNodeClick}
+                                    onEdgeClick={handlePatternEdgeClick}
+                                    onBackgroundClick={closeSidebar}
+                                    viewportKey={viewportKey}
+                                    defaultLayout={effectiveDefaultLayout}
+                                    layoutEpoch={effectiveLayoutEpoch}
+                                    onPositionsChange={fileInstance ? undefined : onPositionsChange}
+                                />
+                            ) : calmInstance ? (
+                                <ReactFlowVisualizer
+                                    calmData={calmInstance}
+                                    onNodeClick={handleNodeClick}
+                                    onEdgeClick={handleEdgeClick}
+                                    onBackgroundClick={closeSidebar}
+                                    viewportKey={viewportKey}
+                                    defaultLayout={effectiveDefaultLayout}
+                                    layoutEpoch={effectiveLayoutEpoch}
+                                    // Withheld for a dropped file. This feeds DiagramSection's
+                                    // "Save as default layout", which is scoped to the loaded
+                                    // architecture, so passing it through would save a dropped
+                                    // file's positions as that architecture's shared default.
+                                    onPositionsChange={fileInstance ? undefined : onPositionsChange}
+                                />
+                            ) : null}
+                        </div>
+                    </DecoratorOverlayContext.Provider>
                     {hasMetadata && !patternInstance && (
                         <div
                             style={{
@@ -270,8 +285,9 @@ export function Drawer({
                         >
                             <MetadataPanel
                                 controls={controls}
-                                decorators={decorators}
                                 adrs={adrs}
+                                evaluations={evaluations}
+                                evaluationOverlay={evaluationView?.overlay}
                                 onNodeClick={handleControlNodeClick}
                                 isCollapsed={isMetadataCollapsed}
                                 onToggleCollapse={() => setIsMetadataCollapsed(!isMetadataCollapsed)}

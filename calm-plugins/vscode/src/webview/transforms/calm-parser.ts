@@ -2,10 +2,12 @@ import type { Node, Edge } from 'reactflow';
 import { MarkerType } from 'reactflow';
 import dagre from '@dagrejs/dagre';
 import type { CalmArchitecture } from './calm-editor-transformer';
+import { splitEdgeMetadata } from './edge-metadata';
 
 export interface ParsedCALMData {
     nodes: Node[];
     edges: Edge[];
+    copiesLimited: boolean;
 }
 
 const NODE_WIDTH = 250;
@@ -16,18 +18,23 @@ const CONTAINER_BASE_HEIGHT = 350;
 const CONTAINER_CHILD_WIDTH_INCREMENT = 150;
 const CONTAINER_CHILD_HEIGHT_INCREMENT = 120;
 
+/** Copies above which a node in several containers is drawn in its last container only. */
+const MAX_COPIES = 1000;
+
+interface ConnectsEntry { relId: string; src: string; dst: string; protocol?: string; description?: string; controls?: unknown; lineStyle: string; routing: string; edgeMetadata: Record<string, unknown> }
+
 export function parseCALMData(
     arch: CalmArchitecture,
     direction: 'DOWN' | 'RIGHT' = 'DOWN'
 ): ParsedCALMData {
-    if (!arch || !arch.nodes) return { nodes: [], edges: [] };
+    if (!arch || !arch.nodes) return { nodes: [], edges: [], copiesLimited: false };
 
     const nodes: Node[] = [];
     const edges: Edge[] = [];
 
     // Identify containers from relationships
     const containerIds = new Set<string>();
-    const parentMap = new Map<string, string>();
+    const containments: [string, string][] = [];
     const containerVariant = new Map<string, string>();
 
     for (const rel of arch.relationships ?? []) {
@@ -50,32 +57,114 @@ export function parseCALMData(
                 containment.container,
                 deployedIn ? 'deployed-in' : 'composed-of'
             );
-            for (const childId of containment.nodes ?? []) {
-                parentMap.set(childId, containment.container);
-            }
+            for (const childId of containment.nodes ?? []) containments.push([childId, containment.container]);
         }
+    }
+
+    const calmNodes = arch.nodes.map((n, i) => ({ n, id: (n['unique-id'] as string) ?? `node-${i}` }));
+    const ids = [...new Set(calmNodes.map(({ id }) => id))];
+    const calmIds = new Set(ids);
+
+    // Each node's first container is the one it was drawn in before nodes could have several:
+    // the last that does not close a cycle. The others follow, last relationship first.
+    const parentsMap = new Map<string, string[]>();
+    for (const [child, container] of containments) {
+        if (!reaches(parentsMap, container, child)) parentsMap.set(child, [container]);
+    }
+    for (const [child, container] of [...containments].reverse()) {
+        const parents = parentsMap.get(child) ?? [];
+        if (parents.includes(container) || reaches(parentsMap, container, child)) continue;
+        parents.push(container);
+        parentsMap.set(child, parents);
+    }
+
+    // A container that is already an ancestor through another container adds no drawing,
+    // e.g. a service listed in both its cluster and its namespace
+    const known = new Map(ids.map((id) => [id, (parentsMap.get(id) ?? []).filter((p) => calmIds.has(p))]));
+    const parentsOf = new Map(ids.map((id) => {
+        const parents = known.get(id)!;
+        return [id, parents.filter((p) => !parents.some((q) => q !== p && reaches(known, q, p)))];
+    }));
+
+    // Parents before children
+    const childrenOf = new Map<string, string[]>();
+    for (const [id, parents] of parentsOf) {
+        for (const p of parents) {
+            const children = childrenOf.get(p) ?? [];
+            children.push(id);
+            childrenOf.set(p, children);
+        }
+    }
+    const waiting = new Map(ids.map((id) => [id, parentsOf.get(id)!.length]));
+    const order = ids.filter((id) => waiting.get(id) === 0);
+    for (let i = 0; i < order.length; i++) {
+        for (const child of childrenOf.get(order[i]) ?? []) {
+            waiting.set(child, waiting.get(child)! - 1);
+            if (waiting.get(child) === 0) order.push(child);
+        }
+    }
+
+    // Copies multiply with each level of shared containers. Past the limit, draw each node in its
+    // last container only.
+    const drawings = new Map<string, number>();
+    for (const id of order) {
+        const parents = parentsOf.get(id)!;
+        drawings.set(id, parents.length === 0 ? 1 : parents.reduce((sum, p) => sum + drawings.get(p)!, 0));
+    }
+    const capped = ids.reduce((sum, id) => sum + drawings.get(id)! - 1, 0) > MAX_COPIES;
+    const drawnParentsOf = (id: string) => (capped ? parentsOf.get(id)!.slice(0, 1) : parentsOf.get(id)!);
+
+    // data.otherParents keeps every membership that is not drawn, so that the save writes it back
+    const otherParentsOf = new Map<string, string[]>();
+    for (const [child, container] of containments) {
+        if (!calmIds.has(child) || drawnParentsOf(child).includes(container)) continue;
+        const others = otherParentsOf.get(child) ?? [];
+        if (!others.includes(container)) others.push(container);
+        otherParentsOf.set(child, others);
     }
 
     // Compute descendant counts for dynamic container sizing
     const descendantCount = new Map<string, number>();
-    function countDescendants(nodeId: string): number {
-        if (descendantCount.has(nodeId)) return descendantCount.get(nodeId)!;
-        let count = 0;
-        for (const [child, parent] of parentMap.entries()) {
-            if (parent === nodeId) {
-                count += 1 + countDescendants(child);
+    for (const id of [...order].reverse()) {
+        const children = (childrenOf.get(id) ?? []).filter((c) => drawnParentsOf(c).includes(id));
+        descendantCount.set(id, children.reduce((sum, c) => sum + 1 + descendantCount.get(c)!, 0));
+    }
+
+    // Build nodes. A node with several parents is drawn once in each, with everything nested in it.
+    // The drawing in the first container keeps the CALM id, as before, so saved positions still apply.
+    // The others are copies with the CALM id in data.calmId.
+    type Instance = { id: string; parent?: string; depth: number };
+    const takenIds = new Set(calmIds);
+    const copyId = (id: string, parentInstance: string) => {
+        const base = `${id}__in__${parentInstance}`;
+        let candidate = base;
+        for (let i = 2; takenIds.has(candidate); i++) candidate = `${base}_${i}`;
+        takenIds.add(candidate);
+        return candidate;
+    };
+    const instancesOf = new Map<string, Instance[]>();
+    for (const id of order) {
+        const instances: Instance[] = [];
+        for (const p of drawnParentsOf(id)) {
+            for (const parent of instancesOf.get(p)!) {
+                const instanceId = instances.length === 0 ? id : copyId(id, parent.id);
+                instances.push({ id: instanceId, parent: parent.id, depth: parent.depth + 1 });
             }
         }
-        descendantCount.set(nodeId, count);
-        return count;
+        if (instances.length === 0) instances.push({ id, depth: 0 });
+        instancesOf.set(id, instances);
     }
-    for (const cId of containerIds) countDescendants(cId);
 
-    // Build nodes
-    for (const n of arch.nodes) {
-        const id = (n['unique-id'] as string) ?? `node-${nodes.length}`;
+    for (const { n, id } of calmNodes) {
+        for (const instance of instancesOf.get(id)!) {
+            nodes.push(buildNode(n, id, instance.id, instance.parent, instance.depth));
+        }
+    }
+    // React Flow needs every parent before its children
+    nodes.sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+
+    function buildNode(n: Record<string, unknown>, id: string, instanceId: string, parent: string | undefined, depth: number): Node {
         const isContainer = containerIds.has(id);
-        const parent = parentMap.get(id);
 
         const resolvedType = isContainer
             ? 'container'
@@ -89,12 +178,12 @@ export function parseCALMData(
             containerHeight = CONTAINER_BASE_HEIGHT + Math.ceil(Math.sqrt(desc)) * CONTAINER_CHILD_HEIGHT_INCREMENT;
         }
 
-        const node: Node = {
-            id,
+        return {
+            id: instanceId,
             type: resolvedType,
             position: { x: 0, y: 0 },
             data: {
-                label: n.name ?? id,
+                label: (n.name as string) ?? id,
                 calmId: id,
                 calmType: n['node-type'] ?? 'system',
                 description: n.description ?? '',
@@ -104,8 +193,9 @@ export function parseCALMData(
                 metadata: n.metadata,
                 'definition-id': n['definition-id'],
                 containmentType: containerVariant.get(id),
+                ...(otherParentsOf.has(id) ? { otherParents: otherParentsOf.get(id) } : {}),
             },
-            ...(parent ? { parentId: parent, extent: 'parent' as const, zIndex: computeDepth(parent, parentMap) } : {}),
+            ...(parent ? { parentId: parent, extent: 'parent' as const, zIndex: depth } : {}),
             ...(isContainer
                 ? {
                       style: { width: containerWidth, height: containerHeight },
@@ -114,12 +204,9 @@ export function parseCALMData(
             width: isContainer ? containerWidth : NODE_WIDTH,
             height: isContainer ? containerHeight : NODE_HEIGHT,
         };
-
-        nodes.push(node);
     }
 
     // Build edges from non-containment relationships
-    interface ConnectsEntry { relId: string; src: string; dst: string; protocol?: string; description?: string; controls?: unknown; lineStyle: string; routing: string; edgeMetadata: Record<string, unknown> }
     const connectsList: ConnectsEntry[] = [];
     for (const rel of arch.relationships ?? []) {
         const rt = rel['relationship-type'] as
@@ -143,21 +230,14 @@ export function parseCALMData(
                 const description = (rel as any).description as
                     | string
                     | undefined;
-                const relMeta = (rel as any).metadata as Record<string, unknown> | undefined;
-                const lineStyle = (relMeta?.['line-style'] as string) ?? 'solid';
-                const routing = (relMeta?.['routing'] as string) ?? 'bezier';
-                const edgeMetadata: Record<string, unknown> = {};
-                if (relMeta) { for (const [k, v] of Object.entries(relMeta)) { if (k !== 'line-style' && k !== 'routing') edgeMetadata[k] = v; } }
+                const { lineStyle, routing, edgeMetadata } = splitEdgeMetadata((rel as any).metadata);
                 connectsList.push({ relId, src, dst, protocol, description, controls: (rel as any).controls, lineStyle, routing, edgeMetadata });
             }
         } else if (interacts) {
             const actor = interacts.actor;
+            const protocol = (rel as any).protocol as string | undefined;
             const description = (rel as any).description as string | undefined;
-            const relMeta = (rel as any).metadata as Record<string, unknown> | undefined;
-            const lineStyle = (relMeta?.['line-style'] as string) ?? 'solid';
-            const routing = (relMeta?.['routing'] as string) ?? 'bezier';
-            const edgeMetadata: Record<string, unknown> = {};
-            if (relMeta) { for (const [k, v] of Object.entries(relMeta)) { if (k !== 'line-style' && k !== 'routing') edgeMetadata[k] = v; } }
+            const { lineStyle, routing, edgeMetadata } = splitEdgeMetadata((rel as any).metadata);
             for (const target of interacts.nodes ?? []) {
                 if (actor && target) {
                     edges.push({
@@ -168,7 +248,9 @@ export function parseCALMData(
                         data: {
                             calmVariant: 'interacts',
                             calmRelId: relId,
+                            protocol,
                             description,
+                            controls: (rel as any).controls,
                             direction: 'source-to-target',
                             lineStyle,
                             routing,
@@ -191,11 +273,7 @@ export function parseCALMData(
             if (src && dst) {
                 const protocol = (rel as any).protocol as string | undefined;
                 const description = (rel as any).description as string | undefined;
-                const relMeta = (rel as any).metadata as Record<string, unknown> | undefined;
-                const lineStyle = (relMeta?.['line-style'] as string) ?? 'solid';
-                const routing = (relMeta?.['routing'] as string) ?? 'bezier';
-                const edgeMetadata: Record<string, unknown> = {};
-                if (relMeta) { for (const [k, v] of Object.entries(relMeta)) { if (k !== 'line-style' && k !== 'routing') edgeMetadata[k] = v; } }
+                const { lineStyle, routing, edgeMetadata } = splitEdgeMetadata((rel as any).metadata);
                 edges.push({
                     id: relId,
                     source: src,
@@ -220,13 +298,22 @@ export function parseCALMData(
         }
     }
 
-    // Detect bidirectional connects pairs (A→B + B→A) and merge into single edge
+    // Merge a connects pair (A→B + B→A) into one bidirectional edge only when the canvas would
+    // write the same data back to both; otherwise each relationship keeps its own edge
+    const editableData = new Map(connectsList.map((e) =>
+        [e, JSON.stringify([e.protocol, e.description, e.controls, e.lineStyle, e.routing, e.edgeMetadata])]));
+    const pairKey = (src: string, dst: string, e: ConnectsEntry) => JSON.stringify([src, dst]) + editableData.get(e);
+    const byPairKey = new Map<string, ConnectsEntry[]>();
+    for (const e of connectsList) {
+        const key = pairKey(e.src, e.dst, e);
+        byPairKey.set(key, [...(byPairKey.get(key) ?? []), e]);
+    }
     const consumed = new Set<string>();
+    const drawnEnds = new Set<string>();
     for (const entry of connectsList) {
         if (consumed.has(entry.relId)) continue;
-        const reverse = connectsList.find(
-            (e) => !consumed.has(e.relId) && e.relId !== entry.relId && e.src === entry.dst && e.dst === entry.src
-        );
+        const reverse = byPairKey.get(pairKey(entry.dst, entry.src, entry))
+            ?.find((e) => !consumed.has(e.relId) && e.relId !== entry.relId);
         const isBidi = !!reverse;
         if (reverse) consumed.add(reverse.relId);
         consumed.add(entry.relId);
@@ -234,11 +321,15 @@ export function parseCALMData(
         const directionValue = isBidi ? 'bidirectional' : 'source-to-target';
         const markerEnd = { type: MarkerType.ArrowClosed, width: 15, height: 15 };
         const markerStart = isBidi ? { type: MarkerType.ArrowClosed, width: 15, height: 15 } : undefined;
+        // The second edge of an unmerged pair uses the other target handle, so that the two do not draw over each other
+        const overlapsReverse = drawnEnds.has(JSON.stringify([entry.dst, entry.src]));
+        drawnEnds.add(JSON.stringify([entry.src, entry.dst]));
 
         edges.push({
             id: entry.relId,
             source: entry.src,
             target: entry.dst,
+            ...(overlapsReverse ? { targetHandle: 'left-target' } : {}),
             label: entry.protocol || entry.description || undefined,
             data: {
                 calmVariant: 'connects',
@@ -261,7 +352,7 @@ export function parseCALMData(
 
     // Apply Dagre auto-layout
     const layoutedNodes = applyDagreLayout(nodes, edges, direction);
-    return { nodes: layoutedNodes, edges };
+    return { nodes: layoutedNodes, edges, copiesLimited: capped };
 }
 
 const KNOWN_NODE_TYPES = new Set([
@@ -283,16 +374,6 @@ function resolveNodeType(calmType: string): string {
     if (lower === 'datastore' || lower === 'data-store') return 'database';
     if (calmType.includes(':')) return 'extension';
     return 'system';
-}
-
-function computeDepth(parentId: string, parentMap: Map<string, string>): number {
-    let depth = 1;
-    let current = parentId;
-    while (parentMap.has(current)) {
-        depth++;
-        current = parentMap.get(current)!;
-    }
-    return depth;
 }
 
 function applyDagreLayout(
@@ -427,4 +508,18 @@ function applyFallbackLayout(nodes: Node[]): Node[] {
         ...node,
         position: posMap.get(node.id) ?? { x: 0, y: 0 },
     }));
+}
+
+/** True if `target` is `from` or one of its ancestors. */
+function reaches(parentMap: Map<string, string[]>, from: string, target: string): boolean {
+    const seen = new Set<string>();
+    const stack = [from];
+    while (stack.length > 0) {
+        const id = stack.pop()!;
+        if (id === target) return true;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        stack.push(...(parentMap.get(id) ?? []));
+    }
+    return false;
 }

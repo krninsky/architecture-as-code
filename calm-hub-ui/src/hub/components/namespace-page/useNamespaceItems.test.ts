@@ -8,7 +8,7 @@ vi.mock('../../../service/calm-service.js', () => ({
             fetchArchitectureSummaries: vi
                 .fn()
                 .mockResolvedValue([
-                    { id: 1, name: 'Arch One', description: 'First architecture', customId: 'arch-one' },
+                    { id: '1', name: 'Arch One', description: 'First architecture', customId: 'arch-one' },
                 ]),
             fetchPatternSummaries: vi.fn().mockResolvedValue([]),
             fetchFlowSummaries: vi.fn().mockResolvedValue([]),
@@ -22,7 +22,7 @@ vi.mock('../../../service/interface-service.js', () => ({
         return {
             fetchInterfacesForNamespace: vi
                 .fn()
-                .mockResolvedValue([{ id: 7, name: 'My Interface', description: 'A port' }]),
+                .mockResolvedValue([{ id: '7', name: 'My Interface', description: 'A port' }]),
         };
     }),
 }));
@@ -65,7 +65,7 @@ describe('useNamespaceItems', () => {
         ]);
     });
 
-    it('labels ADRs with title and status, and falls back to numeric interface ids', async () => {
+    it('labels ADRs with title and status, and falls back to interface ids', async () => {
         const { result } = renderHook(() => useNamespaceItems('traderx'));
         await waitFor(() => expect(result.current.loading).toBe(false));
 
@@ -81,12 +81,12 @@ describe('useNamespaceItems', () => {
         expect(interfaces?.items[0].customId).toBeUndefined();
     });
 
-    it('prefers the customId over the numeric id for interfaces that have one', async () => {
+    it('prefers the customId over the id for interfaces that have one', async () => {
         const { InterfaceService } = await import('../../../service/interface-service.js');
         vi.mocked(InterfaceService).mockImplementationOnce(function (this: unknown) {
             return {
                 fetchInterfacesForNamespace: vi.fn().mockResolvedValue([
-                    { id: 7, name: 'My Interface', description: 'A port', customId: 'my-interface' },
+                    { id: '7', name: 'My Interface', description: 'A port', customId: 'my-interface' },
                 ]),
             } as unknown as InstanceType<typeof InterfaceService>;
         });
@@ -100,5 +100,18 @@ describe('useNamespaceItems', () => {
             name: 'My Interface',
             customId: 'my-interface',
         });
+    });
+
+    it('reports loading with no groups while a new namespace loads', async () => {
+        const { result, rerender } = renderHook(({ namespace }) => useNamespaceItems(namespace), {
+            initialProps: { namespace: 'finos' },
+        });
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        expect(result.current.groups).not.toHaveLength(0);
+
+        rerender({ namespace: 'other' });
+        expect(result.current.loading).toBe(true);
+        expect(result.current.groups).toEqual([]);
+        await waitFor(() => expect(result.current.loading).toBe(false));
     });
 });

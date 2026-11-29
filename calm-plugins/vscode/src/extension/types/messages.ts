@@ -1,33 +1,20 @@
-/**
- * Solution metadata surfaced when drilling into a governed building block that
- * links to a CALM solution. Shape matches calm-hub-ui's
- * `visualizer/contracts/editor-contracts.ts` `SolutionMetadata` so the two
- * editors stay protocol-compatible.
- */
 import type { ParsedRequirement } from '../services/requirement-parser';
 import type { ControlBrowseGroup } from '../services/control-asset-service';
 
-export interface SolutionMetadata {
-    id?: string;
-    name: string;
-    disposition?: string;
-    dispositionGuidance?: string;
-    coreAndCommon?: string;
-    capabilities?: string;
-    reuseModel?: string;
-    provider?: string;
-    resources?: string;
+/** Identity of a Hub-sourced control, carried from the picker to the extension host. */
+export interface ControlIdentity {
+    domain: string;
+    controlName: string;
+    hubId?: string;
+    path?: string;
+    variant?: string;
 }
 
-/**
- * Flattened ADR entry surfaced to the webview. ADR ids are only unique within a
- * namespace, so `namespace` is part of the identity.
- */
-export interface AdrEntry {
-    namespace: string;
-    id: number;
-    title: string;
-    status: string;
+/** Identity of a Hub-sourced standard, carried from the palette to the extension host. */
+export interface StandardIdentity {
+    hubId?: string;
+    path?: string;
+    variant?: string;
 }
 
 export type ExtToWebviewMessage =
@@ -36,6 +23,7 @@ export type ExtToWebviewMessage =
           json: string;
           source: 'file' | 'ai' | 'text-editor' | 'import';
       }
+    | { type: 'hubLoading'; loading: boolean }
     | { type: 'patternsLoaded'; patterns: unknown[] }
     | { type: 'standardNodesLoaded'; nodes: unknown[] }
     | { type: 'packsLoaded'; packs: unknown[] }
@@ -45,7 +33,16 @@ export type ExtToWebviewMessage =
           label: string;
           filePath: string;
           readonly?: boolean;
-          solution?: SolutionMetadata;
+      }
+    | {
+          type: 'definitionResolved';
+          nodeId: string;
+          controls: Record<string, unknown>;
+      }
+    | {
+          type: 'definitionResolutionFailed';
+          nodeId: string;
+          error: string;
       }
     | { type: 'controlsChanged' }
     | { type: 'controlBrowseResult'; requestId: string; ok: true; groups: ControlBrowseGroup[] }
@@ -70,9 +67,9 @@ export type WebviewToExtMessage =
     | { type: 'canvasChanged'; json: string }
     | { type: 'drillInto'; label: string; path: string; calmType: string }
     | { type: 'drillUp'; index: number; filePath?: string; readonly?: boolean }
-    | { type: 'requestGenerateSpec' }
     | { type: 'saveStandardNode'; filename: string; content: string }
     | { type: 'exportDiagram'; format: 'svg' | 'png'; data: string }
+    | { type: 'resolveDefinitionId'; nodeId: string; curie: string; hubId?: string; path?: string; variant?: string }
     | { type: 'requestImportSvg' }
     | { type: 'requestControlBrowse'; requestId: string }
     | { type: 'requestControlsForDomain'; requestId: string; domain: string }
@@ -81,9 +78,25 @@ export type WebviewToExtMessage =
           requestId: string;
           domain: string;
           controlName: string;
+          hubId?: string;
+          path?: string;
+          variant?: string;
       }
-    | { type: 'requestControlResolve'; requestId: string; ref: string }
+    | {
+          type: 'requestControlResolve';
+          requestId: string;
+          ref: string;
+          hubId?: string;
+          path?: string;
+          variant?: string;
+      }
     | { type: 'saveControl'; requestId: string; filename: string; content: string }
     | { type: 'savePattern'; filename: string; content: string }
     | { type: 'requestExportPattern'; doc: string }
-    | { type: 'openControlInHub'; ref: string };
+    | {
+          type: 'openControlInHub';
+          ref: string;
+          hubId?: string;
+          path?: string;
+          variant?: string;
+      };

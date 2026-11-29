@@ -56,7 +56,7 @@ We can see this here with a control for permitted connections that only allow ce
   "type": "object",
   "allOf": [
     {
-      "$ref": "https://calm.finos.org/release/1.2/meta/control-requirement.json"
+      "$ref": "https://calm.finos.org/release/1.3/meta/control-requirement.json"
     }
   ],
   "properties": {
@@ -110,3 +110,5 @@ We can see in this configurtation that it is implementing the control requiremen
   "protocol": "mTLS"
 }
 ```
+
+To convert an existing control catalogue to CALM, see [Converting Your Controls to CALM](../tutorials/build-a-calm-architecture/converting-controls.md).

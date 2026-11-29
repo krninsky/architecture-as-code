@@ -1,6 +1,6 @@
 # CALM Hub — EC2 deployment.
 #
-# Runs the self-contained finos/calm-hub:latest-read-only-native image (NitriteDB
+# Runs the self-contained finos/calm-hub:main-read-only-native image (NitriteDB
 # baked in, no external database, no auth) behind Watchtower, which polls Docker
 # Hub and automatically recreates the calm-hub container whenever a new image is
 # published. The image swap is not zero-downtime (the old container is stopped
@@ -13,7 +13,7 @@
 
 services:
   calm-hub:
-    image: ${CALM_HUB_IMAGE:-finos/calm-hub:latest-read-only-native}
+    image: ${CALM_HUB_IMAGE:-finos/calm-hub:main-read-only-native}
     container_name: calm-hub
     restart: unless-stopped
     ports:
@@ -32,9 +32,16 @@ services:
     read_only: true
     tmpfs:
       - /tmp
-    # No environment needed: the read-only-native image bakes in
-    # QUARKUS_PROFILE=standalone, CALM_READONLY=true, the standalone data
-    # directory, and disabled auth.
+    # The read-only-native image bakes in QUARKUS_PROFILE=standalone,
+    # CALM_READONLY=true, the standalone data directory, and disabled auth.
+    #
+    # The Hub sets the $id of each name-based document (/calm/namespaces/...)
+    # from CALM_HUB_BASE_URL when it serves the document, so this value must be
+    # the public URL. The image has the same default. The host can run an older
+    # copy of this file, because a change here takes effect only when someone
+    # runs `docker compose up -d` on the host.
+    environment:
+      - "CALM_HUB_BASE_URL=${CALM_HUB_BASE_URL:-https://hub.calm.finos.org}"
     #
     # calm.audit.store.enabled/calm.audit.log.enabled default to true, but that's
     # a no-op on this instance: ReadOnlyRequestFilter rejects every mutating verb

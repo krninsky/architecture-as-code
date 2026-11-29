@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { PackDefinition } from '../types.js';
+import type { PackDefinition } from '@finos/calm-diagram/packs';
 import { registerPack } from '../registry.js';
 import { parsePackJson } from './parsePack.js';
 

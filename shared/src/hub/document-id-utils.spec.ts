@@ -15,7 +15,9 @@ import {
     updateControlDocumentMetadata,
     isConformantDocumentId,
     namespaceFromDocumentId,
-    isControlDocumentId
+    isControlDocumentId,
+    normalizeBaseUrl,
+    hasExpectedBaseUrl
 } from './document-id-utils';
 import { ResourceType } from './resource-types';
 
@@ -100,7 +102,7 @@ describe('Document ID Utils', () => {
             expect(() => extractDocumentMetadata(document)).toThrow(/Invalid document ID format/);
         });
 
-        it.each(['patterns', 'architectures', 'flows', 'standards', 'interfaces'])(
+        it.each(['patterns', 'architectures', 'flows', 'standards', 'interfaces', 'timelines'])(
             'accepts the CALM Hub resource type %s',
             (type) => {
                 const document = JSON.stringify({
@@ -134,6 +136,14 @@ describe('Document ID Utils', () => {
 
         it('does not take the name of an architecture that has no title', () => {
             const document = JSON.stringify({ $id: DOCUMENT_ID, name: 'My Name' });
+            expect(() => extractDocumentMetadata(document)).toThrow(/Missing 'title' field/);
+        });
+
+        it('does not take the name of a timeline that has no title', () => {
+            const document = JSON.stringify({
+                $id: 'https://example.com/calm/namespaces/finos/timelines/my-timeline/versions/1.0.0',
+                name: 'My Timeline'
+            });
             expect(() => extractDocumentMetadata(document)).toThrow(/Missing 'title' field/);
         });
 
@@ -177,6 +187,8 @@ describe('Document ID Utils', () => {
         it.each([
             [{ title: 'T' }, 'architectures', 'title'],
             [{ name: 'N' }, 'architectures', 'title'],
+            [{ title: 'T' }, 'timelines', 'title'],
+            [{ name: 'N' }, 'timelines', 'title'],
             [{ title: 'T', name: 'N' }, 'flows', 'title'],
             [{ name: 'N' }, 'flows', 'name'],
             [{ title: '', name: 'N' }, 'flows', 'name'],
@@ -442,6 +454,7 @@ describe('Document ID Utils', () => {
             ['https://example.com/calm/namespaces/finos/architectures/my-arch/versions/1.0.0'],
             ['https://example.com/calm/namespaces/finos/patterns/p/versions/2.3.4'],
             ['https://example.com/calm/namespaces/finos/flows/my-flow/versions/1.0.0'],
+            ['https://example.com/calm/namespaces/finos/timelines/my-timeline/versions/1.0.0'],
             ['https://example.com/calm/domains/security/controls/access-control/requirement/versions/1.0.0'],
             ['https://example.com/calm/domains/security/controls/access-control/configurations/prod/versions/1.0.0'],
         ])('returns true for the conformant id %s', (id) => {
@@ -480,7 +493,7 @@ describe('Document ID Utils', () => {
 
     describe('resourceTypeFromDocumentId', () => {
         it.each([
-            ['architectures'], ['patterns'], ['flows'], ['standards'], ['interfaces'],
+            ['architectures'], ['patterns'], ['flows'], ['standards'], ['interfaces'], ['timelines'],
         ])('returns %s for a namespace-resource id of that type', (type) => {
             expect(resourceTypeFromDocumentId(`https://example.com/calm/namespaces/finos/${type}/a/versions/1.0.0`)).toBe(type);
         });
@@ -504,6 +517,34 @@ describe('Document ID Utils', () => {
         it('returns false for a namespace-resource id or a non-conformant id', () => {
             expect(isControlDocumentId(DOCUMENT_ID)).toBe(false);
             expect(isControlDocumentId('my-arch')).toBe(false);
+        });
+    });
+
+    describe('normalizeBaseUrl', () => {
+        it('trims whitespace and trailing slashes', () => {
+            expect(normalizeBaseUrl('  https://hub.example.com//  ')).toBe('https://hub.example.com');
+        });
+
+        it('keeps slashes that are not trailing', () => {
+            expect(normalizeBaseUrl('https://hub.example.com/a' + '/'.repeat(10_000) + 'b')).toBe('https://hub.example.com/a' + '/'.repeat(10_000) + 'b');
+        });
+
+        it('returns an empty string for a URL of only slashes', () => {
+            expect(normalizeBaseUrl('///')).toBe('');
+        });
+    });
+
+    describe('hasExpectedBaseUrl', () => {
+        it('matches a base URL equal to the normalised expected base', () => {
+            expect(hasExpectedBaseUrl({ baseUrl: 'https://hub.example.com' }, 'https://hub.example.com/')).toBe(true);
+        });
+
+        it('does not match a different base URL', () => {
+            expect(hasExpectedBaseUrl({ baseUrl: 'http://localhost:8080' }, 'https://hub.example.com')).toBe(false);
+        });
+
+        it('does not normalise the document base URL, as CalmHub requires an exact match', () => {
+            expect(hasExpectedBaseUrl({ baseUrl: 'https://hub.example.com/' }, 'https://hub.example.com')).toBe(false);
         });
     });
 });

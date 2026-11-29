@@ -75,9 +75,11 @@ public class NitriteDBConfig {
                     if (!Files.exists(dataPath)) {
                         Files.createDirectories(dataPath);
                     }
+                    // Decorators written before Nitrite 5 hold org.bson.Document values.
                     MVStoreModule storeModule = MVStoreModule.withConfig()
                             .filePath(dbFilePath.toString())
                             .autoCommit(true)
+                            .allowedClasses("org.bson.Document")
                             .build();
                     db = Nitrite.builder()
                             .loadModule(storeModule)
@@ -119,8 +121,8 @@ public class NitriteDBConfig {
         db.getCollection("timelineVersions");
         db.getCollection("adrs");
         db.getCollection("adrVersions");
-        // decorators keeps the one-document-per-namespace shape (ADR 0004), so it has no
-        // sibling versions collection.
+        // One document per decorator (ADR 0020). Decorators are not versioned, so there is
+        // no sibling versions collection.
         db.getCollection("decorators");
         db.getCollection("namespaces");
         db.getCollection("domains");

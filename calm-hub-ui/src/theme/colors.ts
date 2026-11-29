@@ -81,6 +81,14 @@ export const colors = {
         warning: '#ca8a04', // yellow-600
         error: '#dc2626', // red-600
         info: '#0284c7', // sky-600
+        /** `error` in a text or icon role. See the header note on contrast. */
+        errorText: 'var(--calm-status-error-text)',
+        /** `success` in a text or icon role. See the header note on contrast. */
+        successText: 'var(--calm-status-success-text)',
+        /** `warning` in a text or icon role. See the header note on contrast. */
+        warningText: 'var(--calm-status-warning-text)',
+        /** `info` in a text or icon role. See the header note on contrast. */
+        infoText: 'var(--calm-status-info-text)',
     },
 
     // ADR (Architecture Decision Record) status colors
@@ -155,9 +163,10 @@ export const colors = {
     // style, so `--color-interaction` is declared alongside the rest in theme.css.
     // Light values are exactly the spec's hex.
     redesign: {
-        // Brand / interaction. `primary` stays hex: it is alpha-concatenated and fed
-        // to ReactFlow SVG attributes. Use `primaryText` for a text or icon role.
-        primary: '#2563EB', // active states, selection, links, focus, primary
+        // Brand / interaction. `primary` follows the operator brand colour, so mix it
+        // with `color-mix()` for transparency, never by appending hex alpha.
+        // Use `primaryText` for a text or icon role.
+        primary: 'var(--color-interaction)', // active states, selection, links, focus, primary
         primaryText: 'var(--calm-interaction-text)', // `primary` as text / icon
         activeText: 'var(--calm-redesign-active-text)', // active tab / rail text
         tintBg: 'var(--calm-redesign-tint-bg)', // selected rail row, icon tile, active pill bg

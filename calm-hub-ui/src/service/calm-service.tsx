@@ -422,12 +422,23 @@ export class CalmService {
 
     /**
      * Fetch decorator values for a given namespace with optional target and type filters.
+     * Returns an empty array when the fetch fails.
     */
     public async fetchDecoratorValues(
         namespace: string,
         target?: string,
         type?: string
     ): Promise<Decorator[]> {
+        return this.requestDecoratorValues(namespace, target, type).catch((error) => {
+            const errorMessage = `Error fetching decorator values for namespace ${namespace}:`;
+            // arg1 is %s to prevent format string injection from `namespace`.
+            console.error('%s', errorMessage, error);
+            return [];
+        });
+    }
+
+    /** Requests decorator values, rejecting when the request fails. */
+    private async requestDecoratorValues(namespace: string, target?: string, type?: string): Promise<Decorator[]> {
         const headers = await getAuthHeaders();
         const params = new URLSearchParams();
         if (target) params.set('target', target);
@@ -435,37 +446,43 @@ export class CalmService {
         const query = params.toString() ? `?${params.toString()}` : '';
         return this.ax
             .get(`/api/calm/namespaces/${encodeURIComponent(namespace)}/decorators/values${query}`, { headers })
-            .then((res) => res.data.values ?? [])
-            .catch((error) => {
-                const errorMessage = `Error fetching decorator values for namespace ${namespace}:`;
-                // arg1 is %s to prevent format string injection from `namespace`.
-                console.error('%s', errorMessage, error);
-                return [];
+            .then((res) => {
+                const values: unknown = res.data.values;
+                // An entry that is not an object cannot be a decorator, and would break the views that read its fields.
+                return Array.isArray(values) ? values.filter((value): value is Decorator => typeof value === 'object' && value !== null) : [];
             });
     }
 
     /**
-     * Fetches deployment decorators for a given architecture version.
+     * Builds the exact-match decorator target for one architecture version.
      *
-     * Resolves slug identifiers to their numeric ID via the mapping API before
-     * building the exact-match target string used for decorator filtering.
-     * Returns an empty array when the slug cannot be resolved or the fetch fails.
+     * Resolves a slug identifier to its numeric ID via the mapping API. Returns undefined when the slug has no
+     * mapping, and rejects when the mappings request fails, so the caller can tell a failure from no decorators.
      */
-    public async fetchDeploymentDecoratorsForArchitecture(
-        namespace: string,
-        id: string,
-        version: string
-    ): Promise<Decorator[]> {
+    public async resolveArchitectureVersionTarget(namespace: string, id: string, version: string): Promise<string | undefined> {
         const versionPath = version.replace(/\./g, '-');
-        let numericId = id;
+        let targetId = id;
         if (isSlug(id)) {
-            const mappings = await this.fetchMappings(namespace, 'Architectures');
+            const mappings = await this.requestMappings(namespace, 'Architectures');
             const match = mappings.find((m) => m.customId === id);
-            if (!match) return []; // cannot resolve slug — skip decorator fetch
-            numericId = String(match.numericId);
+            if (!match) return undefined;
+            targetId = match.id;
         }
-        const target = `/api/calm/namespaces/${namespace}/architectures/${numericId}/versions/${versionPath}`;
-        return this.fetchDecoratorValues(namespace, target, 'deployment');
+        return `/api/calm/namespaces/${namespace}/architectures/${encodeURIComponent(targetId)}/versions/${versionPath}`;
+    }
+
+    /**
+     * Fetches the decorators recorded against one architecture version, of one type or of all types, given the target
+     * from `resolveArchitectureVersionTarget`.
+     *
+     * Unlike `fetchDecoratorValues` this rejects when the request fails, so a caller that refreshes can tell a failed
+     * refresh from a version with no decorators and keep what it last showed. It does not log: a caller polling an
+     * unreachable hub would otherwise log every few seconds, so logging is left to the caller.
+     */
+    public async fetchDecoratorsForTarget(namespace: string, target: string, type?: string): Promise<Decorator[]> {
+        return this.requestDecoratorValues(namespace, target, type).catch(() =>
+            Promise.reject(new Error(`Error fetching ${type ?? 'all'} decorators for namespace ${namespace}`))
+        );
     }
 
     // --- Front Controller API (name-based / slug-based access) ---
@@ -485,21 +502,23 @@ export class CalmService {
 
     /** Fetches all named resources of a given type from the name-based namespace API. */
     public async fetchMappings(namespace: string, type?: string): Promise<ResourceMapping[]> {
-        const headers = await getAuthHeaders();
         if (!type) {
+            await getAuthHeaders();
             return [];
         }
-        const pluralType = this.calmTypeToPath(type);
+        return this.requestMappings(namespace, type).catch((error) => {
+            const errorMessage = `Error fetching mappings for namespace ${namespace}:`;
+            console.error('%s', errorMessage, error);
+            return [];
+        });
+    }
+
+    /** Like `fetchMappings`, but rejects when the request fails. */
+    private async requestMappings(namespace: string, type: string): Promise<ResourceMapping[]> {
+        const headers = await getAuthHeaders();
         return this.ax
-            .get(`/calm/namespaces/${encodeURIComponent(namespace)}/${pluralType}`, { headers })
-            .then((res) => {
-                return Array.isArray(res.data?.values) ? res.data.values : [];
-            })
-            .catch((error) => {
-                const errorMessage = `Error fetching mappings for namespace ${namespace}:`;
-                console.error('%s', errorMessage, error);
-                return [];
-            });
+            .get(`/calm/namespaces/${encodeURIComponent(namespace)}/${this.calmTypeToPath(type)}`, { headers })
+            .then((res) => (Array.isArray(res.data?.values) ? res.data.values : []));
     }
 
     /** Fetches the list of versions for a named (slug) resource. */

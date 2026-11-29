@@ -20,7 +20,10 @@ Also include all rules from [the root level AGENTS.md](../AGENTS.md).
 ### 2. Testing
 Because this is a shared library, rigorous testing is mandatory.
 
-In tests, read released meta-schemas with `calmSchemaDir(release?)` from `src/test/test-utils.ts`, not from `calm/release`.
+In tests, read released meta-schemas with `calmSchemaDir(release?)` from `src/test/test-utils.ts`.
+
+Tests must not need the internet. For a test that sends real requests to `calm.finos.org`, start `calmSite()` from
+`src/test/mocks/calm-site.ts`: it answers them with `msw`, from the files in this repository.
 
 **IMPORTANT**: Always run npm commands from the **repository root** using workspaces.
 
@@ -45,7 +48,7 @@ npx vitest run ${TEST FILE}
 | Entry | File | Audience |
 |---|---|---|
 | `@finos/calm-shared` | `src/index.ts` | CLI, calm-server, anything on Node. Registers winston logging and the JUnit formatter at load. |
-| `@finos/calm-shared/browser` | `src/browser.ts` | Browser bundles (the docs learning lab, Studio/Guard). Validate (JSON Schema + Spectral), generate, diff (including `diff --timeline` via `diffTimeline`), `SchemaDirectory`, loaders, the CLI capability manifest. |
+| `@finos/calm-shared/browser` | `src/browser.ts` | Browser bundles (the docs learning lab, CALMGuard). Validate (JSON Schema + Spectral), generate, diff (including `diff --timeline` via `diffTimeline`), `SchemaDirectory`, loaders, the CLI capability manifest. |
 
 Rules:
 - New modules are browser-safe by default. Node-only code (`fs`, `path`, `net`, `__dirname`, winston, mkdirp, playwright) lives in a `*.node.ts` / `node-*.ts` module or in a wrapper that the root barrel imports — never imported from `browser.ts` or anything it reaches.
@@ -58,7 +61,7 @@ Rules:
 
 ## Key Components
 
-- **Document Loader** (`document-loader/`): Strategies for loading CALM documents — FileSystem, MultiStrategy, plus CalmHub, direct-URL, and mapped loaders. Also `InMemoryDocumentLoader` (pass-a-map loader for tests and embedders) and `buildBrowserDocumentLoader` (the browser-entry loader factory, `document-loader/browser-document-loader.ts`).
+- **Document Loader** (`document-loader/`): Strategies for loading CALM documents — FileSystem, MultiStrategy, plus CalmHub, direct-URL, and mapped loaders. Also `InMemoryDocumentLoader` (pass-a-map loader for tests and embedders) and `buildBrowserDocumentLoader` (the browser-entry loader factory, `document-loader/browser-document-loader.ts`). The HTTP loaders share their request-path checks in `document-loader/request-guards.ts` (traversal guard and path allowlist): change them there, not in one loader. CodeQL (`js/request-forgery`) accepts a check only on the same variable that the HTTP call receives: compute the path once, test that variable, and pass it to the call. A value derived again on another line, even with the same content, is not guarded.
 - **Template Processor** (`template/`): Handlebars-based template generation logic.
 - **Model Visitors** (`model-visitor/`): Visitor pattern implementations for traversing CALM models.
 - **Validation** (`commands/validate/`, `spectral/`): Core validation logic (Spectral integration) and output enrichment.
@@ -66,7 +69,7 @@ Rules:
   - `enrichWithDocumentPositions()` - Adds precise line/character positions to validation output using `@stoplight/json`
   - `parseDocumentWithPositions()` - Parses JSON/YAML with position tracking for error location
 - **Schema Directory** (`schema-directory.ts`): Registry of bundled CALM schemas, used for lookup by schema URL (`getSchema`).
-- **Docify** (`docify/`): Documentation generator (`docifier`) with C4/relationship graphing (`docify/graphing`) and template bundles (`docify/template-bundles`, e.g. `docusaurus`).
+- **Docify** (`docify/`): Documentation generator (`docifier`) with C4/relationship graphing (`docify/graphing`) and template bundles (`docify/template-bundles`, e.g. `docusaurus`). `npm run check:docify-template-deps --workspace shared` checks that npm can resolve the dependencies of the docusaurus bundle. It reads the npm registry, so it is not part of `npm test`: the `validate-docify-template-deps.yml` workflow runs it when the bundle's `package.json` changes, and each week.
 - **Resolver** (`resolver/`): CALM reference resolver plus the network-addressable extractor and validator.
 - **Hub Client** (`hub/`): `calm-hub-client` for talking to CALM Hub.
 - **View Model** (`view-model/`): ADR (Architecture Decision Record) view-model logic.

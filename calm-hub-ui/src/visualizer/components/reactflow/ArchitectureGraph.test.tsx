@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
-import type { Node } from 'reactflow';
+import { getViewportForBounds, ReactFlowProvider, type Node, type Viewport } from '@xyflow/react';
 import { CalmArchitectureSchema } from '@finos/calm-models/types';
 import { ArchitectureGraph } from './ArchitectureGraph';
 import { saveNodePositions, clearStoredNodePositions } from '../../services/node-position-service.js';
+import { createPresentationModeStore, PRESENTATION_MODE_KEY, type PresentationModeStore } from '../../../theme/usePresentationMode.js';
+import { createMemoryStorage } from '../../../test-support/memory-storage.js';
+import { useDecisionOverlay, type DecisionOverlay } from '../../context/DecisionOverlayContext.js';
+import { EvaluationOverlayProvider } from '../../../test-support/evaluation-overlay.js';
 
 /**
  * Capture the props ReactFlow and MiniMap are rendered with, and render
@@ -12,8 +16,14 @@ import { saveNodePositions, clearStoredNodePositions } from '../../services/node
  * ReactFlow is heavy and DOM-measurement dependent, so we stub it but keep the
  * props we assert on observable.
  */
-const reactFlowProps: { current: Record<string, unknown> | null } = { current: null };
-const miniMapProps: { current: Record<string, unknown> | null } = { current: null };
+const onReactFlowRender = vi.fn<(props: Record<string, unknown>) => void>();
+const onMiniMapRender = vi.fn<(props: Record<string, unknown>) => void>();
+const onControlsRender = vi.fn<(props: Record<string, unknown>) => void>();
+const onDecisionOverlay = vi.fn<(overlay: DecisionOverlay) => void>();
+const reactFlowProps = () => onReactFlowRender.mock.lastCall?.[0];
+const miniMapProps = () => onMiniMapRender.mock.lastCall?.[0];
+const controlsProps = () => onControlsRender.mock.lastCall?.[0];
+const decisionOverlay = () => onDecisionOverlay.mock.lastCall?.[0];
 // React strips `key` from the props a component receives, so a remount can't be
 // observed by reading reactFlowProps — instead, a lazily-initialised bit of
 // state (set once per mount, never again) doubles as a per-instance identity.
@@ -23,28 +33,37 @@ let reactFlowMountCount = 0;
 // as a component (an inline arrow assigned to a lowercase `default:` property
 // doesn't look like one to the rule, even though React treats it as one).
 function MockReactFlow(props: Record<string, unknown>) {
-    reactFlowProps.current = props;
+    onReactFlowRender(props);
     const [instanceId] = useState(() => ++reactFlowMountCount);
+    // The nodes and edges ReactFlow draws read the decision overlay from this context.
+    const overlay = useDecisionOverlay();
+    onDecisionOverlay(overlay);
+    const { showDecisions, subjectLabels } = overlay;
     return (
-        <div data-testid="react-flow" data-instance={instanceId}>
-            {props.children as ReactNode}
+        <div
+            data-testid="react-flow"
+            data-instance={instanceId}
+            data-show-decisions={showDecisions}
+            data-relationship-label={subjectLabels.get('rel-1')}
+        >
+            <ReactFlowProvider>{props.children as ReactNode}</ReactFlowProvider>
         </div>
     );
 }
 
-vi.mock('reactflow', async () => {
+vi.mock('@xyflow/react', async () => {
     // Keep the real hooks (useNodesState/useEdgesState/useStore) so the graph's
     // node state populates as it does in production; stub only the heavy,
     // DOM-measuring view components and capture their props.
-    const actual = await vi.importActual<typeof import('reactflow')>('reactflow');
+    const actual = await vi.importActual<typeof import('@xyflow/react')>('@xyflow/react');
     return {
         ...actual,
-        __esModule: true,
-        default: MockReactFlow,
+        ReactFlow: MockReactFlow,
         Background: () => <div data-testid="rf-background" />,
-        Controls: ({ children }: { children?: ReactNode }) => (
-            <div data-testid="rf-controls">{children}</div>
-        ),
+        Controls: (props: { children?: ReactNode }) => {
+            onControlsRender(props);
+            return <div data-testid="rf-controls">{props.children}</div>;
+        },
         ControlButton: ({
             children,
             ...rest
@@ -52,7 +71,7 @@ vi.mock('reactflow', async () => {
             <button {...(rest as Record<string, unknown>)}>{children}</button>
         ),
         MiniMap: (props: Record<string, unknown>) => {
-            miniMapProps.current = props;
+            onMiniMapRender(props);
             return <div data-testid="diagram-minimap" />;
         },
         Panel: ({ children }: { children?: ReactNode }) => (
@@ -77,10 +96,26 @@ const mockCalmData: CalmArchitectureSchema = {
     ],
 };
 
+// Two nodes span x 0 to 300 and y 0 to 100. A callout that reaches 160 below node-1 takes the content down to y 260.
+const measuredNodes = [
+    { id: 'node-1', position: { x: 0, y: 0 }, internals: { positionAbsolute: { x: 0, y: 0 } }, measured: { width: 200, height: 100 } },
+    { id: 'node-2', position: { x: 100, y: 0 }, internals: { positionAbsolute: { x: 100, y: 0 } }, measured: { width: 200, height: 100 } },
+];
+const contentWithCallout = { x: 0, y: 0, width: 300, height: 260 };
+
+/** A flow instance with measured nodes, handed to the graph as ReactFlow's onInit would, in an 800 by 600 pane. */
+function initMeasuredFlow() {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const instance = { fitView: vi.fn(), getNodes: () => measuredNodes, getInternalNode: (id: string) => measuredNodes.find((n) => n.id === id), setViewport: vi.fn() };
+    (reactFlowProps()?.onInit as (i: unknown) => void)(instance);
+    return instance;
+}
+
+const reportCallout = () => act(() => decisionOverlay()?.reportCalloutSize('node-1', { width: 200, height: 160 }));
+
 describe('ArchitectureGraph', () => {
     beforeEach(() => {
-        reactFlowProps.current = null;
-        miniMapProps.current = null;
         reactFlowMountCount = 0;
         sessionStorage.clear();
         vi.clearAllMocks();
@@ -90,13 +125,13 @@ describe('ArchitectureGraph', () => {
         render(<ArchitectureGraph jsonData={mockCalmData} />);
         // minZoom floor keeps a dense graph from shrinking below readability;
         // maxZoom caps fit-to-view so a sparse graph isn't oversized.
-        expect(reactFlowProps.current?.fitViewOptions).toEqual({
+        expect(reactFlowProps()?.fitViewOptions).toEqual({
             padding: 0.2,
             minZoom: 0.6,
             maxZoom: 1.2,
         });
         // The pane-level minZoom still lets the user pinch out past the fit floor.
-        expect(reactFlowProps.current?.minZoom).toBe(0.1);
+        expect(reactFlowProps()?.minZoom).toBe(0.1);
     });
 
     it('restores a saved viewport (no fit) on desktop — unchanged by the mobile branch', () => {
@@ -108,9 +143,9 @@ describe('ArchitectureGraph', () => {
             JSON.stringify({ key: 'desktop:ns/id', viewport: { x: 5, y: 6, zoom: 0.8 } })
         );
         render(<ArchitectureGraph jsonData={mockCalmData} viewportKey="ns/id" defaultLayout={null} />);
-        expect(reactFlowProps.current?.fitView).toBe(false);
-        expect(reactFlowProps.current?.defaultViewport).toEqual({ x: 5, y: 6, zoom: 0.8 });
-        expect(reactFlowProps.current?.fitViewOptions).toEqual({
+        expect(reactFlowProps()?.fitView).toBe(false);
+        expect(reactFlowProps()?.defaultViewport).toEqual({ x: 5, y: 6, zoom: 0.8 });
+        expect(reactFlowProps()?.fitViewOptions).toEqual({
             padding: 0.2,
             minZoom: 0.6,
             maxZoom: 1.2,
@@ -119,7 +154,55 @@ describe('ArchitectureGraph', () => {
 
     it('wires onInit on desktop too, so a later desktop→mobile crossing can re-fit', () => {
         render(<ArchitectureGraph jsonData={mockCalmData} />);
-        expect(typeof reactFlowProps.current?.onInit).toBe('function');
+        expect(typeof reactFlowProps()?.onInit).toBe('function');
+    });
+
+    it('shows the overlay legend only when a decorator view draws on the diagram', () => {
+        const { unmount } = render(<ArchitectureGraph jsonData={mockCalmData} />);
+        expect(screen.queryByTestId('overlay-legend')).not.toBeInTheDocument();
+        unmount();
+
+        const latest = [{
+            uniqueId: 'e1', type: 'control-evaluation', target: [], appliesTo: ['node-1'],
+            data: { control: { 'unique-id': 'c1', 'requirement-url': 'https://example.org/r' }, status: 'met' as const, 'evaluated-at': '2026-11-04T15:00:00Z' },
+        }];
+        render(
+            <EvaluationOverlayProvider value={new Map([['node-1', { status: 'met', latest }]])}>
+                <ArchitectureGraph jsonData={mockCalmData} />
+            </EvaluationOverlayProvider>
+        );
+        expect(screen.getByTestId('overlay-legend')).toHaveTextContent('Control evaluations');
+    });
+
+    it('tells the viewer when each node is drawn in one container only', () => {
+        const containers = Array.from({ length: 40 }, (_, k) => `c${k}`);
+        const clients = Array.from({ length: 30 }, (_, k) => `client${k}`);
+        const limited = {
+            nodes: [...containers, ...clients, 'svc'].map((id) => ({ 'unique-id': id, name: id, description: '', 'node-type': 'service' })),
+            relationships: [
+                ...containers.map((c) => ({ 'unique-id': `in-${c}`, 'relationship-type': { 'deployed-in': { container: c, nodes: ['svc'] } } })),
+                ...clients.map((c) => ({ 'unique-id': `${c}-svc`, 'relationship-type': { connects: { source: { node: c }, destination: { node: 'svc' } } } })),
+            ],
+        } as CalmArchitectureSchema;
+        render(<ArchitectureGraph jsonData={limited} />);
+        expect(screen.getByRole('status')).toHaveTextContent('one container');
+    });
+
+    it('shows the details of the original node when a copy is clicked', () => {
+        const shared = {
+            nodes: ['cluster-a', 'cluster-b', 'svc'].map((id) => ({ 'unique-id': id, name: id, description: `${id} description`, 'node-type': 'service' })),
+            relationships: ['cluster-a', 'cluster-b'].map((c) => ({ 'unique-id': `in-${c}`, 'relationship-type': { 'deployed-in': { container: c, nodes: ['svc'] } } })),
+        } as CalmArchitectureSchema;
+        const onNodeClick = vi.fn();
+        render(<ArchitectureGraph jsonData={shared} onNodeClick={onNodeClick} />);
+        const copy = (reactFlowProps()?.nodes as Node[]).find((n) => n.id === 'svc__in__cluster-a')!;
+        act(() => (reactFlowProps()?.onNodeClick as (e: unknown, n: Node) => void)({}, copy));
+        expect(onNodeClick).toHaveBeenCalledWith(expect.objectContaining({ 'unique-id': 'svc', description: 'svc description' }));
+    });
+
+    it('shows no notice when every node is drawn in each of its containers', () => {
+        render(<ArchitectureGraph jsonData={mockCalmData} />);
+        expect(screen.queryByRole('status')).toBeNull();
     });
 
     describe('fitToPane', () => {
@@ -159,12 +242,13 @@ describe('ArchitectureGraph', () => {
             globalThis.ResizeObserver = originalResizeObserver;
             globalThis.requestAnimationFrame = originalRaf;
             globalThis.cancelAnimationFrame = originalCancelRaf;
+            vi.restoreAllMocks();
         });
 
         /** Hands the graph a flow instance the way ReactFlow's onInit would. */
         function initFlow() {
             const fitView = vi.fn();
-            const onInit = reactFlowProps.current?.onInit as (i: unknown) => void;
+            const onInit = reactFlowProps()?.onInit as (i: unknown) => void;
             onInit({ fitView });
             return fitView;
         }
@@ -173,14 +257,14 @@ describe('ArchitectureGraph', () => {
             render(<ArchitectureGraph jsonData={mockCalmData} fitToPane />);
             // The 0.6 desktop floor cannot fit this graph into a pane narrowed by
             // the commentary panel, so it overflows left/right at exactly scale 0.6.
-            expect(reactFlowProps.current?.fitViewOptions).toEqual({
+            expect(reactFlowProps()?.fitViewOptions).toEqual({
                 padding: 0.1,
                 minZoom: 0.1,
                 maxZoom: 1.2,
             });
             // Always fit, never restore. Siblings size the pane, not the user.
-            expect(reactFlowProps.current?.fitView).toBe(true);
-            expect(reactFlowProps.current?.defaultViewport).toBeUndefined();
+            expect(reactFlowProps()?.fitView).toBe(true);
+            expect(reactFlowProps()?.defaultViewport).toBeUndefined();
         });
 
         it('re-fits the pane on resize when enabled', () => {
@@ -194,6 +278,17 @@ describe('ArchitectureGraph', () => {
             expect(fitView).toHaveBeenCalledWith({ padding: 0.1, minZoom: 0.1, maxZoom: 1.2 });
         });
 
+        it('takes in the decision callouts when it re-fits the pane', () => {
+            render(<ArchitectureGraph jsonData={mockCalmData} fitToPane />);
+            const instance = initMeasuredFlow();
+            reportCallout();
+
+            triggerResize?.();
+
+            expect(instance.fitView).not.toHaveBeenCalled();
+            expect(instance.setViewport).toHaveBeenCalledWith(getViewportForBounds(contentWithCallout, 800, 600, 0.1, 1.2, 0.1));
+        });
+
         it('does not observe the pane when disabled, so a saved viewport survives a resize', () => {
             render(<ArchitectureGraph jsonData={mockCalmData} />);
             const fitView = initFlow();
@@ -204,11 +299,123 @@ describe('ArchitectureGraph', () => {
         });
     });
 
+    describe('fit button', () => {
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        it('takes in the decision callouts, after React Flow\'s own fit of the nodes', () => {
+            render(<ArchitectureGraph jsonData={mockCalmData} />);
+            const instance = initMeasuredFlow();
+            reportCallout();
+
+            (controlsProps()?.onFitView as () => void)();
+
+            // The button's own fit has the pane's zoom range and React Flow's default padding.
+            expect(instance.setViewport).toHaveBeenCalledWith(getViewportForBounds(contentWithCallout, 800, 600, 0.1, 2, 0.1));
+        });
+
+        it('leaves the fit to React Flow while no callout is drawn', () => {
+            render(<ArchitectureGraph jsonData={mockCalmData} />);
+            const instance = initMeasuredFlow();
+
+            (controlsProps()?.onFitView as () => void)();
+
+            expect(instance.setViewport).not.toHaveBeenCalled();
+            expect(instance.fitView).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('fit on load', () => {
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        // React Flow reports every move through onMove, with no event for a move made from code.
+        const move = (viewport: Viewport) => act(() => (reactFlowProps()?.onMove as (e: null, v: Viewport) => void)(null, viewport));
+        // Where React Flow's own fit puts the two nodes (x 0 to 300, y 0 to 100), with the desktop load options.
+        const nodesFit = getViewportForBounds({ x: 0, y: 0, width: 300, height: 100 }, 800, 600, 0.6, 1.2, 0.2);
+        const calloutFit = getViewportForBounds(contentWithCallout, 800, 600, 0.1, 1.2, 0.2);
+        // Anywhere else: a drag or wheel, or a move the zoom buttons, the minimap or auto-pan make from code.
+        const viewersMove = { x: 12, y: 34, zoom: 0.9 };
+
+        it('takes in the callouts drawn before React Flow hands over its instance', () => {
+            render(<ArchitectureGraph jsonData={mockCalmData} />);
+            reportCallout();
+
+            const instance = initMeasuredFlow();
+
+            expect(instance.setViewport).toHaveBeenCalledWith(calloutFit);
+        });
+
+        it('keeps following through React Flow\'s own fit and its callout fits landing', () => {
+            render(<ArchitectureGraph jsonData={mockCalmData} />);
+            const instance = initMeasuredFlow();
+            move(nodesFit);
+            reportCallout();
+            move(calloutFit);
+
+            act(() => decisionOverlay()?.reportCalloutSize('node-1', { width: 200, height: 300 }));
+
+            expect(instance.setViewport).toHaveBeenLastCalledWith(
+                getViewportForBounds({ x: 0, y: 0, width: 300, height: 400 }, 800, 600, 0.1, 1.2, 0.2),
+            );
+        });
+
+        it('zooms out past the desktop floor when the callouts would not otherwise fit, as on a small screen', () => {
+            render(<ArchitectureGraph jsonData={mockCalmData} />);
+            const instance = initMeasuredFlow();
+
+            // A callout reaching 2000 below node-1 takes the content down to y 2100, more than 600 / 0.6.
+            act(() => decisionOverlay()?.reportCalloutSize('node-1', { width: 200, height: 2000 }));
+
+            const viewport = instance.setViewport.mock.lastCall?.[0] as Viewport;
+            expect(viewport).toEqual(getViewportForBounds({ x: 0, y: 0, width: 300, height: 2100 }, 800, 600, 0.1, 1.2, 0.2));
+            expect(viewport.zoom).toBeLessThan(0.6);
+        });
+
+        it('stops following after any move a fit did not make', () => {
+            render(<ArchitectureGraph jsonData={mockCalmData} />);
+            const instance = initMeasuredFlow();
+            move(viewersMove);
+
+            reportCallout();
+
+            expect(instance.setViewport).not.toHaveBeenCalled();
+        });
+
+        it('saves only the viewer\'s view, so a refresh fits again until they move the diagram', () => {
+            render(<ArchitectureGraph jsonData={mockCalmData} viewportKey="ns/id" defaultLayout={null} />);
+            initMeasuredFlow();
+            move(nodesFit);
+            reportCallout();
+            move(calloutFit);
+            expect(sessionStorage.getItem('calm-hub:diagram-viewport')).toBeNull();
+
+            move(viewersMove);
+
+            expect(JSON.parse(sessionStorage.getItem('calm-hub:diagram-viewport')!)).toEqual({ key: 'desktop:ns/id', viewport: viewersMove });
+        });
+
+        it('leaves a restored viewport alone', () => {
+            sessionStorage.setItem(
+                'calm-hub:diagram-viewport',
+                JSON.stringify({ key: 'desktop:ns/id', viewport: { x: 5, y: 6, zoom: 0.8 } })
+            );
+            render(<ArchitectureGraph jsonData={mockCalmData} viewportKey="ns/id" defaultLayout={null} />);
+            const instance = initMeasuredFlow();
+
+            reportCallout();
+
+            expect(instance.setViewport).not.toHaveBeenCalled();
+        });
+    });
+
     describe('minimap (#5)', () => {
         it('renders the minimap at a fixed compact size on desktop', () => {
             render(<ArchitectureGraph jsonData={mockCalmData} />);
             expect(screen.getByTestId('diagram-minimap')).toBeInTheDocument();
-            const style = miniMapProps.current?.style as Record<string, unknown>;
+            const style = miniMapProps()?.style as Record<string, unknown>;
             expect(style.width).toBe(132);
             expect(style.height).toBe(84);
             expect(style.overflow).toBe('hidden');
@@ -216,13 +423,13 @@ describe('ArchitectureGraph', () => {
 
         it('gives the minimap a primary-blue viewport rect and a themed mask', () => {
             render(<ArchitectureGraph jsonData={mockCalmData} />);
-            expect(miniMapProps.current?.maskStrokeColor).toBe('#2563EB');
-            expect(miniMapProps.current?.maskStrokeWidth).toBe(1.5);
+            expect(miniMapProps()?.maskStrokeColor).toBe('var(--color-interaction)');
+            expect(miniMapProps()?.maskStrokeWidth).toBe(1.5);
             // The mask is no longer a prop: ReactFlow writes `maskColor` into an SVG
             // `fill` attribute, which `var()` cannot reach. It opts into the themed
             // veil in index.css by class instead.
-            expect(miniMapProps.current?.maskColor).toBeUndefined();
-            expect(miniMapProps.current?.className).toBe('calm-minimap-mask-surface');
+            expect(miniMapProps()?.maskColor).toBeUndefined();
+            expect(miniMapProps()?.className).toBe('calm-minimap-mask-surface');
         });
 
         it('hides the minimap when toggled off and persists the choice', () => {
@@ -249,11 +456,157 @@ describe('ArchitectureGraph', () => {
         });
     });
 
+    describe('presentation mode', () => {
+        let storage: Storage;
+        let store: PresentationModeStore;
+
+        beforeEach(() => {
+            storage = createMemoryStorage();
+            store = createPresentationModeStore(storage);
+        });
+
+        afterEach(() => {
+            window.location.hash = '';
+        });
+
+        const renderGraph = () => render(<ArchitectureGraph jsonData={mockCalmData} presentationStore={store} />);
+        const presentation = () => screen.getByRole('button', { name: 'Presentation mode' });
+
+        it('starts off, with the minimap shown', () => {
+            renderGraph();
+            expect(presentation()).toHaveAttribute('aria-pressed', 'false');
+            expect(screen.getByTestId('diagram-minimap')).toBeInTheDocument();
+        });
+
+        it('turns on, hides the minimap and is kept for the session', () => {
+            renderGraph();
+            fireEvent.click(presentation());
+            expect(presentation()).toHaveAttribute('aria-pressed', 'true');
+            expect(screen.queryByTestId('diagram-minimap')).not.toBeInTheDocument();
+            expect(storage.getItem(PRESENTATION_MODE_KEY)).toBe('1');
+        });
+
+        it('turns off again and brings the minimap back', () => {
+            renderGraph();
+            fireEvent.click(presentation());
+            fireEvent.click(presentation());
+            expect(presentation()).toHaveAttribute('aria-pressed', 'false');
+            expect(screen.getByTestId('diagram-minimap')).toBeInTheDocument();
+            expect(storage.getItem(PRESENTATION_MODE_KEY)).toBe('0');
+        });
+
+        it('restores the mode kept for the session', () => {
+            storage.setItem(PRESENTATION_MODE_KEY, '1');
+            store = createPresentationModeStore(storage);
+            renderGraph();
+            expect(presentation()).toHaveAttribute('aria-pressed', 'true');
+        });
+
+        it('turns on from present=1 in the hash route, and keeps it when the query is dropped', () => {
+            window.location.hash = '#/finos/architectures/33/1.1.0?present=1';
+            const { unmount } = renderGraph();
+            expect(presentation()).toHaveAttribute('aria-pressed', 'true');
+            unmount();
+            window.location.hash = '#/finos/architectures/33/1.1.0?tab=diagram';
+            renderGraph();
+            expect(presentation()).toHaveAttribute('aria-pressed', 'true');
+        });
+
+        it('turns a kept mode off from present=0', () => {
+            store.set(true);
+            window.location.hash = '#/finos/architectures/33/1.1.0?tab=diagram&present=0';
+            renderGraph();
+            expect(presentation()).toHaveAttribute('aria-pressed', 'false');
+        });
+    });
+
+    describe('decision overlay', () => {
+        let storage: Storage;
+        let store: PresentationModeStore;
+
+        beforeEach(() => {
+            storage = createMemoryStorage();
+            store = createPresentationModeStore(createMemoryStorage());
+        });
+
+        afterEach(() => {
+            window.location.hash = '';
+        });
+
+        const renderGraph = () =>
+            render(<ArchitectureGraph jsonData={mockCalmData} presentationStore={store} storage={storage} />);
+        const presentation = () => screen.getByRole('button', { name: 'Presentation mode' });
+        const decisions = () => screen.getByRole('button', { name: 'Show decisions' });
+        const shown = () => screen.getByTestId('react-flow').getAttribute('data-show-decisions');
+
+        it('starts off', () => {
+            renderGraph();
+            expect(decisions()).toHaveAttribute('aria-pressed', 'false');
+            expect(shown()).toBe('false');
+        });
+
+        it('switches on and off with presentation mode', () => {
+            renderGraph();
+            fireEvent.click(presentation());
+            expect(decisions()).toHaveAttribute('aria-pressed', 'true');
+            expect(shown()).toBe('true');
+            fireEvent.click(presentation());
+            expect(decisions()).toHaveAttribute('aria-pressed', 'false');
+            expect(shown()).toBe('false');
+        });
+
+        it('switches on its own, leaving presentation mode and the minimap alone, and is kept for the session', () => {
+            renderGraph();
+            fireEvent.click(decisions());
+            expect(shown()).toBe('true');
+            expect(presentation()).toHaveAttribute('aria-pressed', 'false');
+            expect(screen.getByTestId('diagram-minimap')).toBeInTheDocument();
+            expect(storage.getItem('calmHub.diagramDecisionsShown')).toBe('1');
+        });
+
+        it('can be switched off while presenting, and follows presentation mode again when that is switched', () => {
+            store.set(true);
+            renderGraph();
+            fireEvent.click(decisions());
+            expect(shown()).toBe('false');
+            expect(presentation()).toHaveAttribute('aria-pressed', 'true');
+            fireEvent.click(presentation());
+            fireEvent.click(presentation());
+            expect(shown()).toBe('true');
+            expect(storage.getItem('calmHub.diagramDecisionsShown')).toBeNull();
+        });
+
+        it('restores the choice kept for the session', () => {
+            storage.setItem('calmHub.diagramDecisionsShown', '1');
+            renderGraph();
+            expect(shown()).toBe('true');
+            expect(presentation()).toHaveAttribute('aria-pressed', 'false');
+        });
+
+        it('turns on with present=1, over a choice kept for the session', () => {
+            storage.setItem('calmHub.diagramDecisionsShown', '0');
+            window.location.hash = '#/finos/architectures/33/1.1.0?present=1';
+            renderGraph();
+            expect(shown()).toBe('true');
+            expect(storage.getItem('calmHub.diagramDecisionsShown')).toBeNull();
+        });
+
+        it('gives the diagram the elements\' display names, a relationship by its nodes', () => {
+            renderGraph();
+            expect(screen.getByTestId('react-flow')).toHaveAttribute('data-relationship-label', 'Service A → Database B');
+        });
+    });
+
     describe('animation toggle', () => {
         it('offers a pause-animation control on desktop', () => {
             render(<ArchitectureGraph jsonData={mockCalmData} />);
             expect(screen.getByRole('button', { name: /pause animation/i })).toBeInTheDocument();
         });
+    });
+
+    it('offers an image export on desktop', () => {
+        render(<ArchitectureGraph jsonData={mockCalmData} />);
+        expect(screen.getByRole('button', { name: 'Export image' })).toBeInTheDocument();
     });
 
     describe('mobile', () => {
@@ -274,6 +627,7 @@ describe('ArchitectureGraph', () => {
         afterEach(() => {
             // Restore the default (desktop) matchMedia so later tests aren't left mobile.
             window.matchMedia = originalMatchMedia;
+            vi.restoreAllMocks();
         });
 
         it('omits the minimap on mobile (Frame F shows no minimap)', () => {
@@ -282,10 +636,28 @@ describe('ArchitectureGraph', () => {
             expect(screen.queryByTestId('diagram-minimap')).not.toBeInTheDocument();
         });
 
+        it('offers text size controls on desktop', () => {
+            render(<ArchitectureGraph jsonData={mockCalmData} />);
+            expect(screen.getByRole('button', { name: 'Smaller diagram text' })).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Larger diagram text' })).toBeInTheDocument();
+        });
+
+        it('has no text size controls on mobile', () => {
+            mockMobileViewport();
+            render(<ArchitectureGraph jsonData={mockCalmData} />);
+            expect(screen.queryByRole('button', { name: 'Larger diagram text' })).not.toBeInTheDocument();
+        });
+
         it('has no pause-animation control on mobile, where the OS setting applies', () => {
             mockMobileViewport();
             render(<ArchitectureGraph jsonData={mockCalmData} />);
             expect(screen.queryByRole('button', { name: /pause animation/i })).not.toBeInTheDocument();
+        });
+
+        it('has no image export on mobile', () => {
+            mockMobileViewport();
+            render(<ArchitectureGraph jsonData={mockCalmData} />);
+            expect(screen.queryByRole('button', { name: 'Export image' })).not.toBeInTheDocument();
         });
 
         it('renders visible zoom controls on mobile (#11)', () => {
@@ -304,11 +676,11 @@ describe('ArchitectureGraph', () => {
             );
             mockMobileViewport();
             render(<ArchitectureGraph jsonData={mockCalmData} viewportKey="ns/id" defaultLayout={null} />);
-            expect(reactFlowProps.current?.fitView).toBe(true);
-            expect(reactFlowProps.current?.defaultViewport).toBeUndefined();
+            expect(reactFlowProps()?.fitView).toBe(true);
+            expect(reactFlowProps()?.defaultViewport).toBeUndefined();
             // Floor drops to the pane minZoom (0.1) + tighter padding so even a wide
             // dense graph (e.g. TraderX fits 390px only at ~0.16) isn't clipped.
-            expect(reactFlowProps.current?.fitViewOptions).toEqual({
+            expect(reactFlowProps()?.fitViewOptions).toEqual({
                 padding: 0.1,
                 minZoom: 0.1,
                 maxZoom: 1.2,
@@ -320,7 +692,7 @@ describe('ArchitectureGraph', () => {
             render(<ArchitectureGraph jsonData={mockCalmData} />);
 
             // onInit is wired on both devices (captured here on mobile) so a resize can re-fit.
-            const onInit = reactFlowProps.current?.onInit as
+            const onInit = reactFlowProps()?.onInit as
                 | ((i: { fitView: (o?: unknown) => void }) => void)
                 | undefined;
             expect(typeof onInit).toBe('function');
@@ -333,13 +705,29 @@ describe('ArchitectureGraph', () => {
             window.dispatchEvent(new Event('resize'));
             expect(fitView).toHaveBeenCalledWith({ padding: 0.1, minZoom: 0.1, maxZoom: 1.2 });
         });
+
+        it('takes in the decision callouts when it re-fits on a resize, and with its fit button', () => {
+            mockMobileViewport();
+            render(<ArchitectureGraph jsonData={mockCalmData} />);
+            const instance = initMeasuredFlow();
+            reportCallout();
+            const fit = getViewportForBounds(contentWithCallout, 800, 600, 0.1, 1.2, 0.1);
+
+            window.dispatchEvent(new Event('resize'));
+            expect(instance.setViewport).toHaveBeenLastCalledWith(fit);
+
+            instance.setViewport.mockClear();
+            (controlsProps()?.onFitView as () => void)();
+            expect(instance.setViewport).toHaveBeenCalledWith(fit);
+            expect(instance.fitView).not.toHaveBeenCalled();
+        });
     });
 
     describe('default layout precedence', () => {
         const key = 'ns/id';
 
         function nodePosition(id: string) {
-            const nodes = reactFlowProps.current?.nodes as Node[] | undefined;
+            const nodes = reactFlowProps()?.nodes as Node[] | undefined;
             return nodes?.find((n) => n.id === id)?.position;
         }
 

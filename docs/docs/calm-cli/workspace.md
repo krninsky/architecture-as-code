@@ -29,7 +29,7 @@ control requirement:   $BASE_URL/calm/domains/$DOMAIN/controls/$CONTROL/requirem
 control configuration: $BASE_URL/calm/domains/$DOMAIN/controls/$CONTROL/configurations/$CONFIG/versions/$VERSION
 ```
 
-`$TYPE` is one of `patterns`, `architectures`, `flows`, `standards` or `interfaces`.
+`$TYPE` is one of `patterns`, `architectures`, `flows`, `standards`, `interfaces` or `timelines`.
 
 **Snapshot** — a version with a `-SNAPSHOT` suffix, for example `1.1.0-SNAPSHOT`. CALM Hub lets you push a snapshot again with changed content. All other versions are immutable.
 
@@ -97,7 +97,7 @@ Use a snapshot when you want to push a document many times while you work on it:
 3. `calm workspace release <id>` removes the `-SNAPSHOT` suffix.
 4. `calm workspace push` creates the release version.
 
-Only `pattern`, `architecture`, `flow`, `standard` and `interface` documents can be snapshots.
+Only `pattern`, `architecture`, `flow`, `standard`, `interface` and `timeline` documents can be snapshots.
 
 :::warning
 A released document must not refer to a snapshot, because the content of a snapshot can change. `check` and `push` fail if a document that is not a snapshot refers to a tracked snapshot, or to a `-SNAPSHOT` version of any document. Release the snapshot first, or refer to a released version.
@@ -121,7 +121,8 @@ Contributors run `calm workspace bump` on their branch, and they commit the resu
 ```json
 {
   "push": { "failIfModified": true },
-  "bump": { "defaultIncrement": "MINOR" }
+  "bump": { "defaultIncrement": "MINOR" },
+  "c4": { "mapping": "c4/acme.c4-mapping.json" }
 }
 ```
 
@@ -129,6 +130,7 @@ Contributors run `calm workspace bump` on their branch, and they commit the resu
 |---|---|---|---|
 | `push.failIfModified` | `true`, `false` | `false` | When `true`, `push` fails if a document has changed but CALM Hub already has its version. When `false`, `push` skips the document |
 | `bump.defaultIncrement` | `MAJOR`, `MINOR`, `PATCH` | `MINOR` | The bump type that `bump` uses when you do not supply one |
+| `c4.mapping` | A path relative to the git root, or a URL | None | The C4 mapping that `calm docify` uses when you do not supply `--c4-mapping` |
 
 ## Narrative Documents
 
@@ -216,17 +218,18 @@ The command asks for each argument that you do not supply. It always [asks for t
 
 #### Building a `$id`
 
-When `new` or `add` makes a `$id`, it asks for the scope and then each part. The default version is `1.0.0`. The default base URL is `calmHubUrl` from `~/.calm.json`. When the document type sets the resource type, for example `flow`, the command does not ask for the scope or resource type. For a `control`, it asks only if the document is a requirement or a configuration.
+When `new` or `add` makes a `$id`, it asks for the scope and then each part. The default version is `1.0.0`. The default base URL is `calmHubUrl` from `~/.calm.json`. When the document type sets the resource type, for example `flow`, the command does not ask for the scope or resource type. For a `control`, it asks only if the document is a requirement or a configuration. An `adr` has no CALM Hub resource type, so it asks only for a document ID.
 
 ### push
 
 Push all tracked documents to CALM Hub.
 
 ```shell
-calm workspace push [--calm-hub-url <url>] [--fail-if-modified]
+calm workspace push [--calm-hub-url <url>] [--fail-if-modified] [--base-url <url>]
 ```
 
 - **`--fail-if-modified`**: Fail if a document has changed but CALM Hub already has its version. This option overrides `push.failIfModified`.
+- **`--base-url <url>`**: The base URL each document's `$id` must start with. The default is the CALM Hub URL. Set it when CALM Hub's `calm.hub.base-url` is different from the URL you use to reach it, for example behind a proxy.
 
 | State in CALM Hub | Result |
 |---|---|
@@ -235,18 +238,21 @@ calm workspace push [--calm-hub-url <url>] [--fail-if-modified]
 | The version exists with different content | `push` skips the document, or fails with `--fail-if-modified` |
 | The version is a snapshot with different content | `push` replaces it |
 
-`push` skips a document, with a warning, if its `$id` is not a CALM Hub `$id`.
+`push` skips a document, with a warning, if its `$id` is not a CALM Hub `$id`. It does not push a document whose `$id` base URL does not match, and the push fails.
 
 ### check
 
 Find tracked documents that have changed but do not have a new version, and validate the workspace.
 
 ```shell
-calm workspace check [--calm-hub-url <url>]
+calm workspace check [--calm-hub-url <url>] [--base-url <url>]
 ```
+
+- **`--base-url <url>`**: The base URL each document's `$id` must start with. The default is the CALM Hub URL.
 
 `check` exits with a non-zero status when:
 
+- a document's `$id` base URL does not match, so CALM Hub would reject it,
 - a document is different from CALM Hub at the same version,
 - a document that is not a snapshot refers to a snapshot,
 - an architecture or pattern is not valid, or validation cannot run.
@@ -260,16 +266,27 @@ New documents, documents with a version that is higher than CALM Hub, and change
   my-arch (2 error(s)) — run `calm validate -a .calm-workspace/files/my-arch.json` to see full output
 ```
 
+`check` also warns when a tracked file is in a directory where CALM Hub GitHub mode will not import it as its type. In GitHub mode, CALM Hub sets a document's type from its content (`moments` or `$schema`) or from its directory (`architectures/`, `patterns/`, `standards/` or `standard-nodes/`, `flows/`, `interfaces/`, `controls/`, `adrs/`, `timelines/`, `decorators/`):
+
+```
+Tracked file 'drafts/payments.json' has $id type 'architectures' but is not in an 'architectures/' directory. CALM Hub GitHub mode will not import the file.
+```
+
+Layout warnings do not change the exit code.
+
 ### bump
 
 Give each changed document a new version, and update all references to it. See [Bump Behaviour](#bump-behaviour).
 
 ```shell
-calm workspace bump [--calm-hub-url <url>] [--major | --minor | --patch] [--inherit-change-type]
+calm workspace bump [--calm-hub-url <url>] [--major | --minor | --patch] [--inherit-change-type] [--base-url <url>]
 ```
 
 - **`--major`**, **`--minor`**, **`--patch`**: Use this bump type for all changed documents, with no prompts.
 - **`--inherit-change-type`**: Give each dependent document the bump type of the document that it refers to, with no prompt.
+- **`--base-url <url>`**: The base URL each document's `$id` must start with. The default is the CALM Hub URL.
+
+If a document's `$id` base URL does not match, `bump` fails and does not change a file. A new version does not correct the base URL.
 
 After it bumps the documents, `bump` validates the workspace and prints the same summary as `check`. Validation failures do not change the exit code of `bump`. If CALM Hub has a snapshot of the new version, `bump` shows a warning, because a push of that version deletes the snapshot.
 
@@ -303,11 +320,12 @@ calm workspace tree
 
 ```
 ├─ payments-gateway (./../../../architectures/payments.arch.json)
+│  └─ payments-pattern (./../../../patterns/payments.pattern.json)
 └─ local-arch (./../../../architectures/local.arch.json)
    └─ payments-pattern (./../../../patterns/payments.pattern.json)
 ```
 
-Each line shows the manifest ID and the path relative to the bundle, or `pulled` for a copied file. The tree shows a reference only when it is a manifest ID or a relative file path.
+Each line shows the manifest ID and the path relative to the bundle, or `pulled` for a copied file. A reference can be a manifest ID, a path relative to the bundle, or the `$id` of a tracked document at any version. The tree does not show references to documents that the workspace does not track.
 
 ### list
 

@@ -1,11 +1,13 @@
-import { useEffect, useCallback, useMemo, useRef } from 'react';
+import { useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import { IoSearchOutline, IoCloseOutline } from 'react-icons/io5';
 import { SearchService } from '../../service/search-service.js';
 import { CalmService } from '../../service/calm-service.js';
 import { AdrService } from '../../service/adr-service/adr-service.js';
-import { SearchResult } from '../../model/search.js';
+import { SearchResult, searchResultKey } from '../../model/search.js';
 import { FlatResult, TYPE_LABELS, useSearchNavigation } from '../../hooks/useSearchNavigation.js';
 import { useCatalogueSearch } from '../../hooks/useCatalogueSearch.js';
+import { useProductName } from '../branding/brand-names.js';
+import { SearchChatEntry } from '../../extensions/chat/SearchChatEntry.js';
 
 interface ExplorerSearchProps {
     searchService?: SearchService;
@@ -26,6 +28,7 @@ export function ExplorerSearch({
     adrService: adrServiceProp,
     onSearchingChange,
 }: ExplorerSearchProps) {
+    const productName = useProductName();
     const {
         query,
         results,
@@ -39,13 +42,16 @@ export function ExplorerSearch({
     } = useCatalogueSearch(searchService);
 
     const inputRef = useRef<HTMLInputElement>(null);
+    const listboxId = useId();
     const calmService = useMemo(() => calmServiceProp ?? new CalmService(), [calmServiceProp]);
     const adrService = useMemo(() => adrServiceProp ?? new AdrService(), [adrServiceProp]);
-    const { navigateToResult: goToResult } = useSearchNavigation({ calmService, adrService });
+    const { navigateToResult: goToResult, submitSearch } = useSearchNavigation({ calmService, adrService });
 
     // Results render inline while a query is present, so this keys off the query
     // rather than the hook's `open` (dropdown) flag.
     const active = query.trim().length > 0;
+    const optionId = (index: number) => `${listboxId}-option-${index}`;
+    const activeDescendant = active && flatResults[selectedIndex] ? optionId(selectedIndex) : undefined;
 
     useEffect(() => {
         onSearchingChange?.(active);
@@ -66,7 +72,7 @@ export function ExplorerSearch({
 
     const handleKeyDown = useCallback(
         (e: React.KeyboardEvent) => {
-            if (!active || flatResults.length === 0) return;
+            if (!active) return;
 
             if (e.key === 'ArrowDown') {
                 e.preventDefault();
@@ -74,14 +80,19 @@ export function ExplorerSearch({
             } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
                 moveSelection(-1);
-            } else if (e.key === 'Enter' && selectedIndex >= 0) {
+            } else if (e.key === 'Enter') {
                 e.preventDefault();
-                navigateToResult(flatResults[selectedIndex]);
+                if (selectedIndex >= 0 && flatResults[selectedIndex]) {
+                    navigateToResult(flatResults[selectedIndex]);
+                } else {
+                    clear();
+                    submitSearch(query);
+                }
             } else if (e.key === 'Escape') {
                 handleClear();
             }
         },
-        [active, flatResults, selectedIndex, moveSelection, navigateToResult, handleClear]
+        [active, flatResults, selectedIndex, moveSelection, navigateToResult, handleClear, clear, query, submitSearch]
     );
 
     const renderGroupedResults = () => {
@@ -100,15 +111,19 @@ export function ExplorerSearch({
         let globalIndex = 0;
 
         return groups.map(([type, items]) => (
-            <div key={type}>
-                <div className="px-3 py-1 text-xs font-semibold text-base-content/50 uppercase tracking-wide bg-base-200">
+            <div key={type} role="group" aria-labelledby={`${listboxId}-group-${type}`}>
+                <div
+                    id={`${listboxId}-group-${type}`}
+                    className="px-3 py-1 text-xs font-semibold text-base-content/50 uppercase tracking-wide bg-base-200"
+                >
                     {TYPE_LABELS[type] ?? type}
                 </div>
                 {(items as SearchResult[]).map((item) => {
                     const currentIndex = globalIndex++;
                     return (
                         <button
-                            key={`${type}-${item.namespace}-${item.id}`}
+                            key={searchResultKey(type, item)}
+                            id={optionId(currentIndex)}
                             className={`w-full text-left px-3 py-2 text-sm hover:bg-base-200 cursor-pointer ${
                                 currentIndex === selectedIndex ? 'bg-base-200' : ''
                             }`}
@@ -134,8 +149,8 @@ export function ExplorerSearch({
                 <input
                     ref={inputRef}
                     type="text"
-                    placeholder="Search CALM Hub..."
-                    className="flex-1 min-w-0 bg-transparent border-none outline-none text-sm text-base-content placeholder:text-base-content/40"
+                    placeholder={`Search ${productName}...`}
+                    className="flex-1 min-w-0 bg-transparent border-none outline-none text-sm text-base-content text-ellipsis placeholder:text-base-content/40"
                     value={query}
                     onChange={handleInputChange}
                     onKeyDown={handleKeyDown}
@@ -143,6 +158,8 @@ export function ExplorerSearch({
                     role="combobox"
                     aria-expanded={active}
                     aria-haspopup="listbox"
+                    aria-controls={active ? listboxId : undefined}
+                    aria-activedescendant={activeDescendant}
                 />
                 {loading && <span className="loading loading-spinner loading-xs text-base-content/50" />}
                 {query && (
@@ -156,8 +173,9 @@ export function ExplorerSearch({
                 )}
             </div>
             {active && (
-                <div className="flex-1 min-h-0 overflow-y-auto" role="listbox">
-                    {renderGroupedResults()}
+                <div className="flex-1 min-h-0 overflow-y-auto">
+                    <div id={listboxId} role="listbox">{renderGroupedResults()}</div>
+                    <SearchChatEntry />
                 </div>
             )}
         </>

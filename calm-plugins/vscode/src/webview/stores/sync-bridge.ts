@@ -1,4 +1,4 @@
-import type { ExtToWebviewMessage } from '../../extension/types/messages';
+import type { ControlIdentity, ExtToWebviewMessage } from '../../extension/types/messages';
 import type { ControlBrowseGroup } from '../../extension/services/control-asset-service';
 import type { ParsedRequirement } from '../../extension/services/requirement-parser';
 import { postMessage } from '../vscode-api';
@@ -30,15 +30,26 @@ type DrillResultCallback = (
     json: string,
     label: string,
     filePath: string,
-    readonly?: boolean,
-    solution?: unknown
+    readonly?: boolean
 ) => void;
-
+type DefinitionResolvedCallback = (
+    nodeId: string,
+    controls: Record<string, unknown>
+) => void;
+type DefinitionResolutionFailedCallback = (
+    nodeId: string,
+    error: string
+) => void;
 let modelUpdateCallback: ModelUpdateCallback | undefined;
 let patternsLoadedCallback: PatternsLoadedCallback | undefined;
 let standardNodesLoadedCallback: StandardNodesLoadedCallback | undefined;
 let packsLoadedCallback: PacksLoadedCallback | undefined;
 let drillResultCallback: DrillResultCallback | undefined;
+let definitionResolvedCallback: DefinitionResolvedCallback | undefined;
+let definitionResolutionFailedCallback: DefinitionResolutionFailedCallback | undefined;
+
+type HubLoadingCallback = (loading: boolean) => void;
+let hubLoadingCallback: HubLoadingCallback | undefined;
 
 type ControlsChangedCallback = () => void;
 let controlsChangedCallback: ControlsChangedCallback | undefined;
@@ -94,6 +105,19 @@ export function setPacksLoadedCallback(cb: PacksLoadedCallback): void {
 export function setDrillResultCallback(cb: DrillResultCallback): void {
     drillResultCallback = cb;
 }
+export function setDefinitionResolvedCallback(
+    cb: DefinitionResolvedCallback
+): void {
+    definitionResolvedCallback = cb;
+}
+export function setDefinitionResolutionFailedCallback(
+    cb: DefinitionResolutionFailedCallback
+): void {
+    definitionResolutionFailedCallback = cb;
+}
+export function setHubLoadingCallback(cb: HubLoadingCallback): void {
+    hubLoadingCallback = cb;
+}
 
 export function setControlsChangedCallback(cb: ControlsChangedCallback): void {
     controlsChangedCallback = cb;
@@ -111,6 +135,9 @@ export function initBridge(): void {
                 case 'patternsLoaded':
                     patternsLoadedCallback?.(msg.patterns);
                     break;
+                case 'hubLoading':
+                    hubLoadingCallback?.(msg.loading);
+                    break;
                 case 'standardNodesLoaded':
                     standardNodesLoadedCallback?.(msg.nodes);
                     break;
@@ -122,9 +149,14 @@ export function initBridge(): void {
                         msg.json,
                         msg.label,
                         msg.filePath,
-                        msg.readonly,
-                        msg.solution
+                        msg.readonly
                     );
+                    break;
+                case 'definitionResolved':
+                    definitionResolvedCallback?.(msg.nodeId, msg.controls);
+                    break;
+                case 'definitionResolutionFailed':
+                    definitionResolutionFailedCallback?.(msg.nodeId, msg.error);
                     break;
                 case 'controlsChanged':
                     controlsChangedCallback?.();
@@ -163,10 +195,6 @@ export function notifyDrillUp(
     postMessage({ type: 'drillUp', index, filePath, readonly });
 }
 
-export function notifyRequestGenerateSpec(): void {
-    postMessage({ type: 'requestGenerateSpec' });
-}
-
 export function notifySaveStandardNode(
     filename: string,
     content: string
@@ -185,8 +213,12 @@ export function notifyRequestImportSvg(): void {
     postMessage({ type: 'requestImportSvg' });
 }
 
-export function notifyOpenControlInHub(ref: string): void {
-    postMessage({ type: 'openControlInHub', ref });
+export function notifyOpenControlInHub(ref: string, identity?: ControlIdentity): void {
+    postMessage({
+        type: 'openControlInHub',
+        ref,
+        ...(identity ? { hubId: identity.hubId, path: identity.path, variant: identity.variant } : {}),
+    });
 }
 
 // --- Correlated control request functions. Each generates a requestId, stores
@@ -234,7 +266,8 @@ export function requestControlsForDomain(
 export function requestControlVersions(
     domain: string,
     controlName: string,
-    callback: (result: ControlVersionsResult) => void
+    callback: (result: ControlVersionsResult) => void,
+    identity?: ControlIdentity
 ): void {
     const requestId = nextRequestId();
     registerPending(
@@ -254,12 +287,14 @@ export function requestControlVersions(
         requestId,
         domain,
         controlName,
+        ...(identity ? { hubId: identity.hubId, path: identity.path, variant: identity.variant } : {}),
     });
 }
 
 export function requestControlResolve(
     ref: string,
-    callback: (result: ControlResolveResult) => void
+    callback: (result: ControlResolveResult) => void,
+    identity?: ControlIdentity
 ): void {
     const requestId = nextRequestId();
     registerPending(
@@ -274,7 +309,12 @@ export function requestControlResolve(
         },
         () => callback({ ok: false, error: 'timeout' })
     );
-    postMessage({ type: 'requestControlResolve', requestId, ref });
+    postMessage({
+        type: 'requestControlResolve',
+        requestId,
+        ref,
+        ...(identity ? { hubId: identity.hubId, path: identity.path, variant: identity.variant } : {}),
+    });
 }
 
 export function requestSaveControl(

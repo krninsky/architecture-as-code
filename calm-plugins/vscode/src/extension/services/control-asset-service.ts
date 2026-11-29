@@ -1,5 +1,6 @@
-import { HubClient, HubApiError } from './hub-client';
+import { HubClient, describeHubError, type Tags } from './hub-client';
 import { buildControlCurie } from './control-curie';
+import { humanize } from './hub-asset-service';
 import type { LocalControlDef } from './workspace-asset-service';
 
 export interface ControlBrowseEntry {
@@ -8,6 +9,10 @@ export interface ControlBrowseEntry {
     domain: string;
     /** Hub slug or local file stem. */
     controlName: string;
+    /** Hub string resource id; absent for locally-authored controls. */
+    hubId?: string;
+    /** Folder path and variant used to disambiguate same-named Hub controls. */
+    tags?: Tags;
     title: string;
     description: string;
     /** Only set for local controls (their relative path). Hub refs are built after version selection. */
@@ -89,6 +94,8 @@ export class ControlAssetService {
                     source: 'hub',
                     domain,
                     controlName: c.name,
+                    hubId: c.id == null ? undefined : String(c.id),
+                    tags: c.tags,
                     title: c.title && c.title !== c.name ? c.title : humanize(c.name),
                     description: c.description ?? '',
                 })),
@@ -99,14 +106,4 @@ export class ControlAssetService {
     }
 }
 
-function humanize(slug: string): string {
-    return slug.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function describeError(err: unknown): string {
-    if (err instanceof HubApiError) {
-        if (err.status === 403) return 'Access denied (403)';
-        return `Failed to load controls (${err.status})`;
-    }
-    return err instanceof Error ? err.message : String(err);
-}
+const describeError = describeHubError;

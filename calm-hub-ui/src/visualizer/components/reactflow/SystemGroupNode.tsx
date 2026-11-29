@@ -1,13 +1,40 @@
 import { memo } from 'react';
-import { NodeProps, Handle, Position } from 'reactflow';
+import { NodeProps, Handle, Position } from '@xyflow/react';
 import { THEME } from './theme';
+import { usePresentationMode, type PresentationModeStore } from '../../../theme/usePresentationMode.js';
+import { scalePx, useDiagramTextScale, type DiagramTextScaleStore } from '../../../theme/useDiagramTextScale.js';
+import { useElementEvaluation, useElementOverlays } from '../../context/DecoratorOverlayContext.js';
+import { OverlayBadge } from './overlay/OverlayBadge.js';
+import { overlayOutline } from './overlay/overlayStyle.js';
+import { viewKey, worstStatus } from '../../overlay/overlayEngine.js';
+import { useDecisionOverlay } from '../../context/DecisionOverlayContext.js';
+import { decisionSummary } from './utils/decisionSummary.js';
+import { DecisionCallout } from './DecisionCallout.js';
 
-function SystemGroupNodeComponent({ data }: NodeProps) {
+interface SystemGroupNodeProps extends NodeProps {
+  /** Injected for tests; default to the app-wide stores. */
+  textScaleStore?: DiagramTextScaleStore;
+  presentationStore?: PresentationModeStore;
+}
+
+function SystemGroupNodeComponent({ id, data, textScaleStore, presentationStore }: SystemGroupNodeProps) {
+  const { presenting } = usePresentationMode(presentationStore);
+  const { scale } = useDiagramTextScale(textScaleStore);
+  // The children start 80px down. Above 1.5x the presentation label does not fit in that space.
+  const labelScale = presenting ? Math.min(scale, 1.5) : scale;
+  // A container's own controls, and those of the deployed-in and composed-of relationships it draws.
+  const overlays = useElementOverlays(data['unique-id']);
+  const outline = overlayOutline(worstStatus(overlays.map(({ overlay }) => overlay.status)));
+  const evaluation = useElementEvaluation(data['unique-id']);
+  const { showDecisions, subjectLabels } = useDecisionOverlay();
+  const summary = showDecisions && evaluation
+    ? decisionSummary(evaluation, { elementId: data['unique-id'], subjectLabel: (id) => subjectLabels.get(id) })
+    : undefined;
   return (
     <div
       style={{
         background: THEME.colors.group.background,
-        border: `2px dashed ${THEME.colors.group.border}`,
+        border: outline ? `3px solid ${outline}` : `2px dashed ${THEME.colors.group.border}`,
         borderRadius: '12px',
         padding: '24px',
         width: '100%',
@@ -24,18 +51,31 @@ function SystemGroupNodeComponent({ data }: NodeProps) {
           position: 'absolute',
           top: '12px',
           left: '16px',
-          padding: '4px 12px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          padding: presenting ? '6px 16px' : '4px 12px',
           borderRadius: '6px',
           fontWeight: 600,
-          fontSize: '12px',
+          fontSize: scalePx(presenting ? 22 : 12, labelScale),
           background: THEME.colors.backgroundSecondary,
           color: THEME.colors.group.label,
           border: `1px solid ${THEME.colors.border}`,
           pointerEvents: 'auto', // Re-enable pointer events for the label so it's clickable
+          ...(scale > 1 && { maxWidth: 'calc(100% - 32px)' }),
         }}
       >
-        {data.label}
+        {/* A larger label that wraps would reach the children, so it keeps to one line. */}
+        <span
+          style={scale > 1 ? { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } : undefined}
+          title={scale > 1 ? data.label : undefined}
+        >
+          {data.label}
+        </span>
+        {overlays.map((shown) => <OverlayBadge key={viewKey(shown.view)} shown={shown} presenting={presenting} scale={labelScale} />)}
       </div>
+      {/* Below the container, as below a node, so the callout does not cover the nodes inside it. */}
+      {summary && <DecisionCallout nodeId={id} summary={summary} presenting={presenting} scale={scale} width={presenting ? 320 : 220} />}
     </div>
   );
 }

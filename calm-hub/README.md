@@ -12,6 +12,10 @@ The provided `docker-compose` file exposes four profiles, one per published imag
 | `readonly-static` | `finos/calm-hub:latest-read-only-static` | `amd64`/`arm64` | NitriteDB baked in (read-only) |
 | `readonly-native` | `finos/calm-hub:latest-read-only-native` | `amd64`/`arm64` | NitriteDB baked in (read-only) |
 
+The `latest` tags are the most recent release (see [CHANGELOG.md](CHANGELOG.md)). To use a fixed
+release, replace `latest` with its version, for example `0.8.0-native`. To try unreleased changes,
+replace `latest` with `main`.
+
 ```shell
 cd deploy
 
@@ -31,12 +35,14 @@ The `jvm` and `native` profiles seed MongoDB with the released CALM meta-schemas
 npm ci && npm run calm-hub:copy-schemas
 ```
 
+The `jvm` and `native` profiles also run the [extensions we own](../calm-hub-extensions/README.md) as sidecars, for the C4 and Layers lenses of the Diagram tab. Compose builds their images from source the first time.
+
 A version of CALM Hub will be up and running on: [http://localhost:8080](http://localhost:8080)
 The API documentation can be found at: [http://localhost:8080/q/swagger-ui/#/](http://localhost:8080/q/swagger-ui/#/)
 
 The default `jvm` profile serves Calm Studio on that same server at [http://localhost:8080/studio/](http://localhost:8080/studio/). The first start builds the Studio image. The other profiles do not include Studio.
 
-> **Note:** The `jvm` and `native` profiles start CALM Hub with the `no-auth` Quarkus profile for local convenience. The default profile is **secure** (see [Auth Profiles](#auth-profiles) below) and rejects all requests with 401 unless you explicitly select an auth profile. The `readonly-static` and `readonly-native` profiles use the `standalone` Quarkus profile (NitriteDB baked into the image) and reject all mutating HTTP verbs with 405.
+> **Note:** The `jvm` and `native` profiles start CALM Hub with the `no-auth` Quarkus profile for local convenience. The default profile is **secure** (see [Auth Profiles](#auth-profiles) below) and rejects all requests with 401 unless you explicitly select an auth profile. The `readonly-static` and `readonly-native` profiles use the `standalone` Quarkus profile (NitriteDB baked into the image) and reject all mutating HTTP verbs with 405. They serve the `$id` of each name-based document under `https://hub.calm.finos.org`. To use a different base, set `CALM_HUB_BASE_URL`.
 
 ## Working with the project
 
@@ -100,10 +106,13 @@ GitHub storage mode serves none from `/calm/schemas`.
 
 ### Storage Modes
 
-Calm Hub supports two different storage modes:
+Calm Hub supports three different storage modes:
 
 1. **MongoDB Mode (Default)**: Uses MongoDB for data persistence. This is the default mode and is suitable for production deployments.
 2. **Standalone Mode**: Uses NitriteDB (an embedded NoSQL database) for data persistence. This mode is useful for development and testing without requiring an external MongoDB instance.
+3. **GitHub Mode**: Read-only; namespaces map to cloned repositories. Versions are commit SHAs.
+
+Resource IDs are strings on the wire. MongoDB and standalone modes parse `{id}` as a decimal number (a non-numeric value returns `400`); GitHub mode resolves the filename stem with optional `?path=` and `?variant=` query parameters. Existing numeric URLs stay valid, and no MongoDB migration is required. `id` fields in listing and search responses are strings in every mode. See [MCP & API Reference](../docs/docs/calm-hub/mcp-and-api.md#resource-ids-in-responses-breaking-change) for the full contract.
 
 #### Selecting Storage Mode
 
@@ -306,6 +315,30 @@ From the `calm-hub` directory
    2. Alternatively, create the self-signed certificate with localhost as the CN or SAN.
 5. Some browsers may block `.well-known` endpoints that use self-signed certificates (e.g., https://calm-hub.finos.org:9443/realms/calm-hub-realm/.well-known/openid-configuration). Ensure these endpoints are accessible in your browser before accessing `calm-hub-ui`.
 6. Open Calm UI at the URL matching your self-signed certificate’s CN: https://calm-hub.finos.org:8443 or https://localhost:8443.
+
+### Personal namespaces
+
+Each user can create one private namespace, `users.<name>`, for scratch work. The feature is off
+by default, and stays off when auth is off, when Hub is read-only, and in GitHub mode.
+
+```bash
+../mvnw quarkus:dev -Dquarkus.profile=proxy-auth -Dcalm.namespaces.personal.enabled=true
+```
+
+See [PERSONAL_NAMESPACES.md](PERSONAL_NAMESPACES.md) for the API, the grants and the naming rules.
+
+### UI branding and navigation
+
+The `calm.ui.branding.*` and `calm.ui.navigation.*` properties set the organisation name, logo and colour of
+the UI, its menu layout, the sections it shows and its start page. CALM Hub reads the logo files at start up and does
+not start if a value is not valid.
+
+```bash
+../mvnw quarkus:dev -Pstandalone "-Dcalm.ui.branding.organisation-name=Northstar Financial" \
+  -Dcalm.ui.branding.colour=#0f766e -Dcalm.ui.navigation.layout=sidebar
+```
+
+See [UI Customization](https://calm.finos.org/calm-hub/#ui-customization) for every property and the logo rules.
 
 ### UI with hot reload (from src/main/webapp)
 

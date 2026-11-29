@@ -3,6 +3,7 @@ package org.finos.calm.store.github;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Typed;
 import jakarta.inject.Inject;
+import org.finos.calm.domain.Tags;
 import org.finos.calm.domain.search.GroupedSearchResults;
 import org.finos.calm.domain.search.SearchResult;
 import org.finos.calm.store.SearchStore;
@@ -23,7 +24,9 @@ import java.util.stream.Collectors;
  * search backend to query in this storage mode, and the registry is already fully resident in
  * memory, so scanning it directly is the whole implementation. Namespace filtering
  * ({@code readableNamespaces}) is applied before matching so a caller never sees a result from
- * a namespace they cannot read, regardless of how good the match is.
+ * a namespace they cannot read, regardless of how good the match is. A control here belongs to
+ * a namespace in the registry, so that filter covers controls too and {@code readableDomains}
+ * is not used.
  */
 @ApplicationScoped
 @Typed(GitHubSearchStore.class)
@@ -37,7 +40,8 @@ public class GitHubSearchStore implements SearchStore {
     }
 
     @Override
-    public GroupedSearchResults search(String query, Optional<Set<String>> readableNamespaces) {
+    public GroupedSearchResults search(String query, Optional<Set<String>> readableNamespaces,
+                                       Optional<Set<String>> readableDomains) {
         if (query == null || query.isBlank()) {
             return new GroupedSearchResults(
                     List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
@@ -85,8 +89,14 @@ public class GitHubSearchStore implements SearchStore {
     }
 
     private boolean matchesQuery(RegistryEntry entry, String lowerQuery) {
-        return (entry.name() != null && entry.name().toLowerCase().contains(lowerQuery))
-                || (entry.uniqueId() != null && entry.uniqueId().toLowerCase().contains(lowerQuery));
+        return contains(entry.name(), lowerQuery)
+                || contains(entry.stem(), lowerQuery)
+                || contains(entry.path(), lowerQuery)
+                || contains(entry.variant(), lowerQuery);
+    }
+
+    private boolean contains(String value, String lowerQuery) {
+        return value != null && value.toLowerCase().contains(lowerQuery);
     }
 
     private List<SearchResult> filterByType(List<RegistryEntry> entries, RegistryResourceType type,
@@ -96,9 +106,10 @@ public class GitHubSearchStore implements SearchStore {
                 .limit(MAX_RESULTS_PER_TYPE)
                 .map(e -> new SearchResult(
                         namespaceByEntry.getOrDefault(e, ""),
-                        (e.uniqueId().hashCode() & 0x7FFFFFFF),
+                        e.stem(),
                         e.name(),
-                        null
+                        null,
+                        Tags.of(e.path(), e.variant())
                 ))
                 .collect(Collectors.toList());
     }

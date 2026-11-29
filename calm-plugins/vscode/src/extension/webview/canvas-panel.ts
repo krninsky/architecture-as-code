@@ -1,11 +1,17 @@
 import * as vscode from 'vscode';
+import * as crypto from 'crypto';
 import * as nodePath from 'path';
 import { getWebviewHtml } from './html-provider';
 import { SyncCoordinator } from '../services/sync-coordinator';
 import { WorkspaceAssetService } from '../services/workspace-asset-service';
 import { PackLoaderService } from '../services/pack-loader-service';
 import { DiagramExportService } from '../services/diagram-export-service';
+import { HubClient, describeHubError, tagsFromIdentity, type Tags } from '../services/hub-client';
+import { HubAssetService, type HubNamespace } from '../services/hub-asset-service';
 import { ControlAssetService, LOCAL_DOMAIN } from '../services/control-asset-service';
+import { resolveSelectedNamespaces } from '../services/namespace-selection';
+import { findStandardNode } from '../services/standard-identity';
+import { ShaCacheService } from '../services/sha-cache-service';
 import { SvgImportService } from '../services/svg-import';
 import {
     parseRequirementSchema,
@@ -16,30 +22,44 @@ import {
     isLocalControlPath,
     parseCanonicalControlUrl,
     parseControlCurie,
-    type ControlCurieResult,
 } from '../services/control-curie';
 import { resolveLocalPath, resolveSafeWritePath } from '../services/path-resolver';
+import { buildArchitecturePattern } from '../services/pattern-export';
 import type {
     ExtToWebviewMessage,
+    StandardIdentity,
     WebviewToExtMessage,
 } from '../types/messages';
 
 
-/** Human-readable message for a caught error. */
-function describeError(err: unknown): string {
-    return err instanceof Error ? err.message : String(err);
+function shortHash(input: string): string {
+    return crypto.createHash('sha256').update(input.trim().toLowerCase()).digest('hex').slice(0, 8);
+}
+
+const describeError = describeHubError;
+
+/** Cache key that keeps same-stem files in different folders apart. */
+function cacheSlug(id: string, tags?: Tags): string {
+    return [id, tags?.path ?? '', tags?.variant ?? ''].join('~');
 }
 
 export class CanvasPanel {
     private panel: vscode.WebviewPanel | undefined;
     private disposables: vscode.Disposable[] = [];
     private disposeCallbacks: Array<() => void> = [];
+    private rootDocument: vscode.TextDocument | undefined;
     private currentDocument: vscode.TextDocument | undefined;
+    private currentReadonly = false;
+    private editorViewColumn: vscode.ViewColumn = vscode.ViewColumn.One;
     private syncCoordinator = new SyncCoordinator();
     private assetService: WorkspaceAssetService | undefined;
     private packLoader: PackLoaderService;
     private exportService = new DiagramExportService();
+    private hubClient: HubClient | undefined;
+    private hubAssetService: HubAssetService | undefined;
     private controlAssetService: ControlAssetService;
+    private shaCache = new ShaCacheService();
+    private hubBaseHash = '';
     private importService: SvgImportService | undefined;
     private fileWatcher: vscode.FileSystemWatcher | undefined;
     private log: vscode.OutputChannel;
@@ -47,8 +67,10 @@ export class CanvasPanel {
     private disposed = false;
     private scanReady = false;
     private webviewReady = false;
+    private hubRefreshing = false;
     /** Resolves once the initial local asset scan completes. */
     private scanReadyPromise: Promise<void> = Promise.resolve();
+    private hubReadyPromise: Promise<void> = new Promise<void>(() => {});
 
     constructor(
         private readonly context: vscode.ExtensionContext,
@@ -93,8 +115,78 @@ export class CanvasPanel {
         });
     }
 
+    async setHubConnection(client?: HubClient, forceRefresh = false): Promise<void> {
+        if (!client) {
+            this.hubClient = undefined;
+            this.hubAssetService = undefined;
+            this.hubBaseHash = '';
+            this.hubRefreshing = false;
+            this.controlAssetService.setHubClient(undefined);
+            this.hubReadyPromise = new Promise<void>(() => {});
+            this.postMessage({ type: 'hubLoading', loading: false });
+            this.log.appendLine('[CanvasPanel] Hub connection cleared');
+            this.sendAssets();
+            return;
+        }
+
+        this.hubClient = client;
+        const hubHash = shortHash(client.getBaseUrl());
+        this.hubBaseHash = hubHash;
+        const service = new HubAssetService(client);
+        this.hubAssetService = service;
+        this.controlAssetService.setHubClient(client);
+        this.hubRefreshing = true;
+        this.postMessage({ type: 'hubLoading', loading: true });
+
+        // Assign hubReadyPromise immediately so handlers that fire during
+        // cache load / sync don't get the old never-resolving promise.
+        this.hubReadyPromise = (async () => {
+            if (forceRefresh) {
+                await this.shaCache.clearHub(hubHash);
+                this.log.appendLine('[CanvasPanel] Cache cleared for clean refresh');
+            }
+
+            // Phase 1: Load from cache instantly
+            const cached = await this.shaCache.getPalette(hubHash) as HubNamespace[] | null;
+            if (cached && cached.length > 0 && !forceRefresh) {
+                service.loadFromCache(cached);
+                this.log.appendLine(`[CanvasPanel] Loaded ${cached.reduce((n, ns) => n + ns.standardNodes.length, 0)} nodes from cache`);
+                this.sendAssets();
+            }
+
+            // Phase 2: Delta sync from Hub
+            const { changed } = cached && !forceRefresh
+                ? await service.deltaRefresh()
+                : await service.refresh().then(() => ({ changed: true }));
+
+            // Guard: if a second setHubConnection replaced the service, bail
+            if (this.hubAssetService !== service) return;
+
+            const total = service.getNamespaces().reduce((n, ns) => n + ns.standardNodes.length, 0);
+            this.log.appendLine(`[CanvasPanel] Hub sync complete: ${total} nodes${changed ? ' (updated)' : ' (no changes)'}`);
+            if (changed) this.sendAssets();
+            this.shaCache.putPalette(hubHash, service.getNamespaces()).catch(() => {});
+        })().catch((err) => {
+            this.log.appendLine(`[CanvasPanel] Hub sync failed: ${String(err)}`);
+        });
+
+        await this.hubReadyPromise;
+        if (this.hubAssetService === service) {
+            this.hubRefreshing = false;
+            this.postMessage({ type: 'hubLoading', loading: false });
+        }
+    }
+
     reveal(document: vscode.TextDocument): void {
+        this.rootDocument = document;
         this.currentDocument = document;
+        this.currentReadonly = false;
+        this.editorViewColumn =
+            vscode.window.visibleTextEditors?.find(
+                (e) => e.document.uri.fsPath === document.uri.fsPath
+            )?.viewColumn ??
+            vscode.window.activeTextEditor?.viewColumn ??
+            vscode.ViewColumn.One;
 
         if (!this.panel) {
             this.panel = vscode.window.createWebviewPanel(
@@ -126,6 +218,11 @@ export class CanvasPanel {
             );
 
             this.registerFileWatcher(document);
+
+            void vscode.commands.executeCommand('vscode.setEditorLayout', {
+                orientation: 0,
+                groups: [{ size: 0.2 }, { size: 0.8 }],
+            });
         }
 
         this.panel.webview.html = getWebviewHtml(
@@ -167,8 +264,21 @@ export class CanvasPanel {
                 );
                 this.sendInitialData();
                 this.sendPacks();
+                // Load Hub cache on ready so palette appears instantly
+                if (this.hubClient && this.hubAssetService && this.hubBaseHash) {
+                    this.shaCache.getPalette(this.hubBaseHash).then((cached) => {
+                        if (cached && this.hubAssetService && this.hubAssetService.getNamespaces().length === 0) {
+                            this.hubAssetService.loadFromCache(cached as HubNamespace[]);
+                            this.log.appendLine(`[CanvasPanel] Webview ready — loaded ${(cached as HubNamespace[]).reduce((n, ns) => n + ns.standardNodes.length, 0)} nodes from cache`);
+                            this.sendAssets();
+                        }
+                    }).catch(() => {});
+                }
                 if (this.scanReady) {
                     this.sendAssets();
+                }
+                if (this.hubRefreshing) {
+                    this.postMessage({ type: 'hubLoading', loading: true });
                 }
                 break;
             case 'canvasChanged':
@@ -189,10 +299,11 @@ export class CanvasPanel {
                 );
                 break;
             case 'drillUp':
-                void this.handleDrillUp(message.index, message.filePath);
-                break;
-            case 'requestGenerateSpec':
-                void this.handleGenerateSpec();
+                void this.handleDrillUp(
+                    message.index,
+                    message.filePath,
+                    message.readonly
+                );
                 break;
             case 'saveStandardNode':
                 void this.handleSaveStandardNode(
@@ -225,13 +336,15 @@ export class CanvasPanel {
                 void this.handleControlVersions(
                     message.requestId,
                     message.domain,
-                    message.controlName
+                    message.controlName,
+                    message
                 );
                 break;
             case 'requestControlResolve':
                 void this.handleControlResolve(
                     message.requestId,
-                    message.ref
+                    message.ref,
+                    message
                 );
                 break;
             case 'saveControl':
@@ -242,7 +355,14 @@ export class CanvasPanel {
                 );
                 break;
             case 'openControlInHub':
-                void this.handleOpenControlInHub(message.ref);
+                void this.handleOpenControlInHub(message.ref, message);
+                break;
+            case 'resolveDefinitionId':
+                void this.handleResolveDefinitionId(message.nodeId, message.curie, {
+                    hubId: message.hubId,
+                    path: message.path,
+                    variant: message.variant,
+                });
                 break;
         }
     }
@@ -265,11 +385,38 @@ export class CanvasPanel {
         const localBlocks = this.assetService.getStandardNodes();
         const localPatterns = this.assetService.getPatterns();
 
+        const allNs = this.hubAssetService?.getNamespaces().map(ns => ns.name) ?? [];
+        const userSelection = vscode.workspace.getConfiguration('calm.hub').get<string[]>('selectedNamespaces');
+        const selectedNs = resolveSelectedNamespaces(allNs, userSelection);
+        const hubBlocks = this.hubAssetService?.getAllStandardNodes(selectedNs) ?? [];
+        const hubPatterns = this.hubAssetService?.getAllPatterns(selectedNs) ?? [];
+
+        const allBlocks = [...localBlocks, ...hubBlocks];
+        const allPatterns = [...localPatterns, ...hubPatterns];
+
         this.log.appendLine(
-            `[CanvasPanel] Sending assets to webview: ${localBlocks.length} blocks, ${localPatterns.length} patterns`
+            `[CanvasPanel] Sending assets to webview: ${allBlocks.length} nodes (${localBlocks.length} local + ${hubBlocks.length} hub), ${allPatterns.length} patterns`
         );
-        this.postMessage({ type: 'standardNodesLoaded', nodes: localBlocks });
-        this.postMessage({ type: 'patternsLoaded', patterns: localPatterns });
+        this.postMessage({ type: 'standardNodesLoaded', nodes: allBlocks });
+        this.postMessage({ type: 'patternsLoaded', patterns: allPatterns });
+    }
+
+    private resolveEditorViewColumn(): vscode.ViewColumn {
+        const currentEditor =
+            this.currentDocument &&
+            vscode.window.visibleTextEditors?.find(
+                (e) => e.document.uri.fsPath === this.currentDocument?.uri.fsPath
+            );
+        const rootEditor =
+            this.rootDocument &&
+            vscode.window.visibleTextEditors?.find(
+                (e) => e.document.uri.fsPath === this.rootDocument?.uri.fsPath
+            );
+        const col = currentEditor?.viewColumn ?? rootEditor?.viewColumn;
+        if (col !== undefined) {
+            this.editorViewColumn = col;
+        }
+        return this.editorViewColumn;
     }
 
     private sendPacks(): void {
@@ -288,16 +435,21 @@ export class CanvasPanel {
      */
     private async handleDrillUp(
         index: number,
-        filePath?: string
+        filePath?: string,
+        readonly = false
     ): Promise<void> {
         if (index <= 0 || !filePath) {
-            if (!this.currentDocument) return;
+            const root = this.rootDocument ?? this.currentDocument;
+            if (!root) return;
+            await vscode.window.showTextDocument(root, this.resolveEditorViewColumn());
+            this.currentDocument = root;
+            this.currentReadonly = false;
             this.log.appendLine(
                 '[CanvasPanel] drillUp — reloading root document'
             );
             this.postMessage({
                 type: 'modelUpdated',
-                json: this.currentDocument.getText(),
+                json: root.getText(),
                 source: 'file',
             });
             return;
@@ -305,8 +457,18 @@ export class CanvasPanel {
 
         try {
             const uri = vscode.Uri.file(filePath);
-            const content = await vscode.workspace.fs.readFile(uri);
-            const json = Buffer.from(content).toString('utf-8');
+            let json: string;
+            if (readonly) {
+                const content = await vscode.workspace.fs.readFile(uri);
+                json = Buffer.from(content).toString('utf-8');
+                this.currentReadonly = true;
+            } else {
+                const doc = await vscode.workspace.openTextDocument(uri);
+                await vscode.window.showTextDocument(doc, this.resolveEditorViewColumn());
+                this.currentDocument = doc;
+                this.currentReadonly = false;
+                json = doc.getText();
+            }
             this.log.appendLine(
                 `[CanvasPanel] drillUp — reloading level ${index}: ${filePath}`
             );
@@ -315,10 +477,14 @@ export class CanvasPanel {
             this.log.appendLine(
                 `[CanvasPanel] drillUp FAILED to reload ${filePath}; falling back to root`
             );
-            if (this.currentDocument) {
+            const root = this.rootDocument ?? this.currentDocument;
+            if (root) {
+                await vscode.window.showTextDocument(root, this.resolveEditorViewColumn());
+                this.currentDocument = root;
+                this.currentReadonly = false;
                 this.postMessage({
                     type: 'modelUpdated',
-                    json: this.currentDocument.getText(),
+                    json: root.getText(),
                     source: 'file',
                 });
             }
@@ -343,16 +509,14 @@ export class CanvasPanel {
             .getConfiguration('calm')
             .get<string>('externalAssetsPath');
 
-        // Try resolveLocalPath first (handles containment + symlink checks)
-        const resolved = resolveLocalPath(filePath, workspaceRoots, externalPath);
+        const docDir = this.currentDocument ? nodePath.dirname(this.currentDocument.uri.fsPath) : undefined;
+        const resolved =
+            (docDir ? resolveLocalPath(filePath, [docDir]) : null) ??
+            resolveLocalPath(filePath, workspaceRoots, externalPath);
         if (!resolved) {
-            // Also try relative to current document
-            const docDir = this.currentDocument ? nodePath.dirname(this.currentDocument.uri.fsPath) : undefined;
-            const fromDoc = docDir ? resolveLocalPath(filePath, [docDir]) : null;
-
             // Glob search for standard-nodes
             let fromGlob: string | null = null;
-            if (!fromDoc && filePath.includes('standard-nodes/')) {
+            if (filePath.includes('standard-nodes/')) {
                 const stem = nodePath.basename(filePath, '.calm.json');
                 for (const folder of vscode.workspace.workspaceFolders ?? []) {
                     const pattern = new vscode.RelativePattern(folder, `standard-nodes/**/${stem}.calm.json`);
@@ -367,13 +531,12 @@ export class CanvasPanel {
                 }
             }
 
-            const target = fromDoc ?? fromGlob;
-            if (!target) {
+            if (!fromGlob) {
                 this.log.appendLine(`[CanvasPanel] drillInto FAILED: no safe resolution for "${filePath}"`);
                 vscode.window.showWarningMessage(`Cannot find: ${filePath}`);
                 return;
             }
-            return this.drillIntoFile(target, label, isReadonly);
+            return this.drillIntoFile(fromGlob, label, isReadonly);
         }
         return this.drillIntoFile(resolved, label, isReadonly);
     }
@@ -381,51 +544,24 @@ export class CanvasPanel {
     private async drillIntoFile(resolvedPath: string, label: string, readonly: boolean): Promise<void> {
         try {
             const uri = vscode.Uri.file(resolvedPath);
-            const content = await vscode.workspace.fs.readFile(uri);
-            const json = Buffer.from(content).toString('utf-8');
+            let json: string;
+            if (readonly) {
+                const content = await vscode.workspace.fs.readFile(uri);
+                json = Buffer.from(content).toString('utf-8');
+                this.currentReadonly = true;
+            } else {
+                const doc = await vscode.workspace.openTextDocument(uri);
+                await vscode.window.showTextDocument(doc, this.resolveEditorViewColumn());
+                this.currentDocument = doc;
+                this.currentReadonly = false;
+                json = doc.getText();
+            }
             this.postMessage({ type: 'drillResult', json, label, filePath: resolvedPath, readonly });
             this.log.appendLine(`[CanvasPanel] drillInto resolved: ${resolvedPath} (readonly=${readonly})`);
         } catch {
             vscode.window.showWarningMessage(`Cannot read: ${resolvedPath}`);
         }
     }
-
-    private async handleGenerateSpec(): Promise<void> {
-        if (!this.currentDocument) return;
-
-        const filePath = this.currentDocument.uri.fsPath;
-        const fileName = nodePath.basename(filePath);
-        const baseName = fileName.replace(/\.(calm\.)?json$/, '');
-        const sdFileName = `${baseName}-solution-design.md`;
-        const sdPath = nodePath.resolve(nodePath.dirname(filePath), sdFileName);
-
-        const prompt = [
-            `@CALM Generate a Solution Design document for the architecture at: ${filePath}`,
-            ``,
-            `Write the output to: ${sdPath}`,
-            ``,
-            `Instructions:`,
-            `- Read the architecture file at the path above`,
-            `- Follow the 13-section structure from .github/agents/calm-prompts/solution-design-creation.md`,
-            `- ALL diagrams MUST be Mermaid syntax`,
-            `- Include ALL 13 sections`,
-        ].join('\n');
-
-        const commands = await vscode.commands.getCommands(true);
-        if (commands.includes('workbench.action.chat.open')) {
-            await vscode.commands.executeCommand('workbench.action.chat.open', {
-                query: prompt,
-                isPartialQuery: false,
-                newChat: true,
-            });
-        } else {
-            vscode.window.showWarningMessage(
-                'Copilot Chat is not available in this VS Code version.'
-            );
-        }
-    }
-
-
 
     private async handleSaveStandardNode(
         filename: string,
@@ -449,7 +585,7 @@ export class CanvasPanel {
 
         const writePath = resolveSafeWritePath(`standard-nodes/${filename}`, workspaceFolder.uri.fsPath);
         if (!writePath) {
-            vscode.window.showErrorMessage(`Invalid building block filename: ${filename}`);
+            vscode.window.showErrorMessage(`Invalid standard node filename: ${filename}`);
             return;
         }
         const fileUri = vscode.Uri.file(writePath);
@@ -470,11 +606,14 @@ export class CanvasPanel {
             Buffer.from(content, 'utf-8')
         );
         vscode.window.showInformationMessage(
-            `Building block saved: standard-nodes/${filename}`
+            `Standard node saved: standard-nodes/${filename}`
         );
 
         const doc = await vscode.workspace.openTextDocument(fileUri);
         await vscode.window.showTextDocument(doc, vscode.ViewColumn.One);
+
+        await this.assetService?.scanAll();
+        this.sendAssets();
     }
 
     private async handleSavePattern(
@@ -544,60 +683,8 @@ export class CanvasPanel {
             vscode.window.showErrorMessage('Cannot export pattern: invalid document JSON');
             return;
         }
-        const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-        const fileName = `${slug}.pattern.json`;
-
-        const toSchema = (value: unknown): unknown => {
-            if (value === null || value === undefined) return undefined;
-            if (Array.isArray(value)) return { type: 'array', prefixItems: value.map(toSchema) };
-            if (typeof value === 'object') {
-                const props: Record<string, unknown> = {};
-                for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-                    if (k === '$schema' || k === '$id' || k === 'type') continue;
-                    const s = toSchema(v);
-                    if (s !== undefined) props[k] = s;
-                }
-                return { type: 'object', properties: props };
-            }
-            return { const: value };
-        };
-        const itemSchema = (entry: Record<string, unknown>, ref: string) => {
-            const props: Record<string, unknown> = {};
-            for (const [k, v] of Object.entries(entry)) {
-                if (k === '$schema' || k === '$id' || k === 'type' || v === undefined) continue;
-                props[k] = toSchema(v);
-            }
-            return { $ref: ref, type: 'object', properties: props };
-        };
-
-        const nodes = (doc.nodes ?? []) as Record<string, unknown>[];
-        const rels = (doc.relationships ?? []) as Record<string, unknown>[];
-        const pattern = {
-            $schema: 'https://calm.finos.org/release/1.2/meta/calm.json',
-            $id: `patterns/${fileName}`,
-            type: 'object',
-            title: name.trim(),
-            description: `Pattern derived from architecture: ${name.trim()}`,
-            properties: {
-                nodes: {
-                    type: 'array',
-                    minItems: nodes.length,
-                    prefixItems: nodes.map((n) =>
-                        itemSchema(n, 'https://calm.finos.org/release/1.2/meta/core.json#/defs/node')
-                    ),
-                },
-                relationships: {
-                    type: 'array',
-                    minItems: rels.length,
-                    prefixItems: rels.map((r) =>
-                        itemSchema(r, 'https://calm.finos.org/release/1.2/meta/core.json#/defs/relationship')
-                    ),
-                },
-            },
-            required: ['nodes', 'relationships'],
-        };
-
-        await this.handleSavePattern(fileName, JSON.stringify(pattern, null, 2));
+        const { fileName, json } = buildArchitecturePattern(doc, name);
+        await this.handleSavePattern(fileName, json);
     }
 
     /** Local controls are always available; Hub domains are fetched lazily per-domain. */
@@ -627,6 +714,14 @@ export class CanvasPanel {
     ): Promise<void> {
         try {
             await this.scanReadyPromise;
+            if (domain !== LOCAL_DOMAIN) {
+                const hubReady = this.hubReadyPromise;
+                if (!this.hubClient) {
+                    this.postMessage({ type: 'controlDomainResult', requestId, ok: false, error: 'Hub not connected' });
+                    return;
+                }
+                await hubReady;
+            }
             const group = await this.controlAssetService.browseControlsForDomain(domain);
             if (group.error) {
                 this.postMessage({ type: 'controlDomainResult', requestId, ok: false, error: group.error });
@@ -641,28 +736,36 @@ export class CanvasPanel {
     private async handleControlVersions(
         requestId: string,
         domain: string,
-        controlName: string
+        controlName: string,
+        identity?: { hubId?: string; path?: string; variant?: string }
     ): Promise<void> {
         if (domain === LOCAL_DOMAIN) {
-            this.postMessage({
-                type: 'controlVersionsResult',
-                requestId,
-                ok: true,
-                versions: ['current'],
-            });
+            this.postMessage({ type: 'controlVersionsResult', requestId, ok: true, versions: ['current'] });
             return;
         }
-        this.postMessage({
-            type: 'controlVersionsResult',
-            requestId,
-            ok: false,
-            error: 'Hub not connected',
-        });
+        const client = this.hubClient;
+        if (!client) {
+            this.postMessage({ type: 'controlVersionsResult', requestId, ok: false, error: 'Hub not connected' });
+            return;
+        }
+        try {
+            const hubReady = this.hubReadyPromise;
+            await hubReady;
+            const tags = tagsFromIdentity(identity);
+            const resolved = identity?.hubId
+                ? { id: identity.hubId, domain, tags }
+                : await client.resolveControlId(domain, controlName, tags);
+            const versions = await client.getRequirementVersions(resolved.domain, resolved.id, tags ?? resolved.tags);
+            this.postMessage({ type: 'controlVersionsResult', requestId, ok: true, versions });
+        } catch (err) {
+            this.postMessage({ type: 'controlVersionsResult', requestId, ok: false, error: describeError(err) });
+        }
     }
 
     private async handleControlResolve(
         requestId: string,
-        ref: string
+        ref: string,
+        identity?: { hubId?: string; path?: string; variant?: string }
     ): Promise<void> {
         try {
             if (isLocalControlPath(ref)) {
@@ -692,11 +795,35 @@ export class CanvasPanel {
                 return;
             }
 
+            // Hub resolution: fetch the requirement schema from Hub
+            if (this.hubClient) {
+                try {
+                    const tags = tagsFromIdentity(identity);
+                    const resolved = identity?.hubId
+                        ? { id: identity.hubId, domain: parts.domain, tags }
+                        : await this.hubClient.resolveControlId(parts.domain, parts.controlName, tags);
+                    const readTags = tags ?? resolved.tags;
+                    const versions = await this.hubClient.getRequirementVersions(resolved.domain, resolved.id, readTags);
+                    const version = parts.version ?? (versions.length > 0 ? versions[versions.length - 1] : undefined);
+                    if (version) {
+                        const schema = await this.hubClient.getRequirementAtVersion(resolved.domain, resolved.id, version, readTags);
+                        if (schema && typeof schema === 'object') {
+                            const fallback = { controlId: parts.controlName, name: parts.controlName, description: parts.controlName };
+                            const result = parseRequirementSchema(schema as Record<string, unknown>, fallback);
+                            this.postResolve(requestId, result);
+                            return;
+                        }
+                    }
+                } catch { /* fall through to error */ }
+            }
+
             this.postMessage({
                 type: 'controlResolveResult',
                 requestId,
                 ok: false,
-                error: `Control "${parts.controlName}" not found locally (Hub not connected)`,
+                error: this.hubClient
+                    ? `Control "${parts.controlName}" not found in domain "${parts.domain}"`
+                    : `Control "${parts.controlName}" not found locally (Hub not connected)`,
             });
         } catch (err) {
             this.postMessage({
@@ -879,8 +1006,102 @@ export class CanvasPanel {
         return folders[0]?.uri.fsPath;
     }
 
-    private async handleOpenControlInHub(ref: string): Promise<void> {
-        vscode.window.showWarningMessage('Hub not connected');
+    private async handleOpenControlInHub(
+        ref: string,
+        identity?: { hubId?: string; path?: string; variant?: string }
+    ): Promise<void> {
+        if (!this.hubClient) {
+            vscode.window.showWarningMessage('Hub not connected');
+            return;
+        }
+        const baseUrl = this.hubClient.getBaseUrl();
+        const parsed = parseControlCurie(ref) ?? parseCanonicalControlUrl(ref);
+        if (parsed) {
+            try {
+                const tags = tagsFromIdentity(identity);
+                const resolved = identity?.hubId
+                    ? { id: identity.hubId, domain: parsed.domain, tags }
+                    : await this.hubClient.resolveControlId(parsed.domain, parsed.controlName, tags);
+                const readTags = tags ?? resolved.tags;
+                const query = new URLSearchParams();
+                if (readTags?.path) query.set('path', readTags.path);
+                if (readTags?.variant) query.set('variant', readTags.variant);
+                const search = query.toString();
+                const url = `${baseUrl}/#/${encodeURIComponent(resolved.domain)}/controls/${encodeURIComponent(resolved.id)}/detail${search ? `?${search}` : ''}`;
+                vscode.env.openExternal(vscode.Uri.parse(url));
+            } catch {
+                const url = `${baseUrl}/#/domain/${encodeURIComponent(parsed.domain)}`;
+                vscode.env.openExternal(vscode.Uri.parse(url));
+            }
+        }
+    }
+
+    private async pinControlVersions(controls: Record<string, unknown>): Promise<void> {
+        if (this.hubAssetService) {
+            await this.hubAssetService.pinControlVersions(controls);
+        }
+    }
+
+    private async handleResolveDefinitionId(
+        nodeId: string,
+        curie: string,
+        identity?: StandardIdentity
+    ): Promise<void> {
+        const client = this.hubClient;
+        if (!client) {
+            this.postMessage({ type: 'definitionResolutionFailed', nodeId, error: 'Hub not connected' });
+            return;
+        }
+        try {
+            const hubReady = this.hubReadyPromise;
+            await hubReady;
+            const atIdx = curie.lastIndexOf('@');
+            if (atIdx === -1) {
+                this.postMessage({ type: 'definitionResolutionFailed', nodeId, error: `CURIE missing version: ${curie}` });
+                return;
+            }
+            const version = curie.slice(atIdx + 1);
+            const head = curie.slice(0, atIdx);
+            const segments = head.split(':');
+            if (segments.length < 3) {
+                this.postMessage({ type: 'definitionResolutionFailed', nodeId, error: `Invalid CURIE: ${curie}` });
+                return;
+            }
+            const [namespace, , resourceName] = segments;
+
+            const match = findStandardNode(
+                this.hubAssetService?.getNamespaces().find(n => n.name === namespace)?.standardNodes ?? [],
+                resourceName,
+                identity,
+                version
+            );
+            const resourceId = identity?.hubId ?? match?.hubId ?? resourceName;
+            const tags = tagsFromIdentity(identity) ?? match?.tags;
+            const slug = cacheSlug(resourceId, tags);
+
+            // Cache first — SHA-based versions are immutable, so cached data is always valid.
+            const cached = await this.shaCache.get(this.hubBaseHash, namespace, 'standards', slug, version);
+            if (cached) {
+                this.postMessage({ type: 'definitionResolved', nodeId, controls: cached as Record<string, unknown> });
+                return;
+            }
+
+            const doc = await client.getResourceAtVersion(
+                namespace,
+                'standards',
+                resourceId,
+                version,
+                tags
+            ) as Record<string, unknown>;
+            const docNodes = (doc.nodes as Array<Record<string, unknown>>) ?? [];
+            const docNode = docNodes[0];
+            const controls = (docNode?.controls as Record<string, unknown>) ?? {};
+            await this.pinControlVersions(controls);
+            this.postMessage({ type: 'definitionResolved', nodeId, controls });
+            this.shaCache.put(this.hubBaseHash, namespace, 'standards', slug, version, controls).catch(() => {});
+        } catch (err) {
+            this.postMessage({ type: 'definitionResolutionFailed', nodeId, error: describeError(err) });
+        }
     }
 
     private async handleImportSvg(): Promise<void> {
@@ -902,7 +1123,7 @@ export class CanvasPanel {
     }
 
     private handleCanvasChanged(json: string): void {
-        if (!this.currentDocument) return;
+        if (!this.currentDocument || this.currentReadonly) return;
         if (!this.syncCoordinator.canvasChanged()) return;
 
         const edit = new vscode.WorkspaceEdit();
@@ -919,7 +1140,7 @@ export class CanvasPanel {
     private registerFileWatcher(_document: vscode.TextDocument): void {
         this.fileWatcher?.dispose();
         this.fileWatcher = vscode.workspace.createFileSystemWatcher(
-            '**/*.{calm.json,architecture.json,solution.json,pattern.json,template.json}'
+            '**/*.{calm.json,architecture.json,pattern.json}'
         );
         this.fileWatcher.onDidChange(
             (uri) => void this.pushFileToWebview(uri),
@@ -940,7 +1161,7 @@ export class CanvasPanel {
     }
 
     private async pushFileToWebview(uri: vscode.Uri): Promise<void> {
-        if (!this.currentDocument) return;
+        if (!this.currentDocument || this.currentReadonly) return;
         if (uri.fsPath !== this.currentDocument.uri.fsPath) return;
         if (!this.syncCoordinator.fileChanged()) return;
         try {

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { useState, type ReactNode } from 'react';
-import type { Node } from 'reactflow';
+import { ReactFlowProvider, type Node } from '@xyflow/react';
 import { PatternGraph } from './PatternGraph';
 import { saveNodePositions, clearStoredNodePositions } from '../../services/node-position-service.js';
 
@@ -13,25 +13,25 @@ import { saveNodePositions, clearStoredNodePositions } from '../../services/node
  * DOM-measuring view components. PatternGraph renders two <Panel>s (decision
  * selector + search bar), so Panel must be stubbed too.
  */
-const reactFlowProps: { current: Record<string, unknown> | null } = { current: null };
+const onReactFlowRender = vi.fn<(props: Record<string, unknown>) => void>();
+const reactFlowProps = () => onReactFlowRender.mock.lastCall?.[0];
 let reactFlowMountCount = 0;
 
 function MockReactFlow(props: Record<string, unknown>) {
-    reactFlowProps.current = props;
+    onReactFlowRender(props);
     const [instanceId] = useState(() => ++reactFlowMountCount);
     return (
         <div data-testid="react-flow" data-instance={instanceId}>
-            {props.children as ReactNode}
+            <ReactFlowProvider>{props.children as ReactNode}</ReactFlowProvider>
         </div>
     );
 }
 
-vi.mock('reactflow', async () => {
-    const actual = await vi.importActual<typeof import('reactflow')>('reactflow');
+vi.mock('@xyflow/react', async () => {
+    const actual = await vi.importActual<typeof import('@xyflow/react')>('@xyflow/react');
     return {
         ...actual,
-        __esModule: true,
-        default: MockReactFlow,
+        ReactFlow: MockReactFlow,
         Background: () => <div data-testid="rf-background" />,
         Controls: ({ children }: { children?: ReactNode }) => (
             <div data-testid="rf-controls">{children}</div>
@@ -72,7 +72,6 @@ const mockPatternData = makePattern([
 
 describe('PatternGraph', () => {
     beforeEach(() => {
-        reactFlowProps.current = null;
         reactFlowMountCount = 0;
         sessionStorage.clear();
         vi.clearAllMocks();
@@ -83,11 +82,22 @@ describe('PatternGraph', () => {
         expect(screen.getByRole('button', { name: /pause animation/i })).toBeInTheDocument();
     });
 
+    it('offers an image export on desktop', () => {
+        render(<PatternGraph patternData={mockPatternData} />);
+        expect(screen.getByRole('button', { name: 'Export image' })).toBeInTheDocument();
+    });
+
+    it('offers text size controls on desktop', () => {
+        render(<PatternGraph patternData={mockPatternData} />);
+        expect(screen.getByRole('button', { name: 'Smaller diagram text' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Larger diagram text' })).toBeInTheDocument();
+    });
+
     describe('default layout precedence', () => {
         const key = 'ns/id';
 
         function nodePosition(id: string) {
-            const nodes = reactFlowProps.current?.nodes as Node[] | undefined;
+            const nodes = reactFlowProps()?.nodes as Node[] | undefined;
             return nodes?.find((n) => n.id === id)?.position;
         }
 

@@ -25,10 +25,9 @@ src/
 │   ├── stores/                   # Zustand canvas state and sync bridge
 │   ├── transforms/               # CALM parsing and editor transformations
 │   ├── canvas/                   # ReactFlow node and edge components
-│   ├── panels/                   # Palette, properties, assets, templates
+│   ├── panels/                   # Palette, properties, assets, controls
 │   └── utils/                    # Webview validation and helpers
 ├── core/                         # CALM types, helpers, bundled schemas
-├── packs/                        # Palette pack definitions and registry
 └── test/__mocks__/vscode.ts       # VS Code API mock for unit tests
 ```
 
@@ -37,8 +36,7 @@ src/
 `package.json` is the source of truth for the public surface:
 
 - Command: `calm.openCanvas` (**CALM: View in CALM Canvas**).
-- Supported document suffixes: `.calm.json`, `.architecture.json`,
-  `.template.json`, `.solution.json`, `.standard.json`, `.guideline.json`.
+- Supported document suffixes: `.calm.json`, `.architecture.json`.
 - Settings: `calm.externalAssetsPath`, `calm.packs.enabled`,
   `calm.packs.excludeNodes`.
 
@@ -54,10 +52,13 @@ Do not add guidance for removed preview tabs or settings such as `calm.urlMappin
 - `SyncCoordinator` suppresses the echo of a canvas write to prevent a sync loop.
   File watchers and save events send file changes back to the canvas.
 - `WorkspaceAssetService` scans workspace roots and `calm.externalAssetsPath`
-  for building blocks, patterns, templates, standards, and guidelines.
+  for standard nodes, patterns, and controls.
 - Webview validation uses `src/webview/utils/validation.ts` and the schema and
   semantic checks in `src/core/validation.ts`. Results appear in the canvas.
 - SVG export starts in `App.tsx` and is saved by `DiagramExportService`.
+
+The palette node packs come from `@finos/calm-diagram/packs`, which the docs diagram embed also
+uses. Change a pack in `calm-diagram/src/packs`.
 
 When adding a feature, update the appropriate host or webview module and the
 message contract when necessary. Keep VS Code API access in the extension host
@@ -71,6 +72,7 @@ repository root, with workspace selectors:
 ```bash
 npm ci
 npm run build --workspace calm-models
+npm run build --workspace calm-diagram
 npm run build --workspace calm-plugins/vscode
 npm run watch --workspace calm-plugins/vscode
 npm test --workspace calm-plugins/vscode
@@ -79,7 +81,7 @@ npm run package --workspace calm-plugins/vscode
 ```
 
 The root also provides `npm run test:vscode` and `npm run package:vscode`, which
-run `build:shared` before the extension command. Watch mode builds the extension
+run `build:shared` and build `calm-diagram` before the extension command. Watch mode builds the extension
 host; rebuild the webview after changes to React components.
 
 `esbuild.mjs` bundles `src/extension/extension.ts` into `dist/extension.js`.
@@ -92,11 +94,35 @@ profile and open a synthetic CALM model. Use **Developer: Open Webview Developer
 Tools** to inspect the React webview and the **CALM Canvas** output channel for
 extension-host logs.
 
+## Releasing
+
+The **VS Code Extension - Automated Release** workflow releases the extension, as the CLI and CALM
+Server workflows do. Do not change the version or `CHANGELOG.md` by hand.
+
+1. Each Thursday, or when run by hand, the workflow finds the changes since the last `vscode-v*`
+   tag (`scripts/vscode-release-version.mjs`). If one releases the extension, it opens a
+   `ci(vscode): release version <x.y.z>` PR that sets the version and writes the changelog.
+2. When that PR merges, the workflow tags the merge commit `vscode-v<x.y.z>`, creates a GitHub
+   release with the `.vsix`, and publishes to the VS Code Marketplace.
+
+Odd minor versions (e.g. 0.9.x) are published as pre-releases, so an automatic bump does not change
+the parity of the minor. A preview gets a patch for each release. A stable `feat` skips the odd minor
+(1.2.x → 1.4.0). To start a new line, run the workflow with `force-release` and a `release-type`:
+`preview` (next odd minor), `stable` (next even minor), `major` or `patch`.
+
+A change releases the extension when it touched `calm-plugins/vscode` or `calm-diagram/src/packs`
+and is a `feat`, `fix`, `perf` or `revert`, or has a breaking-change note. A PR for another package
+that changes the extension counts too. Dependency updates do not. The changelog lists the same
+changes, plus scoped `docs` and `refactor` changes. `npm run changelog --workspace calm-plugins/vscode` writes the whole
+file again from the tags.
+
 ## Bundled Schemas
 
 `src/core/validation.ts` imports the CALM meta-schemas from the `@finos/calm-schema` npm package,
 and the build inlines them. The root `package.json` sets the version. A new schema release comes in
-through the PR that updates `@finos/calm-schema`.
+through the PR that updates `@finos/calm-schema`. Documents that the extension writes take the
+release in their `$schema` and `$ref` URLs from `src/core/calm-schema-release.ts`, which reads the
+version of that package. Do not write a release number into these URLs.
 
 ## Common pitfalls
 

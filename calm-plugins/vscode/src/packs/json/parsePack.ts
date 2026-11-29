@@ -7,7 +7,7 @@ import type {
 	PackColor,
 	PackDefinition,
 	RelationshipTypeEntry,
-} from '../types.js';
+} from '@finos/calm-diagram/packs';
 
 export const PACK_SCHEMA_ID = 'https://calm.finos.org/schemas/calm-extension-pack.schema.json';
 

@@ -4,9 +4,12 @@ import {
     CalmRelationshipSchema,
 } from '@finos/calm-models/types';
 import type { Control } from './control-contracts.js';
-import type { Decorator } from './decorator-contracts.js';
+import type { ControlEvaluationDecorator, Decorator } from './decorator-contracts.js';
+import type { DecoratorOverlay, DecoratorView } from './decorator-view-contracts.js';
+import type { ReactNode } from 'react';
 import { Data } from '../../model/calm.js';
 import type { StoredNodePosition } from '../services/node-position-service.js';
+import type { PresentationModeStore } from '../../theme/usePresentationMode.js';
 
 //These types and interfaces are used in the top-level visualizer components e.g. Drawer, Sidebar, ReactFlowVisualizer.
 
@@ -31,7 +34,15 @@ export type PositionsChangeHandler = (positions: StoredNodePosition[]) => void;
 export interface DrawerProps {
     data?: Data;
     onItemSelect?: (item: SelectedItem) => void;
+    /**
+     * Every decorator of the architecture version in `data`, kept current by its owner. The overlays draw from it; they
+     * are not drawn for a pattern or a dropped file.
+     */
     decorators?: Decorator[];
+    /** Opens the full list of a decorator view's decorators, from the overlay legend. */
+    onOpenView?: (view: DecoratorView) => void;
+    /** Keeps the overlay legend choices. Injected for tests; see the storage note in calm-hub-ui/AGENTS.md. */
+    storage?: Storage;
     /**
      * Overrides Drawer's own `${data.name}/${data.calmType}/${data.id}` viewport
      * key computation. Used by DiagramSection to key the graph off a slug's
@@ -55,6 +66,8 @@ export interface DrawerProps {
     /** Bumped to force a clean re-apply of positions (used by "reset to default"). */
     layoutEpoch?: number;
     onPositionsChange?: PositionsChangeHandler;
+    /** Reports whether a dropped file replaces the loaded resource. Reports false on unmount. Must be identity-stable. */
+    onDroppedFileChange?: (dropped: boolean) => void;
 }
 
 /**
@@ -65,11 +78,17 @@ export type SelectedItem = {
 } | null;
 
 /**
- * Props for Sidebar component
+ * Props for Sidebar component, the resizable panel that holds the inspector on a wide screen
  */
 export interface SidebarProps {
-    selectedData: CalmNodeSchema | CalmRelationshipSchema;
-    closeSidebar: () => void;
+    children: ReactNode;
+    id?: string;
+    /** The accessible name of the panel. */
+    label: string;
+    /** Hides the panel and keeps its content mounted. */
+    hidden?: boolean;
+    /** Storage instance for persisting the panel width. Defaults to sessionStorage. Inject a fake in tests. */
+    storage?: Storage;
 }
 
 /**
@@ -110,6 +129,10 @@ export interface ArchitectureGraphProps {
      * Do not use it where a viewport is persisted: it discards saved pan and zoom.
      */
     fitToPane?: boolean;
+    /** Injected for tests; defaults to the app-wide store. */
+    presentationStore?: PresentationModeStore;
+    /** Where the decision overlay choice is kept for the session. Injected for tests; defaults to `sessionStorage`. */
+    storage?: Storage;
 }
 
 /**
@@ -117,8 +140,11 @@ export interface ArchitectureGraphProps {
  */
 export interface MetadataPanelProps {
     controls: Record<string, Control>;
-    decorators: Decorator[];
     adrs: string[];
+    /** Control-evaluation decorators for the architecture version; listed in their own tab. */
+    evaluations?: ControlEvaluationDecorator[];
+    /** The built-in control-evaluation view's overlay, which colours the evaluation chips. */
+    evaluationOverlay?: DecoratorOverlay;
     onNodeClick?: (nodeId: string) => void;
     onControlClick?: (controlId: string) => void;
     isCollapsed: boolean;
@@ -130,7 +156,7 @@ export interface MetadataPanelProps {
 /**
  * Tab type for MetadataPanel
  */
-export type MetadataPanelTabType = 'controls' | 'deployment' | 'adrs';
+export type MetadataPanelTabType = 'evaluations' | 'controls' | 'adrs';
 
 /**
  * Props for AdrsPanel component

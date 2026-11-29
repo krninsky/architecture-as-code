@@ -39,14 +39,14 @@ export function ControlsList({ controls, onUpdate, readonly = false, expandContr
     const valueTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
     const controlsRef = useRef(controls);
     useEffect(() => { controlsRef.current = controls; }, [controls]);
-    const lastExpand = useRef<string | null>(null);
+    const [lastExpand, setLastExpand] = useState<string | null>(null);
 
-    if (expandControl && expandControl !== lastExpand.current) {
-        lastExpand.current = expandControl;
-        setSectionExpanded(true);
-        setExpandedControls(new Set([expandControl]));
-    } else if (!expandControl && lastExpand.current) {
-        lastExpand.current = null;
+    if (expandControl !== lastExpand) {
+        setLastExpand(expandControl);
+        if (expandControl) {
+            setSectionExpanded(true);
+            setExpandedControls(new Set([expandControl]));
+        }
     }
 
     const entries = Object.entries(controls ?? {});
@@ -178,7 +178,8 @@ export function ControlsList({ controls, onUpdate, readonly = false, expandContr
                                                         def={def}
                                                         value={getPropertyValue(control, propName)}
                                                         readonly={readonly || configUrlLocked}
-                                                        onChange={(raw, immediate) => handlePropInput(key, propName, def, raw, immediate)}
+                                                        controlKey={key}
+                                                        onPropInput={handlePropInput}
                                                     />
                                                 ))
                                             )
@@ -206,7 +207,7 @@ export function ControlsList({ controls, onUpdate, readonly = false, expandContr
                                                     if (!url) return null;
                                                     const hubRef = isControlCurie(url);
                                                     return hubRef
-                                                        ? <button key={idx} type="button" onClick={() => notifyOpenControlInHub(url)} style={{ display: 'block', fontSize: '10px', fontFamily: 'monospace', color: 'var(--calm-link)', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', textDecoration: 'underline dotted', padding: 0 }}>{url} ↗</button>
+                                                        ? <button key={idx} type="button" onClick={() => notifyOpenControlInHub(url, control.hubIdentity)} style={{ display: 'block', fontSize: '10px', fontFamily: 'monospace', color: 'var(--calm-link)', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', textDecoration: 'underline dotted', padding: 0 }}>{url} ↗</button>
                                                         : <span key={idx} style={{ display: 'block', fontSize: '10px', fontFamily: 'monospace', color: 'var(--calm-fg-muted)', padding: 0 }}>{url}</span>;
                                                 })}
                                             </div>
@@ -229,13 +230,16 @@ export function ControlsList({ controls, onUpdate, readonly = false, expandContr
 }
 
 /** Renders the correct input for a single requirement property by its declared type. */
-function PropertyField({ propName, def, value, readonly, onChange }: Readonly<{
+function PropertyField({ controlKey, propName, def, value, readonly, onPropInput }: Readonly<{
+    controlKey: string;
     propName: string;
     def: RequirementPropertyDef;
     value: unknown;
     readonly: boolean;
-    onChange: (raw: string, immediate: boolean) => void;
+    // The parent's memoized handler. A per-render closure over it fails react-hooks/refs.
+    onPropInput: (key: string, propName: string, def: RequirementPropertyDef, raw: string, immediate: boolean) => void;
 }>) {
+    const onChange = (raw: string, immediate: boolean) => onPropInput(controlKey, propName, def, raw, immediate);
     const display = value === undefined || value === null ? '' : String(value);
 
     let input: React.ReactNode;

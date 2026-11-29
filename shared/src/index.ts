@@ -71,7 +71,7 @@ export { Docifier, DocifyMode, DiagramExportFormat } from './docify/docifier.js'
 export { C4Model } from './docify/graphing/c4.js';
 export { CalmRelationshipGraph } from './docify/graphing/relationship-graph.js';
 export { ValidationOutcome } from './commands/validate/validation.output.js';
-export { setWidgetLogger, type WidgetLogger } from '@finos/calm-widgets';
+export { setWidgetLogger, setC4Mapping, type WidgetLogger } from '@finos/calm-widgets';
 export { DocumentLoader, DocumentLoaderOptions, DocumentLoadError, assertJsonObject, CALM_HUB_PROTOS } from './document-loader/document-loader.js';
 export { buildDocumentLoader } from './document-loader/node-document-loader.js';
 export { FileSystemDocumentLoader, isLocalPath, isRelativePath } from './document-loader/file-system-document-loader.js';
@@ -93,12 +93,26 @@ export {
     type HubNamespaceSummary,
     type HubCreateResult,
     type HubNamespaceCreateResult,
+    type HubPersonalNamespace,
+    type HubPersonalNamespaceCreateResult,
     type HubDomainCreateResult,
     type HubDomainSummary,
     type HubControlSummary,
     type CalmHubOptions,
     type NarrativeDocumentRequest,
     type NarrativeDocumentVersion,
+    type HubExtension,
+    type HubExtensionCommand,
+    type HubExtensionRoute,
+    type HubExtensionRequest,
+    type HubExtensionResponse,
+    type HubExtensionCallOptions,
+    buildExtensionRequest,
+    extensionProxyPath,
+    numberText,
+    type HubConventionSummary,
+    type HubConventionRequest,
+    type HubNamespaceDefaultConvention,
     type ResourceType,
     type ResourceChangeType,
     isValidResourceType
@@ -113,6 +127,8 @@ export {
     documentName,
     extractDocumentMetadata,
     updateDocumentMetadata,
+    normalizeBaseUrl,
+    hasExpectedBaseUrl,
     type DocumentMetadata,
     constructControlDocumentId,
     extractControlMetadata,
@@ -137,6 +153,16 @@ export {
     expandCurie,
     type CurieComponents,
 } from './hub/curie.js';
+export {
+    GITHUB_RESOURCE_DIRECTORIES,
+    GITHUB_DIRECTORY_ALIASES,
+    isKnownGitHubDirectory,
+    canonicalGitHubDirectory,
+    detectDirectorySegment,
+    classifyGitHubDocument,
+    type GitHubResourceDirectory,
+    type GitHubContentClassification,
+} from './hub/github-layout.js';
 export { CurieReferenceResolver } from './resolver/curie-resolver.js';
 export { LocalCurieReferenceResolver } from './resolver/local-curie-resolver.js';
 export { ShaCacheReferenceResolver } from './resolver/sha-cache-resolver.js';

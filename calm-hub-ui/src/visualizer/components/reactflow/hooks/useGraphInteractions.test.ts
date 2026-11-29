@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook } from '@testing-library/react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type { Node, NodeChange } from 'reactflow';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, renderHook } from '@testing-library/react';
+import { createElement, useCallback, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useNodesState } from '@xyflow/react';
+import type { Node, NodeChange } from '@xyflow/react';
 import { useGraphInteractions } from './useGraphInteractions.js';
-import { saveNodePositions } from '../../../services/node-position-service.js';
+import { saveNodePositions, toStoredPositions, type StoredNodePosition } from '../../../services/node-position-service.js';
 import { reflowContainersToFitChildren } from '../utils/layoutUtils.js';
 
 vi.mock('../../../services/node-position-service.js', async (importOriginal) => {
@@ -22,6 +23,17 @@ vi.mock('../utils/layoutUtils.js', () => ({
     reflowContainersToFitChildren: vi.fn((nodes: Node[]) => nodes),
 }));
 
+// The viewer's own diagram settings change the measured card sizes.
+const viewSettings = { scale: 1, presenting: false };
+vi.mock('../../../../theme/useDiagramTextScale.js', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../../theme/useDiagramTextScale.js')>()),
+    useDiagramTextScale: () => ({ scale: viewSettings.scale }),
+}));
+vi.mock('../../../../theme/usePresentationMode.js', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../../../theme/usePresentationMode.js')>()),
+    usePresentationMode: () => ({ presenting: viewSettings.presenting }),
+}));
+
 const currentNodes: Node[] = [{ id: 'a', position: { x: 10, y: 20 }, data: {} }];
 
 // A setNodes mock that immediately invokes the updater with `currentNodes`, so
@@ -30,12 +42,13 @@ function makeSetNodes() {
     return vi.fn((updater: (nodes: Node[]) => Node[]) => updater(currentNodes));
 }
 
-function setup(persistKey?: string, onPositionsChange?: (positions: unknown) => void) {
+function setup(persistKey?: string, onPositionsChange?: (positions: StoredNodePosition[]) => void) {
     const setNodes = makeSetNodes();
     const onNodesChangeBase = vi.fn();
     const { result } = renderHook(() =>
         useGraphInteractions({
-            setNodes,
+            nodes: currentNodes,
+            setNodes: setNodes as unknown as React.Dispatch<React.SetStateAction<Node[]>>,
             onNodesChangeBase,
             groupNodeTypes: ['group'],
             persistKey,
@@ -58,6 +71,74 @@ describe('useGraphInteractions persistence', () => {
         const { result, onNodesChangeBase } = setup('ns/id');
         result.current.onNodesChange([dragEnd]);
         expect(onNodesChangeBase).toHaveBeenCalledWith([dragEnd]);
+    });
+
+    describe('with the viewer\'s own diagram settings', () => {
+        const sized = [{ id: 'a', type: 'custom', position: { x: 10, y: 20 }, data: {}, width: 220, height: 130, measured: { width: 220, height: 130 } }] as Node[];
+
+        afterEach(() => {
+            viewSettings.scale = 1;
+            viewSettings.presenting = false;
+        });
+
+        it('keeps the measured sizes at 100% text size outside presentation mode', () => {
+            vi.mocked(reflowContainersToFitChildren).mockImplementation(() => sized);
+            const onPositionsChange = vi.fn();
+            const { result } = setup('ns/id', onPositionsChange);
+            result.current.onNodesChange([dragEnd]);
+            expect(saveNodePositions).toHaveBeenCalledWith('ns/id', sized);
+        });
+
+        it.each([
+            ['another text size', { scale: 2, presenting: false }],
+            ['presentation mode', { scale: 1, presenting: true }],
+            ['a smaller text size', { scale: 0.7, presenting: false }],
+        ])('at %s, drops the measured sizes and fits the containers to the standard node size again', (_case, settings) => {
+            Object.assign(viewSettings, settings);
+            // The drag's own reflow sees the measured sizes; the second one gets nodes without them.
+            vi.mocked(reflowContainersToFitChildren).mockImplementationOnce(() => sized);
+            const { result } = setup('ns/id');
+            result.current.onNodesChange([dragEnd]);
+
+            expect(reflowContainersToFitChildren).toHaveBeenCalledTimes(2);
+            const refitted = vi.mocked(reflowContainersToFitChildren).mock.calls[1][0];
+            expect(refitted).toEqual([expect.objectContaining({ id: 'a', position: { x: 10, y: 20 } })]);
+            expect(refitted[0].width).toBeUndefined();
+            expect(refitted[0].height).toBeUndefined();
+            expect(refitted[0].measured).toBeUndefined();
+            expect(saveNodePositions).toHaveBeenCalledWith('ns/id', refitted);
+        });
+
+        it('keeps container sizes, fitted to the standard node size, so new children are still placed below their siblings', async () => {
+            const actual = await vi.importActual<typeof import('../utils/layoutUtils.js')>('../utils/layoutUtils.js');
+            vi.mocked(reflowContainersToFitChildren).mockImplementation(actual.reflowContainersToFitChildren);
+            viewSettings.scale = 2;
+            const measured = [
+                { id: 'sys', type: 'group', position: { x: 0, y: 0 }, data: {}, width: 600, height: 500 },
+                { id: 'a', type: 'custom', position: { x: 80, y: 80 }, data: {}, parentId: 'sys', measured: { width: 220, height: 300 } },
+                { id: 'empty', type: 'group', position: { x: 700, y: 0 }, data: {}, width: 600, height: 400 },
+            ] as Node[];
+            const setNodes = vi.fn((updater: (nodes: Node[]) => Node[]) => updater(measured));
+            const { result } = renderHook(() =>
+                useGraphInteractions({
+                    nodes: measured,
+                    setNodes: setNodes as unknown as React.Dispatch<React.SetStateAction<Node[]>>,
+                    onNodesChangeBase: vi.fn(),
+                    groupNodeTypes: ['group'],
+                    persistKey: 'ns/id',
+                })
+            );
+
+            result.current.onNodesChange([dragEnd]);
+
+            const saved = toStoredPositions(vi.mocked(saveNodePositions).mock.calls[0][1]);
+            expect(saved).toEqual([
+                { id: 'sys', position: { x: 0, y: 0 }, width: 410, height: 260 },
+                { id: 'a', position: { x: 80, y: 80 } },
+                // A container with no children has no reflow to size it, so it keeps its size.
+                { id: 'empty', position: { x: 700, y: 0 }, width: 600, height: 400 },
+            ]);
+        });
     });
 
     it('persists positions on drag-end when a persistKey is provided', () => {
@@ -95,32 +176,156 @@ describe('useGraphInteractions persistence', () => {
         expect(saveNodePositions).not.toHaveBeenCalled();
     });
 
-    describe('onPositionsChange', () => {
-        it('reports the post-reflow positions at drag-end', () => {
-            const reflowedNodes: Node[] = [{ id: 'a', position: { x: 999, y: 888 }, data: {} }];
-            vi.mocked(reflowContainersToFitChildren).mockReturnValue(reflowedNodes);
-            const onPositionsChange = vi.fn();
+});
 
-            const { result } = setup('ns/id', onPositionsChange);
-            result.current.onNodesChange([dragEnd]);
+// #3503: the report hands positions to DiagramSection, which sets its own state,
+// so it must run outside the state updater React executes while rendering.
+// These use the real useNodesState wiring the graphs use: a setNodes mock that
+// invokes the updater itself leaves nothing queued before setNodes, so the
+// updater runs eagerly and the test covers a path the app never takes.
+describe('useGraphInteractions reporting (real state)', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.mocked(reflowContainersToFitChildren).mockImplementation((nodes: Node[]) => nodes);
+    });
 
-            expect(onPositionsChange).toHaveBeenCalledWith([{ id: 'a', position: { x: 999, y: 888 } }]);
-        });
+    function renderHarness(props: {
+        onPositionsChange?: (positions: StoredNodePosition[]) => void;
+        persistKey?: string;
+    }) {
+        const api: { current: ReturnType<typeof useGraphInteractions> | null } = { current: null };
 
-        it('does not report mid-drag', () => {
-            const onPositionsChange = vi.fn();
-            const { result } = setup('ns/id', onPositionsChange);
-            result.current.onNodesChange([dragging]);
+        function Harness() {
+            const [nodes, setNodes, onNodesChangeBase] = useNodesState(currentNodes);
+            api.current = useGraphInteractions({
+                nodes,
+                setNodes,
+                onNodesChangeBase,
+                groupNodeTypes: ['group'],
+                persistKey: props.persistKey,
+                onPositionsChange: props.onPositionsChange,
+            });
+            return null;
+        }
+
+        render(createElement(Harness));
+        return api;
+    }
+
+    it('reports the reflowed positions once, after the commit', async () => {
+        const reflowedNodes: Node[] = [{ id: 'a', position: { x: 999, y: 888 }, data: {} }];
+        vi.mocked(reflowContainersToFitChildren).mockReturnValue(reflowedNodes);
+        const onPositionsChange = vi.fn();
+
+        const api = renderHarness({ persistKey: 'ns/id', onPositionsChange });
+
+        await act(async () => {
+            api.current?.onNodesChange([dragEnd]);
+            // The handler has returned and its state update still has to be
+            // applied: a report sent from the handler would already be here.
             expect(onPositionsChange).not.toHaveBeenCalled();
         });
 
-        it('reports even without a persistKey (report and persist are independent)', () => {
+        expect(onPositionsChange).toHaveBeenCalledTimes(1);
+        expect(onPositionsChange).toHaveBeenCalledWith([{ id: 'a', position: { x: 999, y: 888 } }]);
+    });
+
+    it.each([
+        ['another text size', { scale: 2, presenting: false }],
+        ['presentation mode', { scale: 1, presenting: true }],
+    ])('reports the positions without the measured sizes at %s, so a saved default layout does not carry them', async (_case, settings) => {
+        Object.assign(viewSettings, settings);
+        try {
+            vi.mocked(reflowContainersToFitChildren).mockReturnValueOnce([
+                { id: 'a', type: 'custom', position: { x: 999, y: 888 }, data: {}, width: 220, height: 130, measured: { width: 220, height: 130 } } as Node,
+            ]);
             const onPositionsChange = vi.fn();
-            const { result } = setup(undefined, onPositionsChange);
-            result.current.onNodesChange([dragEnd]);
-            expect(onPositionsChange).toHaveBeenCalled();
-            expect(saveNodePositions).not.toHaveBeenCalled();
+            const api = renderHarness({ persistKey: 'ns/id', onPositionsChange });
+
+            await act(async () => {
+                api.current?.onNodesChange([dragEnd]);
+            });
+
+            expect(onPositionsChange).toHaveBeenCalledWith([{ id: 'a', position: { x: 999, y: 888 } }]);
+        } finally {
+            viewSettings.scale = 1;
+            viewSettings.presenting = false;
+        }
+    });
+
+    it('does not report mid-drag', async () => {
+        const onPositionsChange = vi.fn();
+        const api = renderHarness({ persistKey: 'ns/id', onPositionsChange });
+
+        await act(async () => {
+            api.current?.onNodesChange([dragging]);
         });
+
+        expect(onPositionsChange).not.toHaveBeenCalled();
+    });
+
+    it('reports even without a persistKey (report and persist are independent)', async () => {
+        const onPositionsChange = vi.fn();
+        const api = renderHarness({ onPositionsChange });
+
+        await act(async () => {
+            api.current?.onNodesChange([dragEnd]);
+        });
+
+        expect(onPositionsChange).toHaveBeenCalledTimes(1);
+        expect(saveNodePositions).not.toHaveBeenCalled();
+    });
+
+    it('lets the parent set its own state without a render-phase update warning', async () => {
+        // The #3503 symptom itself: onPositionsChange (DiagramSection's setState)
+        // ran while ArchitectureGraph rendered, so the state owner and the hook
+        // live in different components here.
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const messages: string[] = [];
+        const reported: StoredNodePosition[][] = [];
+        const api: { current: ReturnType<typeof useGraphInteractions> | null } = { current: null };
+
+        try {
+            consoleError.mockImplementation((...args: unknown[]) => {
+                messages.push(args.map(String).join(' '));
+            });
+
+            function Graph({ onPositionsChange }: { onPositionsChange: (positions: StoredNodePosition[]) => void }) {
+                const [nodes, setNodes, onNodesChangeBase] = useNodesState(currentNodes);
+                api.current = useGraphInteractions({
+                    nodes,
+                    setNodes,
+                    onNodesChangeBase,
+                    groupNodeTypes: ['group'],
+                    onPositionsChange,
+                });
+                return null;
+            }
+
+            function Diagram() {
+                const [positions, setPositions] = useState<StoredNodePosition[]>([]);
+                const reportPositions = useCallback((next: StoredNodePosition[]) => {
+                    reported.push(next);
+                    setPositions(next);
+                }, []);
+                return createElement(
+                    'span',
+                    null,
+                    createElement(Graph, { onPositionsChange: reportPositions }),
+                    `positions: ${positions.length}`
+                );
+            }
+
+            render(createElement(Diagram));
+            await act(async () => {
+                api.current?.onNodesChange([dragEnd]);
+            });
+
+            expect(messages.filter((message) => message.includes('Cannot update a component'))).toEqual([]);
+            expect(reported).toEqual([[{ id: 'a', position: { x: 10, y: 20 } }]]);
+        } finally {
+            consoleError.mockRestore();
+        }
     });
 });
 
@@ -140,7 +345,12 @@ describe('useGraphInteractions hover z-index', () => {
             updated = updater(hoverNodes);
         });
         const { result } = renderHook(() =>
-            useGraphInteractions({ setNodes, onNodesChangeBase: vi.fn(), groupNodeTypes: ['group'] })
+            useGraphInteractions({
+                nodes: hoverNodes,
+                setNodes: setNodes as unknown as React.Dispatch<React.SetStateAction<Node[]>>,
+                onNodesChangeBase: vi.fn(),
+                groupNodeTypes: ['group'],
+            })
         );
         return { result, getUpdated: () => updated };
     }
@@ -162,7 +372,12 @@ describe('useGraphInteractions hover z-index', () => {
 
         const setNodes = vi.fn((updater: (nodes: Node[]) => Node[]) => updater(elevated));
         const { result: result2 } = renderHook(() =>
-            useGraphInteractions({ setNodes, onNodesChangeBase: vi.fn(), groupNodeTypes: ['group'] })
+            useGraphInteractions({
+                nodes: elevated,
+                setNodes: setNodes as unknown as React.Dispatch<React.SetStateAction<Node[]>>,
+                onNodesChangeBase: vi.fn(),
+                groupNodeTypes: ['group'],
+            })
         );
         result2.current.handleNodeMouseLeave();
 

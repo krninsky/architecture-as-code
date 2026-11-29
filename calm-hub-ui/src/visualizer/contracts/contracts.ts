@@ -54,10 +54,11 @@ export type {
 export type {
     Decorator,
     DecoratorData,
-    DeploymentStatus,
-    DeploymentDecoratorData,
-    DeploymentDecorator,
-    DeploymentPanelProps,
+    ControlEvaluationStatus,
+    ControlEvaluationFinding,
+    ControlEvaluationDecoratorData,
+    ControlEvaluationDecorator,
+    ElementEvaluation,
 } from './decorator-contracts.js';
 
 export type HubParams = {
@@ -66,3 +67,15 @@ export type HubParams = {
     id?: string;
     version?: string;
 };
+
+export type {
+    OverlayStatus,
+    DecoratorViewMatch,
+    DecoratorViewSource,
+    DecoratorOverlay,
+    DecoratorView,
+    OverlayDecoratorView,
+    OverlayEntry,
+    ElementOverlay,
+    ViewOverlay,
+} from './decorator-view-contracts.js';

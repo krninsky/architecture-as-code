@@ -6,7 +6,7 @@ This directory contains AI tools, prompts, and configuration for integrating AI 
 
 The CALM AI tools provide:
 - **Specialized prompts** to guide AI assistants in creating, validating, and documenting CALM architectures
-- **Configuration files** for multiple AI assistant providers (GitHub Copilot, AWS Kiro/Q, Claude Code, Codex)
+- **Configuration files** for multiple AI assistant providers (GitHub Copilot, AWS Kiro/Q, Claude Code, Codex, IBM Bob, OpenCode)
 - **Template system** using Handlebars to generate provider-specific prompt files
 - **CLI integration** via the `calm init-ai` command for automated setup
 
@@ -17,10 +17,12 @@ These tools enable AI assistants to provide context-aware assistance for CALM ar
 ```
 calm-ai/
 ├── ai-assistants/          # AI provider configuration files
+│   ├── bob.json           # IBM Bob configuration
 │   ├── claude.json        # Claude Code configuration
 │   ├── codex.json         # Codex configuration
 │   ├── copilot.json       # GitHub Copilot configuration
-│   └── kiro.json          # AWS Kiro/Q configuration
+│   ├── kiro.json          # AWS Kiro/Q configuration
+│   └── opencode.json      # OpenCode configuration
 ├── templates/             # Handlebars templates
 │   └── CALM.chatmode_template.md  # Base prompt template
 ├── tools/                 # Individual tool prompt files
@@ -195,6 +197,11 @@ Configuration files in `ai-assistants/` define how to integrate CALM prompts wit
 - The main skill file is `.agents/skills/calm/SKILL.md`
 - Root `AGENTS.md` is not created or modified by this integration
 
+**OpenCode specifics:**
+- Prompts are installed as a CALM skill under `.opencode/skills/finos-calm/`
+- The main skill file is `.opencode/skills/finos-calm/SKILL.md`
+- Tool prompt files are copied to `.opencode/skills/finos-calm/references/`
+
 ## Template System (`templates/`)
 
 The `CALM.chatmode_template.md` file is a Handlebars template that generates provider-specific prompt files. It defines the structure and instructions for AI assistants working with CALM architectures.
@@ -229,7 +236,7 @@ The template includes:
 ### 2. Prompt Management
 - Provides modular, focused guidance for specific CALM tasks
 - Enforces validation requirements and best practices
-- References CALM schema v1.2 for accuracy
+- References CALM schema v1.3 for accuracy
 - Includes working examples and common pitfall warnings
 
 ### 3. Multi-provider Support
@@ -254,8 +261,17 @@ calm init-ai -p copilot
 # Initialize AWS Kiro/Q integration
 calm init-ai -p kiro
 
+# Initialize Claude Code integration
+calm init-ai -p claude
+
 # Initialize Codex integration
 calm init-ai -p codex
+
+# Initialize IBM Bob integration
+calm init-ai -p bob
+
+# Initialize OpenCode integration
+calm init-ai -p opencode
 ```
 
 This command:
@@ -304,7 +320,7 @@ When editing `templates/CALM.chatmode_template.md`:
 ## Validation Requirements
 
 All tool prompts must:
-- Reference CALM schema v1.2
+- Reference CALM schema v1.3
 - Include mandatory validation steps
 - Provide `calm validate` commands
 - Emphasize `hasErrors: false` requirement
@@ -314,6 +330,6 @@ All tool prompts must:
 ## Related Documentation
 
 - **CALM CLI**: See `cli/AGENTS.md` for CLI command details
-- **CALM Schema**: https://calm.finos.org/release/1.2/meta/calm.json
+- **CALM Schema**: https://calm.finos.org/release/1.3/meta/calm.json
 - **User Docs**: https://calm.finos.org
 - **VSCode Extension**: See `calm-plugins/vscode/AGENTS.md`

@@ -1,9 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { GlobalSearchBar } from './GlobalSearchBar.js';
 import { SearchService } from '../../service/search-service.js';
+import { CalmService } from '../../service/calm-service.js';
 import { GroupedSearchResults } from '../../model/search.js';
+import { RESOURCE_ROUTE } from '../../hub/routes.js';
+import { ReturnLink } from '../../navigation/ReturnLink.js';
+import { ReturnPointProvider } from '../../navigation/ReturnPointProvider.js';
 
 const emptyResults: GroupedSearchResults = {
     architectures: [],
@@ -17,10 +21,10 @@ const emptyResults: GroupedSearchResults = {
 
 const mockResults: GroupedSearchResults = {
     architectures: [
-        { namespace: 'finos', id: 1, name: 'Test Architecture', description: 'A test architecture' },
+        { namespace: 'finos', id: '1', name: 'Test Architecture', description: 'A test architecture' },
     ],
     patterns: [
-        { namespace: 'finos', id: 2, name: 'Test Pattern', description: 'A test pattern' },
+        { namespace: 'finos', id: '2', name: 'Test Pattern', description: 'A test pattern' },
     ],
     flows: [],
     standards: [],
@@ -33,8 +37,8 @@ const mockResults: GroupedSearchResults = {
 // ambiguous-duplicate case the namespace chip must disambiguate (problem #9).
 const duplicateNameResults: GroupedSearchResults = {
     architectures: [
-        { namespace: 'finos', id: 1, name: 'TraderX Architecture', description: 'in finos' },
-        { namespace: 'traderx', id: 2, name: 'TraderX Architecture', description: 'in traderx' },
+        { namespace: 'finos', id: '1', name: 'TraderX Architecture', description: 'in finos' },
+        { namespace: 'traderx', id: '2', name: 'TraderX Architecture', description: 'in traderx' },
     ],
     patterns: [],
     flows: [],
@@ -216,6 +220,76 @@ describe('GlobalSearchBar', () => {
         expect(firstOption).toHaveAttribute('aria-selected', 'true');
     });
 
+    it('points the combobox at the listbox and at the highlighted option', async () => {
+        renderSearchBar(createMockSearchService(vi.fn().mockResolvedValue(mockResults)));
+
+        const input = screen.getByRole('combobox');
+        expect(input).not.toHaveAttribute('aria-controls');
+
+        await act(async () => {
+            fireEvent.change(input, { target: { value: 'test' } });
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(300);
+        });
+
+        const listbox = screen.getByRole('listbox');
+        expect(listbox.id).not.toBe('');
+        expect(input).toHaveAttribute('aria-controls', listbox.id);
+        expect(input).not.toHaveAttribute('aria-activedescendant');
+
+        const options = screen.getAllByRole('option');
+        await act(async () => {
+            fireEvent.keyDown(input, { key: 'ArrowDown' });
+        });
+        expect(options[0].id).not.toBe('');
+        expect(input).toHaveAttribute('aria-activedescendant', options[0].id);
+
+        await act(async () => {
+            fireEvent.keyDown(input, { key: 'ArrowDown' });
+        });
+        expect(input).toHaveAttribute('aria-activedescendant', options[1].id);
+    });
+
+    it('drops the active descendant when the dropdown closes', async () => {
+        renderSearchBar(createMockSearchService(vi.fn().mockResolvedValue(mockResults)));
+
+        const input = screen.getByRole('combobox');
+        await act(async () => {
+            fireEvent.change(input, { target: { value: 'test' } });
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(300);
+        });
+        await act(async () => {
+            fireEvent.keyDown(input, { key: 'ArrowDown' });
+        });
+        await act(async () => {
+            fireEvent.keyDown(input, { key: 'Escape' });
+        });
+
+        expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+        expect(input).not.toHaveAttribute('aria-activedescendant');
+        expect(input).not.toHaveAttribute('aria-controls');
+    });
+
+    it('groups options under their result type', async () => {
+        renderSearchBar(createMockSearchService(vi.fn().mockResolvedValue(mockResults)));
+
+        const input = screen.getByRole('combobox');
+        await act(async () => {
+            fireEvent.change(input, { target: { value: 'test' } });
+        });
+        await act(async () => {
+            await vi.advanceTimersByTimeAsync(300);
+        });
+
+        const architectures = screen.getByRole('group', { name: 'Architectures' });
+        expect(within(architectures).getByRole('option')).toHaveTextContent('Test Architecture');
+        const patterns = screen.getByRole('group', { name: 'Patterns' });
+        expect(within(patterns).getByRole('option')).toHaveTextContent('Test Pattern');
+    });
+
     it('navigates to the results page when Enter is pressed with no result highlighted', () => {
         renderWithLocation(createMockSearchService(vi.fn().mockResolvedValue(mockResults)));
 
@@ -363,6 +437,74 @@ describe('GlobalSearchBar', () => {
 
         expect(screen.getByText('Search failed, please try again')).toBeInTheDocument();
     });
+
+    // 1.10.0 is the latest version, so the result opens this same address. From 1.0.0 it opens 1.10.0, where a
+    // timeline can redirect back to 1.0.0, its current moment.
+    it.each(['1.10.0', '1.0.0'])(
+        'adds no return point for the resource on show at %s, and adds one for another resource',
+        async (version) => {
+            const platforms: GroupedSearchResults = {
+                ...emptyResults,
+                architectures: [
+                    { namespace: 'finos', id: '1', name: 'Payments platform', description: '' },
+                    { namespace: 'finos', id: '2', name: 'Trading platform', description: '' },
+                ],
+            };
+            const searchService = createMockSearchService(vi.fn().mockResolvedValue(platforms));
+            const calmService = { fetchArchitectureVersions: vi.fn().mockResolvedValue(['1.0.0', '1.10.0']) } as unknown as CalmService;
+            function ResourcePage() {
+                const { namespace, type, id, version } = useParams();
+                const location = useLocation();
+                return (
+                    <ReturnPointProvider
+                        page={{ kind: 'resource', namespace: namespace!, type: type!, id: id!, version: version! }}
+                        label={`Architecture ${id} ${version}`}
+                    >
+                        <GlobalSearchBar searchService={searchService} calmService={calmService} />
+                        <ReturnLink />
+                        <p data-testid="location" data-key={location.key}>
+                            {location.pathname}
+                        </p>
+                    </ReturnPointProvider>
+                );
+            }
+            render(
+                <MemoryRouter
+                    initialEntries={[
+                        {
+                            pathname: `/finos/architectures/1/${version}`,
+                            state: { returnTo: [{ page: { kind: 'search' }, search: '?q=payments', label: 'search results' }] },
+                        },
+                    ]}
+                >
+                    <Routes>
+                        <Route path={RESOURCE_ROUTE} element={<ResourcePage />} />
+                    </Routes>
+                </MemoryRouter>
+            );
+            const choose = async (name: string) => {
+                await act(async () => {
+                    fireEvent.change(screen.getByPlaceholderText('Search CALM Hub...'), { target: { value: 'platform' } });
+                });
+                await act(async () => {
+                    await vi.advanceTimersByTimeAsync(300);
+                });
+                const before = screen.getByTestId('location').dataset.key;
+                await act(async () => {
+                    fireEvent.mouseDown(screen.getByRole('option', { name: new RegExp(name) }));
+                });
+                expect(screen.getByTestId('location').dataset.key).not.toBe(before);
+            };
+
+            await choose('Payments platform');
+            expect(screen.getByTestId('location')).toHaveTextContent('/finos/architectures/1/1.10.0');
+            expect(screen.getByRole('link', { name: 'Back to search results' })).toBeInTheDocument();
+
+            await choose('Trading platform');
+            expect(screen.getByTestId('location')).toHaveTextContent('/finos/architectures/2/1.10.0');
+            expect(screen.getByRole('link', { name: 'Back to Architecture 1 1.10.0' })).toBeInTheDocument();
+        }
+    );
 
     it('does not search when input is empty', async () => {
         const searchFn = vi.fn().mockResolvedValue(emptyResults);

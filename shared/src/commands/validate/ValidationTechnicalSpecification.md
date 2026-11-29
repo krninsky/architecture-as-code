@@ -13,7 +13,7 @@ sub-architectures.
 ## 1. Objectives
 
 - **O1: One authoritative validator in `shared`.** Validation is a library concern, not a CLI
-  concern. The CLI, CALM Hub (upload), CalmStudio, and any future tool call the same
+  concern. The CLI, CALM Hub (upload), and any future tool call the same
   `validate(...)` entry point so guarantees cannot be bypassed by hitting an API directly.
 - **O2: Phased validation.** Run cheap/broad linting (Spectral) and structural schema validation
   (JSON Schema) as distinct phases, plus semantic/model checks (controls, node-details recursion).
@@ -39,7 +39,7 @@ sub-architectures.
   external output *shape*; it does not mandate always-on recursion, which is policy-controlled (O6).
 - **A2: `SchemaDirectory` is the single resolution boundary.** All remote/relative document and
   schema loading goes through `SchemaDirectory` (backed by a `DocumentLoader`). Validators never
-  fetch directly.
+  fetch directly. Spectral's `$ref` resolver also loads through `SchemaDirectory`, when the context has one.
 - **A3: The model owns references.** `Resolvable`/`ResolvableAndAdaptable` (calm-models) are the
   canonical representation of a `$ref`-like pointer. Raw documents are transient; only adapted model
   objects persist.
@@ -151,7 +151,8 @@ class).
   `interfaceIdExistsOnNode`, `sequenceNumbersAreUnique` are Spectral custom functions over JSONPath.
 - **Model/schema-backed**: reason over the parsed `CalmCore` model or an AJV schema:
   `JsonSchemaValidationRule` (STRUCTURAL, AJV), `ControlsValidationRule` (SEMANTIC, via
-  `iterateControls`), and `NodeDetailsValidationRule` (RECURSIVE, node iteration). Node-details
+  `iterateControls`), `InterfacesValidationRule` (SEMANTIC, node interfaces) and
+  `NodeDetailsValidationRule` (RECURSIVE, node iteration). Node-details
   tracks visited references through the `CachingTrackingResolver` on the context. `ModelWalker` is
   the shared cycle-safe traversal available to model-backed rules.
 
@@ -181,8 +182,9 @@ the **raw** `CalmCoreSchema` before it is adapted to `CalmCore`. Node-details va
 raw document (for Spectral + JSON-Schema), so the resolve seam is the natural place to centralise:
 
 - **caching**: a reference is fetched at most once; repeat requests return the cached raw document;
-- **tracking**: every attempted reference is recorded, giving dedupe ("validate each
-  detailed-architecture once") and cycle safety without each caller keeping its own `Set`.
+- **tracking**: every attempted reference is recorded in `seen` (for sibling/diamond deduplication)
+  and active ancestors are tracked in `activePath` (for cycle detection), without each caller keeping
+  its own `Set`.
 
 `CachingTrackingResolver` is a **decorator** that `implements CalmReferenceResolver`, wrapping any
 inner resolver. This is the single resolver interface used by both the model dereference path and
@@ -199,11 +201,16 @@ classDiagram
         -delegate: CalmReferenceResolver
         -cache: Map~string, unknown~
         -seen: Set~string~
+        -activePath: string[]
         +canResolve(ref) boolean
         +resolve(ref) Promise
         +has(ref) boolean
         +get(ref) unknown
         +markSeen(ref) void
+        +isInAncestry(ref) boolean
+        +withAncestry(ref, fn) Promise
+        +formatCycle(ref) string
+        +ancestry: readonly string[]
         +resolvedReferences: ReadonlySet~string~
     }
     class SchemaDirectoryReferenceResolver {
@@ -252,7 +259,7 @@ For an architecture-against-pattern validation the phases are:
 flowchart TD
     A[validate entry] --> B[LINT: SpectralValidationRule x3<br/>pattern + architecture + timeline rulesets]
     B --> C[STRUCTURAL: JsonSchemaValidationRule<br/>compile pattern, validate architecture]
-    C --> D[SEMANTIC: ControlsValidationRule<br/>iterateControls -> requirement schema -> AJV]
+    C --> D[SEMANTIC: ControlsValidationRule<br/>iterateControls -> requirement schema -> AJV<br/>InterfacesValidationRule<br/>definition-url -> AJV]
     D --> E[RECURSIVE: NodeDetailsValidationRule<br/>recurse detailed-architecture per sub-arch]
     E --> F[Aggregate -> ValidationOutcome]
     F --> G[formatOutput / CLI exit code]
@@ -266,6 +273,9 @@ flowchart TD
 - **SEMANTIC: Controls (`ControlsValidationRule`).** Enumerates controls via `iterateControls`,
   resolves each requirement schema (URL or `#`-pointer into the pattern) and validates the control
   config against it with AJV.
+- **SEMANTIC: Interfaces (`InterfacesValidationRule`).** For each node interface with a
+  `definition-url`, loads that schema and validates the interface `config` against it with AJV. A
+  definition that cannot be loaded or compiled gives a warning, so the config is not checked.
 - **RECURSIVE: Node details (`NodeDetailsValidationRule`).** For every node that carries a
   `details.detailed-architecture` reference *that the resolution policy permits* (deep runs only; see
   §6), loads that sub-architecture document through the shared `CachingTrackingResolver`, discovers
@@ -273,8 +283,10 @@ flowchart TD
   whole engine on the sub-architecture, with mode `architecture-with-pattern` or `architecture-only`
   depending on whether a pattern was found. Because re-entry runs every applicable phase, including
   this one, the traversal is depth-first: a sub-architecture whose own nodes reference further
-  detailed-architectures recurses again. The shared resolver guarantees each referenced document is
-  validated at most once and that cycles terminate (an already-seen reference is skipped). Under the
+  detailed-architectures recurses again. The shared resolver separates active-ancestry cycle
+  detection from sibling deduplication: a reference that is already in the current ancestry emits a
+  `cycle-detected` error (with the cycle path) without recursing, whereas a reference resolved in an
+  earlier completed branch is skipped silently. Under the
   shallow (default) policy no sub-architecture is resolvable, so the rule finds nothing to recurse
   into and only the supplied document is validated; a reference the policy forbids is skipped
   cleanly and does not produce an error.
@@ -297,7 +309,9 @@ JSON-Schema error two levels deep appears in the top-level outcome with a compou
 
 A sub-architecture reference the policy permits but that cannot be loaded or validated is reported as
 a single `node-details-validation` error at the referencing node's
-`/nodes/{i}/details/detailed-architecture` path. A reference the policy forbids is not an error.
+`/nodes/{i}/details/detailed-architecture` path. A cyclic reference in the active traversal ancestry
+is reported as a `cycle-detected` error at that path with the cycle chain. A reference the policy
+forbids is not an error.
 
 When more than one node references the same sub-architecture, the two cases are different on purpose:
 

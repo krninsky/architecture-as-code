@@ -3,6 +3,7 @@ import { ipLiteralVersion } from '../util/ip-literal.js';
 import { SchemaDirectory } from '../schema-directory';
 import { DocumentLoader, DocumentLoadError, assertJsonObject } from './document-loader';
 import { assertResponseOrigin } from './response-origin.js';
+import { assertNoTraversal, isSafeRequestPath, unsafeRequestPathError } from './request-guards.js';
 import { Logger, initLogger } from '../logger';
 import type { DirectUrlAuthPlugin } from '../auth/direct-url-auth-plugin.js';
 import type { CalmDocumentType } from '@finos/calm-models/types';
@@ -19,15 +20,15 @@ const PRIVATE_IPV4_PATTERNS = [
 ];
 
 const PRIVATE_IPV6_PATTERNS = [
+    /^::$/,
     /^::1$/,
     /^fc/i,
     /^fd/i,
     /^fe80:/i,
 ];
 
-// Mirrors CalmHubDocumentLoader.SAFE_PATH_PATTERN: a strict character allowlist for the request
-// path, checked in addition to (not instead of) the host allowlist below.
-const SAFE_PATH_PATTERN = /^[a-zA-Z0-9/_.-]+$/;
+// The URL parser writes [::ffff:127.0.0.1] as [::ffff:7f00:1].
+const IPV4_MAPPED_IPV6 = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i;
 
 const TLS_CERTIFICATE_ERROR_CODES = new Set([
     'ERR_TLS_CERT_ALTNAME_INVALID',
@@ -50,15 +51,27 @@ const TLS_CERTIFICATE_ERROR_MESSAGES = [
     /unable to verify leaf signature/i,
 ];
 
+function isPrivateIPv4(address: string): boolean {
+    return PRIVATE_IPV4_PATTERNS.some(p => p.test(address));
+}
+
 function isPrivateHost(hostname: string): boolean {
-    if (/^localhost$/i.test(hostname)) return true;
+    // RFC 6761: every *.localhost name is loopback.
+    if (/(^|\.)localhost\.?$/i.test(hostname)) return true;
     // URL.hostname wraps IPv6 in brackets; strip them for ipLiteralVersion/pattern checks
     const bare = hostname.startsWith('[') && hostname.endsWith(']')
         ? hostname.slice(1, -1)
         : hostname;
     const ipVersion = ipLiteralVersion(bare);
-    if (ipVersion === 4) return PRIVATE_IPV4_PATTERNS.some(p => p.test(bare));
-    if (ipVersion === 6) return PRIVATE_IPV6_PATTERNS.some(p => p.test(bare));
+    if (ipVersion === 4) return isPrivateIPv4(bare);
+    if (ipVersion === 6) {
+        const mapped = IPV4_MAPPED_IPV6.exec(bare);
+        if (mapped) {
+            const [high, low] = [mapped[1], mapped[2]].map(hextet => parseInt(hextet, 16));
+            return isPrivateIPv4(`${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`);
+        }
+        return PRIVATE_IPV6_PATTERNS.some(p => p.test(bare));
+    }
     return false;
 }
 
@@ -271,23 +284,10 @@ export class DirectUrlDocumentLoader implements DocumentLoader {
                     recoverable: false
                 });
             }
-            // The URL constructor normalizes '..' segments, so parsedUrl.pathname is already
-            // resolved. Reject if the original input contained traversal sequences before
-            // normalization, rather than silently trusting the normalized result.
-            if (documentId.includes('/..')) {
-                throw new DocumentLoadError({
-                    name: 'UNKNOWN',
-                    message: `Direct URL loading rejected a path containing directory traversal: ${documentId}`,
-                    recoverable: false
-                });
-            }
+            assertNoTraversal(documentId, 'Direct URL loading');
             const requestPath = toRequestPath(parsedUrl);
-            if (!SAFE_PATH_PATTERN.test(requestPath)) {
-                throw new DocumentLoadError({
-                    name: 'UNKNOWN',
-                    message: `Direct URL loading rejected a path with disallowed characters: ${requestPath}`,
-                    recoverable: false
-                });
+            if (!isSafeRequestPath(requestPath)) {
+                throw unsafeRequestPathError(requestPath, 'Direct URL loading');
             }
             if (parsedUrl.search) {
                 throw new DocumentLoadError({

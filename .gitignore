@@ -63,17 +63,11 @@ cli/test_fixtures/getting-started/actual-output/
 .next/
 next-env.d.ts
 
-# SvelteKit
-.svelte-kit/
 **/build/
 
 # Docusaurus (sub-projects)
 **/.docusaurus/
 **/docs-site/docs/api/
-
-# Tauri/Rust build output
-**/src-tauri/target/
-**/src-tauri/gen/
 
 # Playwright
 playwright-report/

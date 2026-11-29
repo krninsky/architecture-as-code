@@ -16,6 +16,11 @@ import java.util.Objects;
  * user access) populate {@code domain}, and global entities (namespace/domain/schema
  * creation) populate neither. {@code version} is {@code null} for unversioned entities
  * (e.g. user access grants).</p>
+ *
+ * <p>{@code route} and {@code jti} are set only for {@code EXTENSION} entries: the route id, and the
+ * id of the identity assertion that Hub sent to the extension. {@code entityId} is then the extension id.
+ * {@code resourceType} and {@code resourceId} name the resource that a chat call shared with the extension, with its
+ * {@code namespace} and {@code version}. An audit entry never holds the text of a chat message.</p>
  */
 public class AuditLogEntry {
 
@@ -32,6 +37,10 @@ public class AuditLogEntry {
     private String version;
     private AuditOutcome outcome;
     private String sourceIp;
+    private String route;
+    private String jti;
+    private String resourceType;
+    private String resourceId;
 
     public AuditLogEntry() {
     }
@@ -116,6 +125,38 @@ public class AuditLogEntry {
         this.sourceIp = sourceIp;
     }
 
+    public String getRoute() {
+        return route;
+    }
+
+    public void setRoute(String route) {
+        this.route = route;
+    }
+
+    public String getJti() {
+        return jti;
+    }
+
+    public void setJti(String jti) {
+        this.jti = jti;
+    }
+
+    public String getResourceType() {
+        return resourceType;
+    }
+
+    public void setResourceType(String resourceType) {
+        this.resourceType = resourceType;
+    }
+
+    public String getResourceId() {
+        return resourceId;
+    }
+
+    public void setResourceId(String resourceId) {
+        this.resourceId = resourceId;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
@@ -130,12 +171,17 @@ public class AuditLogEntry {
                 && Objects.equals(entityId, that.entityId)
                 && Objects.equals(version, that.version)
                 && outcome == that.outcome
-                && Objects.equals(sourceIp, that.sourceIp);
+                && Objects.equals(sourceIp, that.sourceIp)
+                && Objects.equals(route, that.route)
+                && Objects.equals(jti, that.jti)
+                && Objects.equals(resourceType, that.resourceType)
+                && Objects.equals(resourceId, that.resourceId);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(timestamp, actor, action, entityType, namespace, domain, entityId, version, outcome, sourceIp);
+        return Objects.hash(timestamp, actor, action, entityType, namespace, domain, entityId, version, outcome, sourceIp, route, jti,
+                resourceType, resourceId);
     }
 
     @Override
@@ -151,6 +197,10 @@ public class AuditLogEntry {
                 ", version='" + version + '\'' +
                 ", outcome=" + outcome +
                 ", sourceIp='" + sourceIp + '\'' +
+                ", route='" + route + '\'' +
+                ", jti='" + jti + '\'' +
+                ", resourceType='" + resourceType + '\'' +
+                ", resourceId='" + resourceId + '\'' +
                 '}';
     }
 
@@ -166,6 +216,10 @@ public class AuditLogEntry {
         private String version;
         private AuditOutcome outcome;
         private String sourceIp;
+        private String route;
+        private String jti;
+        private String resourceType;
+        private String resourceId;
 
         public AuditLogEntryBuilder setTimestamp(LocalDateTime timestamp) {
             this.timestamp = timestamp;
@@ -217,6 +271,26 @@ public class AuditLogEntry {
             return this;
         }
 
+        public AuditLogEntryBuilder setRoute(String route) {
+            this.route = route;
+            return this;
+        }
+
+        public AuditLogEntryBuilder setJti(String jti) {
+            this.jti = jti;
+            return this;
+        }
+
+        public AuditLogEntryBuilder setResourceType(String resourceType) {
+            this.resourceType = resourceType;
+            return this;
+        }
+
+        public AuditLogEntryBuilder setResourceId(String resourceId) {
+            this.resourceId = resourceId;
+            return this;
+        }
+
         public AuditLogEntry build() {
             AuditLogEntry entry = new AuditLogEntry();
             entry.timestamp = this.timestamp;
@@ -229,6 +303,10 @@ public class AuditLogEntry {
             entry.version = this.version;
             entry.outcome = this.outcome;
             entry.sourceIp = this.sourceIp;
+            entry.route = this.route;
+            entry.jti = this.jti;
+            entry.resourceType = this.resourceType;
+            entry.resourceId = this.resourceId;
             return entry;
         }
     }

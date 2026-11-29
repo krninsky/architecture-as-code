@@ -30,6 +30,7 @@ import {
     type ResolvedWorkspaceManifestEntry,
     type WorkspaceManifestEntryOperations,
 } from './document-kind';
+import { resourceTypeForDocumentType } from './document-id-type';
 
 // Re-exported for existing consumers (push.ts, tests) that import it from here.
 export { canonicalEqual };
@@ -214,15 +215,27 @@ function prepareChangedNarrativeEntry(
 }
 
 function prepareChangedMappingEntry(
-    _entry: MappingWorkspaceManifestEntry,
+    entry: MappingWorkspaceManifestEntry,
     context: DetectChangedEntryContext
 ): DetectChangedEntryCheck | undefined {
     const { client, filePath, id, raw } = context;
+    const expectedResourceType = entry.type === 'unknown' ? undefined : resourceTypeForDocumentType(entry.type);
+    if (entry.type !== 'unknown' && !expectedResourceType) {
+        logger.warn(`Skipping '${id}': document type '${entry.type}' has no CalmHub resource type.`);
+        return undefined;
+    }
     let metadata: DocumentMetadata;
     try {
         metadata = extractDocumentMetadata(raw);
     } catch (e) {
         logger.warn(`Skipping '${id}': not mappable to CalmHub (${e instanceof Error ? e.message : String(e)})`);
+        return undefined;
+    }
+    if (expectedResourceType && metadata.type !== expectedResourceType) {
+        logger.warn(
+            `Skipping '${id}': document type '${entry.type}' expects resource type '${expectedResourceType}', ` +
+            `but $id has '${metadata.type}'.`
+        );
         return undefined;
     }
     const namespace = metadata.namespace;
@@ -356,6 +369,15 @@ export async function bumpWorkspace(
         for (const candidate of cascadeCandidates) {
             const entry = manifest[candidate.docId];
             if (!entry) continue;
+            const resolvedCandidate = resolveWorkspaceManifestEntry(entry);
+            const expectedResourceType = resolvedCandidate.kind === 'mapping' && resolvedCandidate.entry.type !== 'unknown'
+                ? resourceTypeForDocumentType(resolvedCandidate.entry.type)
+                : undefined;
+            if (resolvedCandidate.kind !== 'mapping' || (resolvedCandidate.entry.type !== 'unknown' && !expectedResourceType)) {
+                logger.warn(`'${candidate.docId}' references ${triggerLabel} (updated) but document type '${entry.type}' has no CalmHub resource type; version not bumped.`);
+                bumpedIds.add(candidate.docId);
+                continue;
+            }
 
             const filePath = resolveFilePath(bundlePath, entry.path);
             let raw: string;
@@ -371,8 +393,17 @@ export async function bumpWorkspace(
             try {
                 metadata = extractDocumentMetadata(raw);
             } catch {
-                // Non-CalmHub $id (adr, timeline, etc.) — ref was updated but version cannot be bumped.
+                // Non-CalmHub $id (adr, etc.) — ref was updated but version cannot be bumped.
                 logger.warn(`'${candidate.docId}' references ${triggerLabel} (updated) but its $id is not a CalmHub URL; version not bumped.`);
+                bumpedIds.add(candidate.docId);
+                continue;
+            }
+
+            if (expectedResourceType && metadata.type !== expectedResourceType) {
+                logger.warn(
+                    `'${candidate.docId}' references ${triggerLabel} (updated) but document type '${entry.type}' ` +
+                    `expects resource type '${expectedResourceType}', not '${metadata.type}'; version not bumped.`
+                );
                 bumpedIds.add(candidate.docId);
                 continue;
             }

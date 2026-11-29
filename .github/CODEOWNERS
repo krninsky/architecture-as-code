@@ -1,17 +1,20 @@
 * @finos/architecture-as-code-maintainers
 
-/calm/ @finos/calm-schema-governance
+/calm/ @finos/architecture-as-code-maintainers
 
-/calm-hub/ @jpgough-ms @rocketstack-matt @grahampacker-ms @Thels @markscott-ms @willosborne
+/calm-hub/ @jpgough-ms @rocketstack-matt @grahampacker-ms @Thels @markscott-ms @willosborne @byrash @rohithashok
 
 /calm-server/ @rocketstack-matt @markscott-ms
 
-/cli/ @aidanm3341 @lbulanti-ms @willosborne @grahampacker-ms @jpgough-ms @rocketstack-matt @Thels @LeighFinegold @markscott-ms
+/calm-hub-extensions/ @rocketstack-matt @markscott-ms
 
-/shared/ @aidanm3341 @lbulanti-ms @willosborne @grahampacker-ms @jpgough-ms @rocketstack-matt @Thels @LeighFinegold @markscott-ms
+/cli/ @aidanm3341 @lbulanti-ms @willosborne @grahampacker-ms @jpgough-ms @rocketstack-matt @Thels @LeighFinegold @markscott-ms @byrash
+
+/shared/ @aidanm3341 @lbulanti-ms @willosborne @grahampacker-ms @jpgough-ms @rocketstack-matt @Thels @LeighFinegold @markscott-ms @byrash
+
+/calm-plugins/vscode @byrash @rocketstack-matt @markscott-ms @rohithashok
 
 /calm-guard/ @gjs-opsflo @eddie-knight @rocketstack-matt @markscott-ms @jpgough-ms
-/calm-studio/ @gjs-opsflo @eddie-knight @rocketstack-matt @markscott-ms @jpgough-ms
 
 # Ownership for dependency-related files at the root level
 /package.json @finos/architecture-as-code-maintainers

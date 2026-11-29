@@ -9,10 +9,16 @@ export interface StandardNodeDef {
     controls: Record<string, unknown>;
     category?: string;
     nodeType?: string;
-    /** Hub namespace — present when this block was fetched from a remote CalmHub. */
+    /** Hub namespace — present when this node was fetched from a remote CalmHub. */
     namespace?: string;
-    /** Content-addressable SHA — present when this block was fetched from a remote CalmHub. */
+    /** Latest version string — present when this node was fetched from a remote CalmHub. */
     sha?: string;
+    /** All versions reported by the Hub, so a saved CURIE can still identify its resource. */
+    versions?: string[];
+    /** Hub string resource ID, used for version and definition API calls. */
+    hubId?: string;
+    /** Folder path and variant that disambiguate same-named GitHub resources. */
+    tags?: { path?: string; variant?: string };
 }
 
 /** A locally-authored standalone control requirement discovered under `controls/`. */
@@ -39,6 +45,7 @@ export interface PatternEntry {
     description: string;
     category: string;
     schema: unknown;
+    sha?: string;
 }
 
 export class WorkspaceAssetService {
@@ -65,7 +72,7 @@ export class WorkspaceAssetService {
     }
 
     async scanAll(): Promise<void> {
-        // Controls must be scanned before building blocks so that
+        // Controls must be scanned before standard nodes so that
         // control-ref resolution can use the scanned local controls.
         await this.scanControls();
         await Promise.all([
@@ -242,7 +249,7 @@ export class WorkspaceAssetService {
 
     private stem(uri: vscode.Uri): string {
         const base = path.basename(uri.fsPath);
-        return base.replace(/\.(calm|architecture|template|solution|standard|guideline)\.json$/, '').replace(/\.md$/, '');
+        return base.replace(/\.(calm|architecture)\.json$/, '');
     }
 
     private extractCategory(uri: vscode.Uri, baseFolder: string): string {

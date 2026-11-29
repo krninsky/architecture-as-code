@@ -5,6 +5,8 @@ import { CalmTemplateTransformer, IndexFile } from './types';
 import { Mock } from 'vitest';
 import { WidgetEngine, WidgetRegistry } from '@finos/calm-widgets';
 
+import { HttpReferenceResolver } from '../resolver/calm-reference-resolver';
+
 vi.mock('fs');
 vi.mock('@finos/calm-widgets');
 
@@ -102,6 +104,8 @@ describe('TemplateProcessor', () => {
             return !filePath.includes('missing');
         });
         (fs.readdirSync as Mock).mockReturnValue([]);
+        (fs.statSync as Mock).mockReturnValue({ isDirectory: () => false });
+        (fs.realpathSync as Mock).mockImplementation((targetPath: string) => path.resolve(targetPath));
         (fs.readFileSync as Mock).mockImplementation(function (filePath: string) {
             if (filePath.includes('simple-nodes.json')) return '{"some": "data"}';
             if (filePath.includes('./input')) return '{"test": "data"}';
@@ -167,6 +171,13 @@ describe('TemplateProcessor', () => {
         const processor = new TemplateProcessor('simple-nodes.json', 'bundle', 'output', mapping);
         await processor.processTemplate();
         expect(mappedResolverSpy).toHaveBeenCalledWith(mapping);
+    });
+
+    it('fetches remote references with the document loader it is given', async () => {
+        const documentLoader = { initialise: vi.fn(), loadMissingDocument: vi.fn(), resolvePath: vi.fn() };
+        const processor = new TemplateProcessor('simple-nodes.json', 'bundle', 'output', new Map(), 'bundle', false, false, false, undefined, documentLoader);
+        await processor.processTemplate();
+        expect(HttpReferenceResolver).toHaveBeenCalledWith(documentLoader);
     });
 
     it('should process using SelfProvidedTemplateLoader when mode is "template"', async () => {
@@ -236,6 +247,254 @@ describe('TemplateProcessor', () => {
         expect(fs.rmSync).toHaveBeenCalledWith(expect.stringMatching('output$'), { recursive: true, force: true });
         expect(fs.mkdirSync).toHaveBeenCalledWith(expect.stringMatching('output$'), { recursive: true });
         expect(loggerInfoSpy).toHaveBeenCalledWith(expect.stringContaining('🗑️ Clearing output directory'));
+    });
+
+    describe('output path resolution and --clear-output-directory safety guards', () => {
+        it('should treat dotted directory names as directories in bundle mode when clearing', async () => {
+            const processor = new TemplateProcessor(
+                'simple-nodes.json',
+                'bundle',
+                './docs-v1.2',
+                new Map(),
+                'bundle',
+                false,
+                true
+            );
+            await processor.processTemplate();
+
+            const expectedOutputDir = path.resolve('./docs-v1.2');
+            expect(fs.rmSync).toHaveBeenCalledWith(expectedOutputDir, { recursive: true, force: true });
+            expect(fs.mkdirSync).toHaveBeenCalledWith(expectedOutputDir, { recursive: true });
+            expect(mockTemplateEngine.generate).toHaveBeenCalledWith(
+                expect.anything(),
+                expectedOutputDir,
+                false,
+                expect.anything()
+            );
+        });
+
+        it('should treat dotted directory names as directories in template-directory mode when clearing', async () => {
+            const processor = new TemplateProcessor(
+                'simple-nodes.json',
+                'templates/',
+                './docs-v1.2',
+                new Map(),
+                'template-directory',
+                false,
+                true
+            );
+            await processor.processTemplate();
+
+            const expectedOutputDir = path.resolve('./docs-v1.2');
+            expect(fs.rmSync).toHaveBeenCalledWith(expectedOutputDir, { recursive: true, force: true });
+            expect(fs.mkdirSync).toHaveBeenCalledWith(expectedOutputDir, { recursive: true });
+            expect(mockTemplateEngine.generate).toHaveBeenCalledWith(
+                expect.anything(),
+                expectedOutputDir,
+                false,
+                expect.anything()
+            );
+        });
+
+        it('should treat dotted directory names as directories in bundle mode without clearing', async () => {
+            const processor = new TemplateProcessor(
+                'simple-nodes.json',
+                'bundle',
+                './docs-v1.2',
+                new Map(),
+                'bundle',
+                false,
+                false
+            );
+            await processor.processTemplate();
+
+            const expectedOutputDir = path.resolve('./docs-v1.2');
+            expect(fs.rmSync).not.toHaveBeenCalled();
+            expect(mockTemplateEngine.generate).toHaveBeenCalledWith(
+                expect.anything(),
+                expectedOutputDir,
+                false,
+                expect.anything()
+            );
+        });
+
+        it('should reject --clear-output-directory when --output is a file path in template mode', async () => {
+            const processor = new TemplateProcessor(
+                'simple-nodes.json',
+                'some-template.md',
+                './README.md',
+                new Map(),
+                'template',
+                false,
+                true
+            );
+
+            await expect(processor.processTemplate()).rejects.toThrow(
+                'Cannot use --clear-output-directory when --output points to a file'
+            );
+            expect(fs.rmSync).not.toHaveBeenCalled();
+            expect(fs.mkdirSync).not.toHaveBeenCalled();
+        });
+
+        it('should preserve single-file output in template mode when --clear-output-directory is false', async () => {
+            const processor = new TemplateProcessor(
+                'simple-nodes.json',
+                'some-template.md',
+                './out-dir/README.md',
+                new Map(),
+                'template',
+                false,
+                false
+            );
+            await processor.processTemplate();
+
+            const expectedParentDir = path.dirname(path.resolve('./out-dir/README.md'));
+            expect(fs.rmSync).not.toHaveBeenCalled();
+            expect(mockTemplateEngine.generate).toHaveBeenCalledWith(
+                expect.anything(),
+                expectedParentDir,
+                false,
+                expect.anything()
+            );
+        });
+
+        it('should allow clearing an existing dotted directory in template mode without deleting its parent', async () => {
+            (fs.statSync as Mock).mockReturnValueOnce({ isDirectory: () => true });
+
+            const processor = new TemplateProcessor(
+                'simple-nodes.json',
+                'some-template.md',
+                './docs-v1.2',
+                new Map(),
+                'template',
+                false,
+                true
+            );
+            await processor.processTemplate();
+
+            const expectedOutputDir = path.resolve('./docs-v1.2');
+            expect(fs.rmSync).toHaveBeenCalledWith(expectedOutputDir, { recursive: true, force: true });
+            expect(fs.mkdirSync).toHaveBeenCalledWith(expectedOutputDir, { recursive: true });
+        });
+
+        it('should allow clearing a dotted directory with trailing slash in template mode', async () => {
+            const processor = new TemplateProcessor(
+                'simple-nodes.json',
+                'some-template.md',
+                './docs-v1.2/',
+                new Map(),
+                'template',
+                false,
+                true
+            );
+            await processor.processTemplate();
+
+            const expectedOutputDir = path.resolve('./docs-v1.2/');
+            expect(fs.rmSync).toHaveBeenCalledWith(expectedOutputDir, { recursive: true, force: true });
+            expect(fs.mkdirSync).toHaveBeenCalledWith(expectedOutputDir, { recursive: true });
+        });
+
+        it('should refuse to clear the filesystem root directory', async () => {
+            const rootDir = path.parse(process.cwd()).root;
+            const processor = new TemplateProcessor(
+                'simple-nodes.json',
+                'bundle',
+                rootDir,
+                new Map(),
+                'bundle',
+                false,
+                true
+            );
+
+            await expect(processor.processTemplate()).rejects.toThrow(
+                'Refusing to clear filesystem root directory'
+            );
+            expect(fs.rmSync).not.toHaveBeenCalled();
+        });
+
+        it('should refuse to clear the current working directory', async () => {
+            const processor = new TemplateProcessor(
+                'simple-nodes.json',
+                'bundle',
+                '.',
+                new Map(),
+                'bundle',
+                false,
+                true
+            );
+
+            await expect(processor.processTemplate()).rejects.toThrow(
+                'current working directory'
+            );
+            expect(fs.rmSync).not.toHaveBeenCalled();
+        });
+
+        it('should refuse to clear an ancestor of the current working directory', async () => {
+            const processor = new TemplateProcessor(
+                'simple-nodes.json',
+                'bundle',
+                '..',
+                new Map(),
+                'bundle',
+                false,
+                true
+            );
+
+            await expect(processor.processTemplate()).rejects.toThrow(
+                'current working directory'
+            );
+            expect(fs.rmSync).not.toHaveBeenCalled();
+        });
+
+        it('should refuse to clear a directory that contains the input file', async () => {
+            const processor = new TemplateProcessor(
+                path.resolve('output-parent', 'sub', 'simple-nodes.json'),
+                'bundle',
+                path.resolve('output-parent'),
+                new Map(),
+                'bundle',
+                false,
+                true
+            );
+
+            await expect(processor.processTemplate()).rejects.toThrow(
+                'contains the input file'
+            );
+            expect(fs.rmSync).not.toHaveBeenCalled();
+        });
+
+        it('should refuse to clear a directory that is or contains the template bundle', async () => {
+            const processor = new TemplateProcessor(
+                'simple-nodes.json',
+                path.resolve('output-parent', 'my-bundle'),
+                path.resolve('output-parent'),
+                new Map(),
+                'bundle',
+                false,
+                true
+            );
+
+            await expect(processor.processTemplate()).rejects.toThrow(
+                'template path'
+            );
+            expect(fs.rmSync).not.toHaveBeenCalled();
+        });
+
+        it('should allow clearing a sibling directory sharing a name prefix with input and bundle directories', async () => {
+            const processor = new TemplateProcessor(
+                path.resolve('docs-input', 'simple-nodes.json'),
+                path.resolve('docs-bundle'),
+                path.resolve('docs'),
+                new Map(),
+                'bundle',
+                false,
+                true
+            );
+            await processor.processTemplate();
+
+            expect(fs.rmSync).toHaveBeenCalledWith(path.resolve('docs'), { recursive: true, force: true });
+            expect(fs.mkdirSync).toHaveBeenCalledWith(path.resolve('docs'), { recursive: true });
+        });
     });
 
     describe('widget engine support', () => {

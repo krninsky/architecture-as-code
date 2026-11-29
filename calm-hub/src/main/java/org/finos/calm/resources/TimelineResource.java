@@ -1,5 +1,9 @@
 package org.finos.calm.resources;
 
+import org.finos.calm.domain.ResourceId;
+import org.finos.calm.resources.params.TimelineIdParam;
+import org.finos.calm.services.ResourceIdResolver;
+
 import io.quarkus.security.PermissionsAllowed;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
@@ -12,6 +16,7 @@ import org.bson.json.JsonParseException;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
+import org.finos.calm.domain.ResourceType;
 import org.finos.calm.domain.ValueWrapper;
 import org.finos.calm.domain.exception.NamespaceNotFoundException;
 import org.finos.calm.domain.exception.TimelineNotFoundException;
@@ -20,6 +25,8 @@ import org.finos.calm.domain.exception.TimelineVersionNotFoundException;
 import org.finos.calm.domain.timeline.CreateTimelineRequest;
 import org.finos.calm.domain.timeline.Timeline;
 import org.finos.calm.security.CalmHubScopes;
+import org.finos.calm.services.CustomIdEnrichmentService;
+import org.finos.calm.store.ResourceMappingStore;
 import org.finos.calm.store.TimelineStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,11 +39,16 @@ import static org.finos.calm.resources.ResourceValidationConstants.*;
 /**
  * Resource for managing explicit timelines in a given namespace.
  */
-@Tag(name = "Storage API", description = "Numeric-ID based CALM storage endpoints")
+@Tag(name = "Storage API", description = "String-ID based CALM storage endpoints (numeric in MongoDB/standalone, composite in GitHub mode)")
 @Path("/api/calm/namespaces")
 public class TimelineResource {
 
+    @Inject
+    ResourceIdResolver resourceIdResolver;
+
     private final TimelineStore store;
+    private final CustomIdEnrichmentService customIds;
+    private final ResourceMappingStore mappingStore;
 
     private final Logger logger = LoggerFactory.getLogger(TimelineResource.class);
 
@@ -44,8 +56,10 @@ public class TimelineResource {
     Boolean allowPutOperations;
 
     @Inject
-    public TimelineResource(TimelineStore store) {
+    public TimelineResource(TimelineStore store, CustomIdEnrichmentService customIds, ResourceMappingStore mappingStore) {
         this.store = store;
+        this.customIds = customIds;
+        this.mappingStore = mappingStore;
     }
 
     @GET
@@ -60,7 +74,8 @@ public class TimelineResource {
             @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace
     ) {
         try {
-            return Response.ok(new ValueWrapper<>(store.getTimelinesForNamespace(namespace))).build();
+            return Response.ok(new ValueWrapper<>(customIds.enrich(namespace, ResourceType.TIMELINE,
+                    store.getTimelinesForNamespace(namespace)))).build();
         } catch (NamespaceNotFoundException e) {
             logger.error("Invalid namespace [{}] when retrieving timelines", namespace, e);
             return CalmResourceErrorResponses.invalidNamespaceResponse(namespace);
@@ -102,15 +117,17 @@ public class TimelineResource {
     @PermissionsAllowed(CalmHubScopes.READ)
     public Response getTimelineVersions(
             @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
-            @PathParam("timelineId") int timelineId
+            @Valid @BeanParam TimelineIdParam timelineIdParam
     ) {
+        ResourceId resourceId = timelineIdParam.toResourceId(resourceIdResolver);
+        int timelineId = resourceIdResolver.numericForWrite(resourceId);
         Timeline timeline = new Timeline.TimelineBuilder()
                 .setNamespace(namespace)
                 .setId(timelineId)
                 .build();
 
         try {
-            return Response.ok(new ValueWrapper<>(store.getTimelineVersions(timeline))).build();
+            return Response.ok(new ValueWrapper<>(store.getTimelineVersions(namespace, resourceId))).build();
         } catch (NamespaceNotFoundException e) {
             logger.error("Invalid namespace [{}] when getting versions of timeline", timeline, e);
             return CalmResourceErrorResponses.invalidNamespaceResponse(namespace);
@@ -130,9 +147,11 @@ public class TimelineResource {
     @PermissionsAllowed(CalmHubScopes.READ)
     public Response getTimeline(
             @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
-            @PathParam("timelineId") int timelineId,
-            @PathParam("version") @Pattern(regexp = VERSION_OR_SHA_REGEX, message = VERSION_OR_SHA_MESSAGE) String version
+            @Valid @BeanParam TimelineIdParam timelineIdParam,
+            @PathParam("version") @Pattern(regexp = SNAPSHOT_VERSION_OR_SHA_REGEX, message = SNAPSHOT_VERSION_OR_SHA_MESSAGE) String version
     ) {
+        ResourceId resourceId = timelineIdParam.toResourceId(resourceIdResolver);
+        int timelineId = resourceIdResolver.numericForWrite(resourceId);
         Timeline timeline = new Timeline.TimelineBuilder()
                 .setNamespace(namespace)
                 .setId(timelineId)
@@ -140,7 +159,7 @@ public class TimelineResource {
                 .build();
 
         try {
-            return Response.ok(store.getTimelineForVersion(timeline)).build();
+            return Response.ok(store.getTimelineForVersion(namespace, resourceId, version)).build();
         } catch (NamespaceNotFoundException e) {
             logger.error("Invalid namespace [{}] when getting a timeline", timeline, e);
             return CalmResourceErrorResponses.invalidNamespaceResponse(namespace);
@@ -164,10 +183,12 @@ public class TimelineResource {
     @PermissionsAllowed(CalmHubScopes.WRITE)
     public Response createVersionedTimeline(
             @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
-            @PathParam("timelineId") int timelineId,
+            @Valid @BeanParam TimelineIdParam timelineIdParam,
             @PathParam("version") @Pattern(regexp = VERSION_REGEX, message = VERSION_MESSAGE) String version,
             @Valid @NotNull(message = "Request must not be null") CreateTimelineRequest timelineRequest
     ) throws URISyntaxException {
+        ResourceId resourceId = timelineIdParam.toResourceId(resourceIdResolver);
+        int timelineId = resourceIdResolver.numericForWrite(resourceId);
         Timeline timeline = new Timeline.TimelineBuilder()
                 .setNamespace(namespace)
                 .setId(timelineId)
@@ -206,10 +227,12 @@ public class TimelineResource {
     @PermissionsAllowed(CalmHubScopes.WRITE)
     public Response updateVersionedTimeline(
             @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
-            @PathParam("timelineId") int timelineId,
+            @Valid @BeanParam TimelineIdParam timelineIdParam,
             @PathParam("version") @Pattern(regexp = VERSION_REGEX, message = VERSION_MESSAGE) String version,
             @Valid @NotNull(message = "Request must not be null") CreateTimelineRequest timelineRequest
     ) throws URISyntaxException {
+        ResourceId resourceId = timelineIdParam.toResourceId(resourceIdResolver);
+        int timelineId = resourceIdResolver.numericForWrite(resourceId);
         Timeline timeline = new Timeline.TimelineBuilder()
                 .setNamespace(namespace)
                 .setId(timelineId)
@@ -248,8 +271,10 @@ public class TimelineResource {
     @PermissionsAllowed(CalmHubScopes.GLOBAL_ADMIN)
     public Response deleteTimeline(
             @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
-            @PathParam("timelineId") int timelineId
+            @Valid @BeanParam TimelineIdParam timelineIdParam
     ) {
+        ResourceId resourceId = timelineIdParam.toResourceId(resourceIdResolver);
+        int timelineId = resourceIdResolver.numericForWrite(resourceId);
         try {
             store.deleteTimeline(namespace, timelineId);
         } catch (NamespaceNotFoundException e) {
@@ -259,6 +284,7 @@ public class TimelineResource {
             logger.error("Invalid timeline [{}] when deleting timeline", timelineId, e);
             return invalidTimelineResponse(timelineId);
         }
+        MappingCleanup.deleteMapping(mappingStore, logger, namespace, ResourceType.TIMELINE, timelineId);
         return Response.noContent().build();
     }
 

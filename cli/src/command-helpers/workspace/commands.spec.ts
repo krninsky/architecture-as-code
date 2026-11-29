@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => {
         releaseSnapshot: vi.fn(async () => ({ id: 'doc-a', fromVersion: '1.1.0-SNAPSHOT', toVersion: '1.1.0' })),
         findSnapshotDependencyViolations: vi.fn(async () => []),
         listSnapshotCandidates: vi.fn(async () => ({ releases: ['doc-a'], snapshots: ['doc-b'] })),
+        checkWorkspaceLayout: vi.fn(async () => []),
+        findBaseUrlMismatches: vi.fn<() => Promise<{ id: string; actual: string }[]>>(async () => []),
         runPostBumpValidation: vi.fn(async () => []),
         loadPostBumpValidationOptions: vi.fn<() => Promise<object | undefined>>(async () => ({})),
         loadWorkspaceConfig: vi.fn(async () => ({ push: { failIfModified: false }, bump: { defaultIncrement: 'MINOR' } })),
@@ -65,10 +67,14 @@ vi.mock('./workspace', () => ({
     cleanAllWorkspaces: mocks.cleanAllWorkspaces,
 }));
 
-vi.mock('./bundle', () => ({
+vi.mock('./bundle', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('./bundle')>()),
     addFileToBundle: mocks.addFileToBundle,
-    printBundleTree: mocks.printBundleTree,
     loadManifest: mocks.loadManifest,
+}));
+
+vi.mock('./tree', () => ({
+    printBundleTree: mocks.printBundleTree,
 }));
 
 vi.mock('./rm', () => ({
@@ -99,6 +105,15 @@ vi.mock('./snapshot', () => ({
 vi.mock('./post-bump-validate', () => ({
     runPostBumpValidation: mocks.runPostBumpValidation,
     loadPostBumpValidationOptions: mocks.loadPostBumpValidationOptions,
+}));
+
+vi.mock('./layout-check', () => ({
+    checkWorkspaceLayout: mocks.checkWorkspaceLayout,
+}));
+
+vi.mock('./base-url-check', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('./base-url-check')>()),
+    findBaseUrlMismatches: mocks.findBaseUrlMismatches,
 }));
 
 vi.mock('./config', () => ({
@@ -185,6 +200,19 @@ describe('setupWorkspaceCommands', () => {
     const CONFORMANT_ID = 'https://calmhub.example.com/calm/namespaces/ns/architectures/my-arch/versions/1.0.0';
 
     describe('workspace add', () => {
+        it('describes the actual --id default behavior in help text', () => {
+            const add = program.commands.find(command => command.name() === 'workspace')!.commands
+                .find(command => command.name() === 'add')!;
+            const idOption = add.options.find(option => option.flags.includes('--id'));
+            expect(idOption?.description).toBe(
+                'Document ID to register for this file (defaults to document title or flow name, else prompts)'
+            );
+            const normalizedHelp = add.helpInformation().replace(/\s+/g, ' ');
+            expect(normalizedHelp).toContain(
+                'Document ID to register for this file (defaults to document title or flow name, else prompts)'
+            );
+            expect(normalizedHelp).not.toContain('filename without extension');
+        });
         it('derives narrative Commander choices from the canonical list', () => {
             const add = program.commands.find(command => command.name() === 'workspace')!.commands
                 .find(command => command.name() === 'add')!;
@@ -357,20 +385,35 @@ describe('setupWorkspaceCommands', () => {
             expect(mocks.addFileToBundle).not.toHaveBeenCalled();
         });
 
-        it('adds a timeline with a conformant $id of another resource type, with a warning', async () => {
-            mocks.readFile.mockResolvedValueOnce(JSON.stringify({ $id: CONFORMANT_ID, title: 'My Timeline' }));
+        it('takes the timeline type from a timelines $id when --type is omitted', async () => {
+            mocks.readFile.mockResolvedValueOnce(JSON.stringify({
+                $id: 'https://calmhub.example.com/calm/namespaces/ns/timelines/my-timeline/versions/1.0.0',
+                title: 'My Timeline',
+                moments: [],
+            }));
 
-            await program.parseAsync(['node', 'test', 'workspace', 'add', 'timeline.json', '--type', 'timeline']);
+            await program.parseAsync(['node', 'test', 'workspace', 'add', 'my-timeline.json']);
 
-            expect(exitSpy).not.toHaveBeenCalled();
-            expect(mocks.loggerWarn).toHaveBeenCalledWith(expect.stringContaining(
-                'Document type \'timeline\' has no CalmHub resource type, so push and bump use the type in the $id'
-            ));
+            expect(mocks.select).not.toHaveBeenCalled();
             expect(mocks.addFileToBundle).toHaveBeenCalledWith(
                 '/fake/bundle',
-                expect.stringContaining('timeline.json'),
-                expect.objectContaining({ id: 'My Timeline', type: 'timeline' })
+                expect.stringContaining('my-timeline.json'),
+                expect.objectContaining({ id: 'My Timeline', type: 'timeline', namespace: 'ns' })
             );
+        });
+
+        it.each(['timeline', 'adr'])('rejects --type %s for a conformant CalmHub $id, without adding the file', async (type) => {
+            mocks.readFile.mockResolvedValueOnce(JSON.stringify({ $id: CONFORMANT_ID, title: 'My Doc' }));
+
+            await expect(
+                program.parseAsync(['node', 'test', 'workspace', 'add', `${type}.json`, '--type', type])
+            ).rejects.toThrow();
+
+            expect(exitSpy).toHaveBeenCalledWith(1);
+            expect(mocks.loggerError).toHaveBeenCalledWith(expect.stringContaining(
+                `Document type '${type}' does not match the $id '${CONFORMANT_ID}', which needs document type 'architecture'`
+            ));
+            expect(mocks.addFileToBundle).not.toHaveBeenCalled();
         });
 
         it('fails before prompting for a type when the file cannot be read', async () => {
@@ -843,7 +886,7 @@ describe('setupWorkspaceCommands', () => {
             expect(mocks.pushWorkspaceToHub).toHaveBeenCalledWith(
                 '/fake/bundle',
                 expect.objectContaining({ isMockClient: true }),
-                { failIfModified: false }
+                { failIfModified: false, expectedBaseUrl: 'https://calmhub.example.com' }
             );
         });
 
@@ -852,7 +895,7 @@ describe('setupWorkspaceCommands', () => {
             expect(mocks.pushWorkspaceToHub).toHaveBeenCalledWith(
                 '/fake/bundle',
                 expect.objectContaining({ isMockClient: true }),
-                { failIfModified: true }
+                { failIfModified: true, expectedBaseUrl: 'https://calmhub.example.com' }
             );
         });
 
@@ -862,7 +905,7 @@ describe('setupWorkspaceCommands', () => {
             expect(mocks.pushWorkspaceToHub).toHaveBeenCalledWith(
                 '/fake/bundle',
                 expect.objectContaining({ isMockClient: true }),
-                { failIfModified: true }
+                { failIfModified: true, expectedBaseUrl: 'https://calmhub.example.com' }
             );
         });
 
@@ -873,7 +916,7 @@ describe('setupWorkspaceCommands', () => {
             expect(mocks.pushWorkspaceToHub).toHaveBeenCalledWith(
                 '/fake/bundle',
                 expect.objectContaining({ isMockClient: true }),
-                { failIfModified: false }
+                { failIfModified: false, expectedBaseUrl: 'https://calmhub.example.com' }
             );
         });
 
@@ -906,6 +949,15 @@ describe('setupWorkspaceCommands', () => {
             expect(exitSpy).toHaveBeenCalledWith(1);
         });
 
+        it('passes --base-url as the expected $id base URL', async () => {
+            await program.parseAsync(['node', 'test', 'workspace', 'push', '--base-url', 'https://public.example.com']);
+            expect(mocks.pushWorkspaceToHub).toHaveBeenCalledWith(
+                '/fake/bundle',
+                expect.objectContaining({ isMockClient: true }),
+                { failIfModified: false, expectedBaseUrl: 'https://public.example.com' }
+            );
+        });
+
         it('exits on pushWorkspaceToHub error', async () => {
             mocks.pushWorkspaceToHub.mockRejectedValueOnce(new Error('push failed'));
             await expect(program.parseAsync(['node', 'test', 'workspace', 'push'])).rejects.toThrow();
@@ -930,6 +982,30 @@ describe('setupWorkspaceCommands', () => {
                 calmHubUrl: 'https://calmhub.example.com',
                 authPlugin: expect.objectContaining({ getAuthHeaders: expect.any(Function) }),
             }));
+        });
+
+        it('checks $id base URLs against the CalmHub URL by default', async () => {
+            await program.parseAsync(['node', 'test', 'workspace', 'check', '--calm-hub-url', 'https://hub.example.com/']);
+            expect(mocks.findBaseUrlMismatches).toHaveBeenCalledWith('/fake/bundle', expect.anything(), 'https://hub.example.com');
+            expect(exitSpy).not.toHaveBeenCalled();
+        });
+
+        it('checks $id base URLs against --base-url when given', async () => {
+            await program.parseAsync(['node', 'test', 'workspace', 'check', '--base-url', 'https://public.example.com']);
+            expect(mocks.findBaseUrlMismatches).toHaveBeenCalledWith('/fake/bundle', expect.anything(), 'https://public.example.com');
+        });
+
+        it('exits 1 on a $id base URL mismatch and does not also report it as needing a bump', async () => {
+            mocks.findBaseUrlMismatches.mockResolvedValueOnce([{ id: 'doc-a', actual: 'https://other.example.com' }]);
+            mocks.detectChangedResources.mockResolvedValueOnce([
+                { id: 'doc-a', filePath: '/x', metadata: {}, currentVersion: '1.0.0', latestHubVersion: '1.0.0' },
+            ] as never);
+            await expect(program.parseAsync(['node', 'test', 'workspace', 'check'])).rejects.toThrow();
+            expect(mocks.loggerError).toHaveBeenCalledWith(expect.stringContaining(
+                '\'doc-a\' $id base URL \'https://other.example.com\' does not match CalmHub base URL \'https://calmhub.example.com\''
+            ));
+            expect(mocks.loggerError).not.toHaveBeenCalledWith(expect.stringContaining('changed on disk but not bumped'));
+            expect(exitSpy).toHaveBeenCalledWith(1);
         });
 
         it('exits 1 when changed documents need bumping', async () => {
@@ -1056,6 +1132,29 @@ describe('setupWorkspaceCommands', () => {
             await program.parseAsync(['node', 'test', 'workspace', 'check']);
             expect(exitSpy).not.toHaveBeenCalled();
         });
+
+        it('warns when tracked documents have directory layout issues without exiting non-zero', async () => {
+            const actualLayoutCheck = await vi.importActual<typeof import('./layout-check')>('./layout-check');
+            mocks.checkWorkspaceLayout.mockImplementationOnce(actualLayoutCheck.checkWorkspaceLayout);
+            mocks.loadManifest.mockResolvedValueOnce({
+                'arch-1': { path: '../repo/patterns/arch.json', type: 'architecture' },
+            });
+            mocks.loadPostBumpValidationOptions.mockResolvedValueOnce(undefined);
+            mocks.readFile.mockResolvedValueOnce(JSON.stringify({
+                $id: 'https://calmhub.example.com/calm/namespaces/ns/architectures/arch-1/versions/1.0.0',
+                nodes: [],
+            }));
+            mocks.detectChangedResources.mockResolvedValueOnce([]);
+            mocks.findSnapshotDependencyViolations.mockResolvedValueOnce([]);
+            await program.parseAsync(['node', 'test', 'workspace', 'check']);
+            expect(mocks.checkWorkspaceLayout).toHaveBeenCalledWith('/fake/bundle', {
+                'arch-1': { path: '../repo/patterns/arch.json', type: 'architecture' },
+            });
+            expect(mocks.loggerWarn).toHaveBeenCalledWith(
+                'Tracked file \'patterns/arch.json\' has $id type \'architectures\' but is in \'patterns/\'; expected directory \'architectures/\'. CALM Hub GitHub mode will read it as a pattern.'
+            );
+            expect(exitSpy).not.toHaveBeenCalled();
+        });
     });
 
     describe('workspace snapshot', () => {
@@ -1146,6 +1245,22 @@ describe('setupWorkspaceCommands', () => {
     describe('workspace bump', () => {
         // Minimal ChangedResource for tests that need detectChangedResources to return something.
         const fakeChanged = [{ id: 'test-doc', currentVersion: '1.0.0', latestHubVersion: '1.0.0', filePath: '/fake/path.json', metadata: {} }];
+
+        it('exits 1 on a $id base URL mismatch without bumping', async () => {
+            mocks.findBaseUrlMismatches.mockResolvedValueOnce([{ id: 'test-doc', actual: 'https://other.example.com' }]);
+            mocks.detectChangedResources.mockResolvedValueOnce(fakeChanged as never);
+            await expect(program.parseAsync(['node', 'test', 'workspace', 'bump', '--minor'])).rejects.toThrow();
+            expect(mocks.loggerError).toHaveBeenCalledWith(expect.stringContaining(
+                '\'test-doc\' $id base URL \'https://other.example.com\' does not match CalmHub base URL \'https://calmhub.example.com\''
+            ));
+            expect(mocks.bumpWorkspace).not.toHaveBeenCalled();
+            expect(exitSpy).toHaveBeenCalledWith(1);
+        });
+
+        it('checks $id base URLs against --base-url when given', async () => {
+            await program.parseAsync(['node', 'test', 'workspace', 'bump', '--minor', '--base-url', 'https://public.example.com/']);
+            expect(mocks.findBaseUrlMismatches).toHaveBeenCalledWith('/fake/bundle', expect.anything(), 'https://public.example.com');
+        });
 
         it('prompts for bump type per document and passes perDocIncrements to bumpWorkspace', async () => {
             mocks.detectChangedResources.mockResolvedValueOnce(fakeChanged as never);

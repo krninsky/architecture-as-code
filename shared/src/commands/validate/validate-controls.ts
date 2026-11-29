@@ -8,6 +8,8 @@ import { initLogger, Logger } from '../../logger.js';
 import { getErrorMessage } from '../../error-utils.js';
 import { iterateControls } from '../../controls/control-iteration.js';
 import { tryParseCalmCore } from './calm-core-parse.js';
+import { CalmReferenceResolver } from '../../resolver/calm-reference-resolver.js';
+import { parseCurie } from '../../hub/curie.js';
 
 type ControlDetailResult = { outputs: ValidationOutput[], hasErrors: boolean };
 
@@ -20,16 +22,18 @@ type ControlDetailResult = { outputs: ValidationOutput[], hasErrors: boolean };
  * If a requirement-url starts with '#', it is treated as a JSON pointer into the pattern
  * document, allowing control requirement schemas to be embedded in the pattern itself.
  *
- * @param architecture     Raw architecture object.
- * @param pattern          Pattern document (needed for '#'-prefixed requirement-url resolution).
- * @param schemaDirectory  For loading requirement schemas and configs by URL.
- * @param debug            Enable debug logging.
+ * @param architecture       Raw architecture object.
+ * @param pattern            Pattern document (needed for '#'-prefixed requirement-url resolution).
+ * @param schemaDirectory    For loading requirement schemas and configs by URL.
+ * @param debug              Enable debug logging.
+ * @param referenceResolver  Optional resolver chain for CURIE requirement-url values.
  */
 export async function validateAllControls(
     architecture: object,
     pattern: object | undefined,
     schemaDirectory: SchemaDirectory,
-    debug: boolean
+    debug: boolean,
+    referenceResolver?: CalmReferenceResolver
 ): Promise<{ jsonSchemaOutputs: ValidationOutput[], hasErrors: boolean, hasWarnings: boolean }> {
     const logger = initLogger(debug, 'validate-controls');
     const outputs: ValidationOutput[] = [];
@@ -49,7 +53,7 @@ export async function validateAllControls(
     for (const location of iterateControls(calmCore)) {
         for (const [reqIdx, detail] of location.control.requirements.entries()) {
             const controlPath = `${location.pathPrefix}/${location.controlId}/requirements/${reqIdx}`;
-            const result = await validateControlDetail(detail, controlPath, pattern, schemaDirectory, debug);
+            const result = await validateControlDetail(detail, controlPath, pattern, schemaDirectory, debug, referenceResolver);
             outputs.push(...result.outputs);
             if (result.hasErrors) hasErrors = true;
         }
@@ -63,7 +67,8 @@ async function validateControlDetail(
     controlPath: string,
     pattern: object | undefined,
     schemaDirectory: SchemaDirectory,
-    debug: boolean
+    debug: boolean,
+    referenceResolver?: CalmReferenceResolver
 ): Promise<ControlDetailResult> {
     const logger = initLogger(debug, 'validate-controls');
     const requirementUrl = detail.requirement.reference;
@@ -73,7 +78,7 @@ async function validateControlDetail(
         return nothing();
     }
 
-    const { schema: requirementSchema, error: schemaError } = await resolveRequirementSchema(requirementUrl, controlPath, pattern, schemaDirectory);
+    const { schema: requirementSchema, error: schemaError } = await resolveRequirementSchema(requirementUrl, controlPath, pattern, schemaDirectory, referenceResolver);
     if (schemaError) return fail(schemaError);
     if (!requirementSchema) return nothing();
 
@@ -81,20 +86,24 @@ async function validateControlDetail(
     if (configError) return fail(configError);
     if (!config) return nothing();
 
-    return runSchemaValidation(config, requirementSchema, requirementUrl, controlPath, schemaDirectory, debug);
+    // An inline config is part of the architecture, so its errors point into it. A config-url
+    // document is not, so its errors stay on the requirement.
+    const errorPath = detail.config ? `${controlPath}/config` : controlPath;
+    return runSchemaValidation(config, requirementSchema, requirementUrl, controlPath, errorPath, schemaDirectory, debug);
 }
 
 async function resolveRequirementSchema(
     requirementUrl: string,
     controlPath: string,
     pattern: object | undefined,
-    schemaDirectory: SchemaDirectory
+    schemaDirectory: SchemaDirectory,
+    referenceResolver?: CalmReferenceResolver
 ): Promise<{ schema?: object, error?: ValidationOutput }> {
     if (requirementUrl.startsWith('#')) {
         // resolve an in-pattern ref (i.e. inline control requirement schema)
         return resolvePointerInPattern(requirementUrl, controlPath, pattern);
     }
-    return loadSchemaFromDirectory(requirementUrl, controlPath, schemaDirectory);
+    return loadSchemaFromDirectory(requirementUrl, controlPath, schemaDirectory, referenceResolver);
 }
 
 /**
@@ -119,11 +128,14 @@ function resolvePointerInPattern(
 async function loadSchemaFromDirectory(
     requirementUrl: string,
     controlPath: string,
-    schemaDirectory: SchemaDirectory
+    schemaDirectory: SchemaDirectory,
+    referenceResolver?: CalmReferenceResolver
 ): Promise<{ schema?: object, error?: ValidationOutput }> {
     let schema: object | undefined;
     try {
-        schema = await schemaDirectory.getSchema(requirementUrl);
+        schema = parseCurie(requirementUrl)?.type === 'controls' && referenceResolver?.canResolve(requirementUrl)
+            ? await referenceResolver.resolve(requirementUrl) as object | undefined
+            : await schemaDirectory.getSchema(requirementUrl);
     } catch (err) {
         return { error: controlError(controlPath, `Could not load requirement schema from '${requirementUrl}': ${getErrorMessage(err)}`) };
     }
@@ -170,6 +182,7 @@ async function runSchemaValidation(
     requirementSchema: object,
     requirementUrl: string,
     controlPath: string,
+    errorPath: string,
     schemaDirectory: SchemaDirectory,
     debug: boolean
 ): Promise<ControlDetailResult> {
@@ -181,13 +194,12 @@ async function runSchemaValidation(
         return fail(controlError(controlPath, `Could not compile requirement schema from '${requirementUrl}': ${getErrorMessage(err)}`));
     }
     const errors = validator.validate(config);
-    return { outputs: controlErrorsToValidationOutputs(errors, controlPath), hasErrors: errors.length > 0 };
+    return { outputs: controlErrorsToValidationOutputs(errors, errorPath), hasErrors: errors.length > 0 };
 }
 
-function controlErrorsToValidationOutputs(errors: ErrorObject[], controlPath: string): ValidationOutput[] {
+function controlErrorsToValidationOutputs(errors: ErrorObject[], basePath: string): ValidationOutput[] {
     return errors.map(error => {
-        const rawPath = error.instancePath ?? '';
-        const path = rawPath === '' ? controlPath : controlPath + rawPath;
+        const path = basePath + (error.instancePath ?? '');
         return ValidationOutput.error('control-requirement-validation', error.message ?? '', path, {
             schemaPath: error.schemaPath,
             source: 'architecture'

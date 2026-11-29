@@ -5,6 +5,7 @@ import {
 } from './standard-node-doc';
 import { makeControlMapKey } from '../../extension/services/control-curie';
 import type { ParsedRequirement } from '../../extension/services/requirement-parser';
+import type { ControlIdentity } from '../../extension/types/messages';
 
 interface StandardNodeCreatorProps {
     visible: boolean;
@@ -12,7 +13,7 @@ interface StandardNodeCreatorProps {
     onSave: (nodeJson: string, fileName: string) => void;
     /** Opens the shared control picker, preserving the in-progress form. */
     onRequestBrowseControls?: (
-        onAttach: (ref: string, parsed: ParsedRequirement) => void,
+        onAttach: (ref: string, parsed: ParsedRequirement, identity?: ControlIdentity) => void,
         existingKeys: Set<string>
     ) => void;
 }
@@ -20,7 +21,7 @@ interface StandardNodeCreatorProps {
 const NODE_TYPES = ['service', 'database', 'network', 'webclient', 'actor', 'system', 'ecosystem', 'ldap', 'data-asset'];
 
 /**
- * Authoring modal for governed building blocks ("building blocks"). Collects a
+ * Authoring modal for governed standard nodes ("standard nodes"). Collects a
  * node definition plus controls attached via the shared control picker, and
  * emits a CALM document that the extension writes to `standard-nodes/`.
  */
@@ -32,13 +33,16 @@ export function StandardNodeCreator({ visible, onClose, onSave, onRequestBrowseC
 
     if (!visible) return null;
 
-    const removeControl = (ref: string) => setControls((c) => c.filter((ctrl) => ctrl.ref !== ref));
+    const removeControl = (key: string) =>
+        setControls((c) => c.filter((ctrl) => makeControlMapKey(ctrl.ref, ctrl.identity) !== key));
 
     const browseControls = () => {
-        const existingKeys = new Set(controls.map((c) => makeControlMapKey(c.ref)));
-        onRequestBrowseControls?.((ref, parsed) => {
+        const existingKeys = new Set(controls.map((c) => makeControlMapKey(c.ref, c.identity)));
+        onRequestBrowseControls?.((ref, parsed, identity) => {
             setControls((c) =>
-                c.some((existing) => existing.ref === ref) ? c : [...c, { ref, parsed }]
+                c.some((existing) => makeControlMapKey(existing.ref, existing.identity) === makeControlMapKey(ref, identity))
+                    ? c
+                    : [...c, { ref, parsed, identity }]
             );
         }, existingKeys);
     };
@@ -64,10 +68,10 @@ export function StandardNodeCreator({ visible, onClose, onSave, onRequestBrowseC
     };
 
     return (
-        <div style={overlayStyle} role="dialog" aria-label="Create Building Block">
+        <div style={overlayStyle} role="dialog" aria-label="Create Standard Node">
             <div style={modalStyle}>
                 <div style={headerStyle}>
-                    <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 600, color: 'var(--calm-fg)' }}>Create Building Block</h3>
+                    <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 600, color: 'var(--calm-fg)' }}>Create Standard Node</h3>
                     <button onClick={onClose} style={closeBtnStyle}>&times;</button>
                 </div>
 
@@ -101,13 +105,13 @@ export function StandardNodeCreator({ visible, onClose, onSave, onRequestBrowseC
                             <p style={{ fontSize: '11px', color: 'var(--calm-fg-muted)', fontStyle: 'italic' }}>No controls attached.</p>
                         )}
                         {controls.map((ctrl) => (
-                            <div key={ctrl.ref} style={controlCardStyle}>
+                            <div key={makeControlMapKey(ctrl.ref, ctrl.identity)} style={controlCardStyle}>
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                                     <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
                                         <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--calm-fg)' }}>{ctrl.parsed.identity.name}</span>
                                         <span style={{ fontSize: '10px', color: 'var(--calm-fg-muted)', fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ctrl.ref}</span>
                                     </div>
-                                    <button onClick={() => removeControl(ctrl.ref)} style={closeBtnStyle}>&times;</button>
+                                    <button onClick={() => removeControl(makeControlMapKey(ctrl.ref, ctrl.identity))} style={closeBtnStyle}>&times;</button>
                                 </div>
                             </div>
                         ))}
@@ -116,7 +120,7 @@ export function StandardNodeCreator({ visible, onClose, onSave, onRequestBrowseC
 
                 <div style={footerStyle}>
                     <button onClick={onClose} style={cancelBtnStyle}>Cancel</button>
-                    <button onClick={handleSave} disabled={!nodeName.trim()} style={{ ...saveBtnStyle, opacity: nodeName.trim() ? 1 : 0.5 }}>Save Building Block</button>
+                    <button onClick={handleSave} disabled={!nodeName.trim()} style={{ ...saveBtnStyle, opacity: nodeName.trim() ? 1 : 0.5 }}>Save Standard Node</button>
                 </div>
             </div>
         </div>

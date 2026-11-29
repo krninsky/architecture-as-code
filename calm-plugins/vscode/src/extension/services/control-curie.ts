@@ -12,8 +12,8 @@ export interface ControlCurieResult {
     version?: string;
 }
 
-// Hub version scheme — three numeric parts separated by dot or dash (VERSION_REGEX).
-const VERSION_RE = /^(0|[1-9][0-9]*)[-.]?(0|[1-9][0-9]*)[-.]?(0|[1-9][0-9]*)$/;
+// Hub version scheme — semver (three numeric parts) or a git SHA (7+ hex chars).
+const VERSION_RE = /^(?:(0|[1-9][0-9]*)[-.]?(0|[1-9][0-9]*)[-.]?(0|[1-9][0-9]*)|[0-9a-f]{7,40})$/;
 // Control slug — lowercase kebab (CUSTOM_ID_REGEX).
 const SLUG_RE = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 // Domain — mixed-case alphanumeric with hyphens (DOMAIN_REGEX).
@@ -118,17 +118,43 @@ export function isControlRef(ref: string): boolean {
     );
 }
 
+/** Short stable digest of the raw identity, so `/` and `-` cannot collide. */
+function identityHash(parts: string[]): string {
+    let hash = 0x811c9dc5;
+    for (const part of parts) {
+        for (let i = 0; i < part.length; i += 1) {
+            hash ^= part.charCodeAt(i);
+            hash = Math.imul(hash, 0x01000193);
+        }
+        hash ^= 0x1f;
+        hash = Math.imul(hash, 0x01000193);
+    }
+    return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
 /**
  * Derive a deterministic CALM controls-map key from a control reference. Keys
  * must match `^[a-zA-Z0-9-]+$` (no slashes), so path segments are joined with a
  * `--` separator. Hub slugs use single hyphens only, so `--` is unambiguous.
  *
- *  - Hub CURIE / canonical URL → `{domain}--{controlName}`
+ *  - Hub CURIE / canonical URL → `{domain}--{controlName}`, or the identity of a tagged Hub control
  *  - Local path → subdirectory segments (below `controls/`) + stem, joined `--`
  */
-export function makeControlMapKey(ref: string): string {
+export function makeControlMapKey(
+    ref: string,
+    identity?: { hubId?: string; path?: string; variant?: string }
+): string {
     const hub = parseCanonicalControlUrl(ref) ?? parseControlCurie(ref);
-    if (hub) return `${hub.domain}--${hub.controlName}`;
+    if (hub) {
+        // An untagged Hub control has a unique CURIE; only tagged GitHub controls
+        // need the identity to tell same-named files apart.
+        if (!identity?.hubId || (!identity.path && !identity.variant)) {
+            return `${hub.domain}--${hub.controlName}`;
+        }
+        const parts = [hub.domain, identity.hubId, identity.path ?? '', identity.variant ?? ''];
+        const readable = parts.map((part) => part.replace(/[^a-zA-Z0-9-]/g, '-')).join('--');
+        return `${readable}--${identityHash(parts)}`;
+    }
 
     // Local path — build the key from the full relative path to avoid collisions
     // between identical stems in different subdirectories.

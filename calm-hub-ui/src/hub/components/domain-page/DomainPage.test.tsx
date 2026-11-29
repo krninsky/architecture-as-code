@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DomainPage } from './DomainPage.js';
@@ -11,7 +11,10 @@ vi.mock('../../../service/control-service.js', () => ({
     }); }),
 }));
 
-const LocationProbe = () => <div data-testid="location">{useLocation().pathname}</div>;
+const LocationProbe = () => {
+    const location = useLocation();
+    return <div data-testid="location">{location.pathname}{location.search}</div>;
+};
 
 const renderPage = (controlCount = 2, domain = 'security') =>
     render(
@@ -24,8 +27,8 @@ const renderPage = (controlCount = 2, domain = 'security') =>
 beforeEach(() => {
     vi.clearAllMocks();
     fetchControlsForDomain.mockResolvedValue([
-        { id: 5, name: 'Encryption', description: 'Encrypt data' },
-        { id: 6, name: 'Access Control', description: 'Limit access' },
+        { id: '5', name: 'Encryption', description: 'Encrypt data' },
+        { id: '6', name: 'Access Control', description: 'Limit access' },
     ]);
 });
 
@@ -66,9 +69,50 @@ describe('DomainPage', () => {
         expect(screen.getByTestId('location')).toHaveTextContent('/my%20domain/controls/5/detail');
     });
 
+    it('omits the identity query for controls without tags', async () => {
+        renderPage();
+        const cards = await screen.findAllByTestId('control-card');
+        expect(cards[0]).toHaveAttribute('href', '/security/controls/5/detail');
+        expect(cards[1]).toHaveAttribute('href', '/security/controls/6/detail');
+    });
+
+    it('gives controls that share a stem distinct deep links', async () => {
+        fetchControlsForDomain.mockResolvedValue([
+            { id: 'auth', name: 'auth', title: 'Prod auth', tags: { path: 'security', variant: '' } },
+            { id: 'auth', name: 'auth', title: 'Legacy auth', tags: { path: 'security/legacy', variant: '' } },
+            { id: 'auth', name: 'auth', title: 'Auth v2', tags: { path: 'security', variant: 'v2' } },
+        ]);
+        renderPage(3);
+
+        const cards = await screen.findAllByTestId('control-card');
+        expect(cards).toHaveLength(3);
+        expect(cards[0]).toHaveAttribute('href', '/security/controls/auth/detail?path=security&variant=');
+        expect(cards[1]).toHaveAttribute('href', '/security/controls/auth/detail?path=security%2Flegacy&variant=');
+        expect(cards[2]).toHaveAttribute('href', '/security/controls/auth/detail?path=security&variant=v2');
+    });
+
     it('shows an empty message when the domain has no controls', async () => {
         fetchControlsForDomain.mockResolvedValue([]);
         renderPage(0);
         expect(await screen.findByText('No controls in this domain yet.')).toBeInTheDocument();
+    });
+
+    it('clears the old controls and then lists the new ones when the domain changes', async () => {
+        const { rerender } = renderPage(2, 'security');
+        expect(await screen.findByText('Encryption')).toBeInTheDocument();
+
+        let resolveNext: (value: unknown) => void = () => undefined;
+        fetchControlsForDomain.mockReturnValueOnce(new Promise((resolve) => { resolveNext = resolve; }));
+        rerender(
+            <MemoryRouter>
+                <DomainPage domain="privacy" controlCount={1} />
+                <LocationProbe />
+            </MemoryRouter>
+        );
+        expect(screen.queryByText('Encryption')).not.toBeInTheDocument();
+
+        await act(async () => resolveNext([{ id: '9', name: 'Data Retention', description: 'Keep data briefly' }]));
+        expect(screen.getByText('Data Retention')).toBeInTheDocument();
+        expect(fetchControlsForDomain).toHaveBeenLastCalledWith('privacy');
     });
 });

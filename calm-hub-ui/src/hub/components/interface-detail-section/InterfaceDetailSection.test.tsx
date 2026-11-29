@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { InterfaceDetailSection } from './InterfaceDetailSection.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -32,7 +32,7 @@ vi.mock('../../../service/interface-service.js', () => ({
 
 const interfaceData: InterfaceData = {
     namespace: 'org.finos',
-    interfaceId: 1,
+    interfaceId: '1',
     interfaceName: 'Payment API',
     interfaceDescription: 'Payment gateway interface',
 };
@@ -95,7 +95,7 @@ describe('InterfaceDetailSection', () => {
             await waitFor(() => {
                 expect(mockFetchInterfaceVersions).toHaveBeenCalledWith(
                     'org.finos',
-                    1,
+                    '1',
                 );
             });
         });
@@ -107,7 +107,7 @@ describe('InterfaceDetailSection', () => {
             await waitFor(() => {
                 expect(mockFetchInterfaceForVersion).toHaveBeenCalledWith(
                     'org.finos',
-                    1,
+                    '1',
                     '1.0.0'
                 );
             });
@@ -162,7 +162,7 @@ describe('InterfaceDetailSection', () => {
             await waitFor(() => {
                 expect(mockFetchInterfaceForVersion).toHaveBeenCalledWith(
                     'org.finos',
-                    1,
+                    '1',
                     '2.0.0'
                 );
             });
@@ -213,12 +213,12 @@ describe('InterfaceDetailSection', () => {
             const { rerender } = render(<InterfaceDetailSection interfaceData={interfaceData} />);
 
             await waitFor(() => {
-                expect(mockFetchInterfaceVersions).toHaveBeenCalledWith('org.finos', 1);
+                expect(mockFetchInterfaceVersions).toHaveBeenCalledWith('org.finos', '1');
             });
 
             const newInterfaceData: InterfaceData = {
                 namespace: 'org.finos',
-                interfaceId: 2,
+                interfaceId: '2',
                 interfaceName: 'Auth API',
                 interfaceDescription: 'Authentication interface',
             };
@@ -227,8 +227,27 @@ describe('InterfaceDetailSection', () => {
             rerender(<InterfaceDetailSection interfaceData={newInterfaceData} />);
 
             await waitFor(() => {
-                expect(mockFetchInterfaceVersions).toHaveBeenCalledWith('org.finos', 2);
+                expect(mockFetchInterfaceVersions).toHaveBeenCalledWith('org.finos', '2');
             });
+        });
+
+        it('shows the JSON of the selected version when an earlier request settles late', async () => {
+            mockFetchInterfaceVersions.mockResolvedValue(['1.0.0', '2.0.0']);
+            let resolveFirst: (value: object) => void = () => undefined;
+            mockFetchInterfaceForVersion.mockImplementation((_ns: string, _id: string, version: string) =>
+                version === '1.0.0'
+                    ? new Promise((resolve) => { resolveFirst = resolve; })
+                    : Promise.resolve({ version: 'second' })
+            );
+            render(<InterfaceDetailSection interfaceData={interfaceData} />);
+
+            await userEvent.click(await screen.findByRole('tab', { name: '2.0.0' }));
+            await waitFor(() => {
+                expect(screen.getByTestId('readable-json-view')).toHaveTextContent('second');
+            });
+
+            await act(async () => resolveFirst({ version: 'first' }));
+            expect(screen.getByTestId('readable-json-view')).toHaveTextContent('second');
         });
     });
 });

@@ -1,15 +1,18 @@
-// Pure builder for governed standard-node ("building block") CALM documents.
+// Pure builder for governed standard-node ("standard node") CALM documents.
 // Extracted from StandardNodeCreator so the authoring logic can be unit-tested
 // without rendering the React component.
 
 import { makeControlMapKey } from '../../extension/services/control-curie';
+import type { ControlIdentity } from '../../extension/types/messages';
 import type { ParsedRequirement } from '../../extension/services/requirement-parser';
 import { slugify as generateId } from './control-doc';
+import { CALM_META_SCHEMA_BASE_URL } from '../../core/calm-schema-release';
 
 /** A control attached via the control picker — a Hub CURIE or local path ref plus its parsed requirement. */
 export interface AttachedControl {
     ref: string;
     parsed: ParsedRequirement;
+    identity?: ControlIdentity;
 }
 
 export interface StandardNodeInput {
@@ -30,7 +33,7 @@ export { generateId };
  * Build a CALM document (plus its target file name) for a governed building
  * block. Each attached control is emitted as a slim reference — just
  * `requirement-url` (CURIE or local path) and description. Config is filled
- * in when the building block is instantiated on a node.
+ * in when the standard node is instantiated on a node.
  */
 export function buildStandardNodeDoc(
     input: StandardNodeInput
@@ -39,14 +42,14 @@ export function buildStandardNodeDoc(
     const controlsObj: Record<string, unknown> = {};
 
     for (const ctrl of input.controls) {
-        const key = makeControlMapKey(ctrl.ref);
+        const key = makeControlMapKey(ctrl.ref, ctrl.identity);
         controlsObj[key] = {
             requirements: [{ 'requirement-url': ctrl.ref }],
         };
     }
 
     const doc = {
-        $schema: 'https://calm.finos.org/release/1.2/meta/core.json',
+        $schema: `${CALM_META_SCHEMA_BASE_URL}/core.json`,
         nodes: [
             {
                 'unique-id': `standard-node-${nodeId}`,

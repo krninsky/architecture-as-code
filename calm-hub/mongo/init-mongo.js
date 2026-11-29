@@ -1,6 +1,5 @@
 // Environment variables:
 // - CALM_DB_NAME: Name of the MongoDB database to use (default: calmSchemas)
-// - CALM_SCHEMA_BASE_PATH: Base path of the draft and release-candidate schemas (default: /calm)
 // - CALM_RELEASE_SCHEMA_PATH: Path of the released schemas, <version>/meta per release
 //   (default: /calm-schemas/release). The compose files mount calm-hub/target/calm-schemas/release,
 //   which `npm run calm-hub:copy-schemas` fills from the @finos/calm-schema npm packages.
@@ -231,7 +230,7 @@ logSection("Schema baseline");
 // Raise LATEST_SCHEMA_VERSION whenever a migration step is added, and seed that step's
 // target shape below. Document shape must match MongoSchemaVersionStore: _id
 // "schemaVersion", int version, in the calm collection.
-const LATEST_SCHEMA_VERSION = 16;
+const LATEST_SCHEMA_VERSION = 18;
 const unique = { unique: true };
 
 const existingSchemaVersion = db.calm.findOne({ _id: "schemaVersion" });
@@ -252,9 +251,8 @@ if (isEmptyDatabase) {
     // (namespace) — which is what allows more than one resource of a type per namespace at
     // all — plus a unique (namespace, <type>Id, version) on its sibling versions collection.
     // Control's configurations are a second, independently versioned axis under a synthetic
-    // (domain::controlId) namespace — see ADR 0007. Decorator alone keeps the
-    // one-document-per-namespace index (ADR 0004 — never versioned, no growth problem this
-    // redesign exists to solve). Layouts and pattern_layouts are a fourth, distinct shape:
+    // (domain::controlId) namespace — see ADR 0007. Decorator is not versioned: one
+    // document per decorator, no versions collection (ADR 0020). Layouts and pattern_layouts are a fourth, distinct shape:
     // flat and non-versioned, one document per (namespace, architectureId) / (namespace,
     // patternId), with no sibling versions collection and no version axis at all — see
     // MongoLayoutIndexStep / MongoPatternLayoutIndexStep. Do not fold either into the
@@ -286,6 +284,9 @@ if (isEmptyDatabase) {
     db.pattern_layouts.createIndex({ namespace: 1, patternId: 1 }, unique);
     db.documents.createIndex({ namespace: 1, documentType: 1, documentId: 1 }, unique);
     db.documentVersions.createIndex({ namespace: 1, documentType: 1, documentId: 1, version: 1 }, unique);
+    db.conventions.createIndex({ namespace: 1, conventionType: 1, conventionId: 1 }, unique);
+    db.conventionVersions.createIndex({ namespace: 1, conventionType: 1, conventionId: 1, version: 1 }, unique);
+    db.conventionDefaults.createIndex({ namespace: 1, conventionType: 1 }, unique);
     // Control (ADR 0007): the requirement axis is keyed exactly like the other seven types
     // above, domain standing in for namespace. The configuration axis is a second, independent
     // header/version pair keyed by a synthetic (domain::controlId) namespace, since a
@@ -295,11 +296,13 @@ if (isEmptyDatabase) {
     db.controlConfigurations.createIndex({ namespace: 1, configurationId: 1 }, unique);
     db.controlConfigurationVersions.createIndex({ namespace: 1, configurationId: 1, version: 1 }, unique);
 
-    // Still one document per namespace — Decorator is not versioned at all, so this redesign
-    // does not touch it (ADR 0004).
-    for (const collection of ["decorators"]) {
-        db[collection].createIndex({ namespace: 1 }, unique);
-    }
+    // Decorator (ADR 0020): one document per decorator, not versioned. The second index answers
+    // "decorators for this target" — target is an array, so it is a multikey index.
+    db.decorators.createIndex({ namespace: 1, decoratorId: 1 }, unique);
+    db.decorators.createIndex({ namespace: 1, target: 1, type: 1 });
+    // The supersede lock: a decorator has at most one successor.
+    db.decorators.createIndex({ namespace: 1, supersedes: 1 },
+        { unique: true, partialFilterExpression: { supersedes: { $exists: true } } });
 
     // Two partial indexes rather than one compound: namespace-scoped and domain-scoped
     // grant documents share no discriminating field.
@@ -439,12 +442,8 @@ if (db.counters.countDocuments({ _id: "interfaceStoreCounter" }) === 0) {
 }
 
 logSection("Schemas");
-// Load the released schemas from the npm copy, and the release candidates and drafts from calm/.
-// Set CALM_RELEASE_SCHEMA_PATH and CALM_SCHEMA_BASE_PATH to override the defaults.
+// Load the released schemas from the npm copy. Set CALM_RELEASE_SCHEMA_PATH to override the default.
 const fs = require('fs');
-const basePath = (typeof process !== 'undefined' && process.env.CALM_SCHEMA_BASE_PATH)
-    ? process.env.CALM_SCHEMA_BASE_PATH
-    : '/calm';
 const releaseSchemaPath = (typeof process !== 'undefined' && process.env.CALM_RELEASE_SCHEMA_PATH)
     ? process.env.CALM_RELEASE_SCHEMA_PATH
     : '/calm-schemas/release';
@@ -458,7 +457,7 @@ const controlsBasePath = (typeof process !== 'undefined' && process.env.CALM_CON
 function loadSchemasFromDir(baseDir, prefix) {
     if (!fs.existsSync(baseDir)) {
         logFail(`Schema directory not found at ${baseDir}, skipping`);
-        logFail(`Set CALM_SCHEMA_BASE_PATH or CALM_RELEASE_SCHEMA_PATH to load schemas from a different location`);
+        logFail(`Set CALM_RELEASE_SCHEMA_PATH to load schemas from a different location`);
         return;
     }
     const versions = fs.readdirSync(baseDir).filter(f =>
@@ -489,8 +488,6 @@ function loadSchemasFromDir(baseDir, prefix) {
 }
 
 loadSchemasFromDir(releaseSchemaPath, 'release');
-loadSchemasFromDir(`${basePath}/release`, 'release');
-loadSchemasFromDir(`${basePath}/draft`, 'draft');
 
 function loadControlsFromDir(baseDir) {
     if (!fs.existsSync(baseDir)) {
@@ -532,10 +529,9 @@ if (db.namespaces.countDocuments() === 0) {
         { name: "ai-governance-v2", description: "AI Governance v2 namespace" },
         { name: "qcon", description: "QCon scenario 3 namespace" },
         { name: "finos.fluxnova", description: "FluxNova BPM example architectures" },
-        { name: "finos.sdlc-common-controls", description: "The Standard the SDLC Common Controls Catalog control requirements conform to" },
-        { name: "finos.agentic-sdlc", description: "Agentic SDLC Blueprint: the pattern and Standards that enforce the SDLC Common Controls on its estate" }
+        { name: "finos.sdlc-common-controls", description: "The Standard the SDLC Common Controls Catalog control requirements conform to" }
     ]);
-    logSuccess("Initialized namespaces: finos, workshop, traderx, ai-governance-v2, qcon, finos.fluxnova, finos.sdlc-common-controls, finos.agentic-sdlc");
+    logSuccess("Initialized namespaces: finos, workshop, traderx, ai-governance-v2, qcon, finos.fluxnova, finos.sdlc-common-controls");
 } else {
     logSkip("Namespaces already exist, no initialization needed");
 }
@@ -743,7 +739,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                     versions:
                     {
                         "1.0.0": {
-                            "$schema": "https://calm.finos.org/calm/schemas/2025-03/meta/calm.json",
+                            "$schema": "https://calm.finos.org/release/1.3/meta/calm.json",
                             "$id": "https://calm.finos.org/calm/namespaces/finos/patterns/1/versions/1.0.0",
                             "title": "API Gateway Pattern",
                             "type": "object",
@@ -753,7 +749,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                     "minItems": 4,
                                     "prefixItems": [
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/node",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/node",
                                             "properties": {
                                                 "well-known-endpoint": {
                                                     "type": "string"
@@ -775,12 +771,22 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                     "minItems": 1,
                                                     "prefixItems": [
                                                         {
-                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/interface.json#/defs/host-port-interface",
+                                                            "$ref": "https://calm.finos.org/release/1.3/meta/interface.json#/defs/interface-type",
                                                             "properties": {
                                                                 "unique-id": {
                                                                     "const": "api-gateway-ingress"
+                                                                },
+                                                                "host": {
+                                                                    "type": "string"
+                                                                },
+                                                                "port": {
+                                                                    "type": "integer"
                                                                 }
-                                                            }
+                                                            },
+                                                            "required": [
+                                                                "host",
+                                                                "port"
+                                                            ]
                                                         }
                                                     ]
                                                 }
@@ -791,7 +797,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                             ]
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/node",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/node",
                                             "properties": {
                                                 "description": {
                                                     "const": "The API Consumer making an authenticated and authorized request"
@@ -808,7 +814,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                             }
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/node",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/node",
                                             "properties": {
                                                 "description": {
                                                     "const": "The API Producer serving content"
@@ -827,12 +833,22 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                     "minItems": 1,
                                                     "prefixItems": [
                                                         {
-                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/interface.json#/defs/host-port-interface",
+                                                            "$ref": "https://calm.finos.org/release/1.3/meta/interface.json#/defs/interface-type",
                                                             "properties": {
                                                                 "unique-id": {
                                                                     "const": "producer-ingress"
+                                                                },
+                                                                "host": {
+                                                                    "type": "string"
+                                                                },
+                                                                "port": {
+                                                                    "type": "integer"
                                                                 }
-                                                            }
+                                                            },
+                                                            "required": [
+                                                                "host",
+                                                                "port"
+                                                            ]
                                                         }
                                                     ]
                                                 }
@@ -842,7 +858,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                             ]
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/node",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/node",
                                             "properties": {
                                                 "description": {
                                                     "const": "The Identity Provider used to verify the bearer token"
@@ -865,7 +881,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                     "minItems": 4,
                                     "prefixItems": [
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/relationship",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/relationship",
                                             "properties": {
                                                 "unique-id": {
                                                     "const": "api-consumer-api-gateway"
@@ -898,7 +914,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                             }
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/relationship",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/relationship",
                                             "properties": {
                                                 "unique-id": {
                                                     "const": "api-gateway-idp"
@@ -924,7 +940,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                             }
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/relationship",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/relationship",
                                             "properties": {
                                                 "unique-id": {
                                                     "const": "api-gateway-api-producer"
@@ -953,7 +969,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                             }
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/relationship",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/relationship",
                                             "properties": {
                                                 "unique-id": {
                                                     "const": "api-consumer-idp"
@@ -1000,7 +1016,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                     versions:
                     {
                         "1.0.0": {
-                            "$schema": "https://calm.finos.org/calm/schemas/2025-03/meta/calm.json",
+                            "$schema": "https://calm.finos.org/release/1.3/meta/calm.json",
                             "$id": "https://calm.finos.org/calm/namespaces/workshop/patterns/1/versions/1.0.0",
                             "type": "object",
                             "title": "Conference Signup Pattern",
@@ -1012,7 +1028,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                     "maxItems": 5,
                                     "prefixItems": [
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/node",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/node",
                                             "type": "object",
                                             "properties": {
                                                 "unique-id": {
@@ -1033,19 +1049,25 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                     "maxItems": 1,
                                                     "prefixItems": [
                                                         {
-                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/interface.json#/defs/url-interface",
+                                                            "$ref": "https://calm.finos.org/release/1.3/meta/interface.json#/defs/interface-type",
                                                             "properties": {
                                                                 "unique-id": {
                                                                     "const": "conference-website-url"
+                                                                },
+                                                                "url": {
+                                                                    "type": "string"
                                                                 }
-                                                            }
+                                                            },
+                                                            "required": [
+                                                                "url"
+                                                            ]
                                                         }
                                                     ]
                                                 }
                                             }
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/node",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/node",
                                             "type": "object",
                                             "properties": {
                                                 "unique-id": {
@@ -1066,19 +1088,29 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                     "maxItems": 1,
                                                     "prefixItems": [
                                                         {
-                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/interface.json#/defs/host-port-interface",
+                                                            "$ref": "https://calm.finos.org/release/1.3/meta/interface.json#/defs/interface-type",
                                                             "properties": {
                                                                 "unique-id": {
                                                                     "const": "load-balancer-host-port"
+                                                                },
+                                                                "host": {
+                                                                    "type": "string"
+                                                                },
+                                                                "port": {
+                                                                    "type": "integer"
                                                                 }
-                                                            }
+                                                            },
+                                                            "required": [
+                                                                "host",
+                                                                "port"
+                                                            ]
                                                         }
                                                     ]
                                                 }
                                             }
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/node",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/node",
                                             "type": "object",
                                             "properties": {
                                                 "unique-id": {
@@ -1099,27 +1131,39 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                     "maxItems": 2,
                                                     "prefixItems": [
                                                         {
-                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/interface.json#/defs/container-image-interface",
+                                                            "$ref": "https://calm.finos.org/release/1.3/meta/interface.json#/defs/interface-type",
                                                             "properties": {
                                                                 "unique-id": {
                                                                     "const": "attendees-image"
+                                                                },
+                                                                "image": {
+                                                                    "type": "string"
                                                                 }
-                                                            }
+                                                            },
+                                                            "required": [
+                                                                "image"
+                                                            ]
                                                         },
                                                         {
-                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/interface.json#/defs/port-interface",
+                                                            "$ref": "https://calm.finos.org/release/1.3/meta/interface.json#/defs/interface-type",
                                                             "properties": {
                                                                 "unique-id": {
                                                                     "const": "attendees-port"
+                                                                },
+                                                                "port": {
+                                                                    "type": "integer"
                                                                 }
-                                                            }
+                                                            },
+                                                            "required": [
+                                                                "port"
+                                                            ]
                                                         }
                                                     ]
                                                 }
                                             }
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/node",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/node",
                                             "type": "object",
                                             "properties": {
                                                 "unique-id": {
@@ -1140,27 +1184,39 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                     "maxItems": 2,
                                                     "prefixItems": [
                                                         {
-                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/interface.json#/defs/container-image-interface",
+                                                            "$ref": "https://calm.finos.org/release/1.3/meta/interface.json#/defs/interface-type",
                                                             "properties": {
                                                                 "unique-id": {
                                                                     "const": "database-image"
+                                                                },
+                                                                "image": {
+                                                                    "type": "string"
                                                                 }
-                                                            }
+                                                            },
+                                                            "required": [
+                                                                "image"
+                                                            ]
                                                         },
                                                         {
-                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/interface.json#/defs/port-interface",
+                                                            "$ref": "https://calm.finos.org/release/1.3/meta/interface.json#/defs/interface-type",
                                                             "properties": {
                                                                 "unique-id": {
                                                                     "const": "database-port"
+                                                                },
+                                                                "port": {
+                                                                    "type": "integer"
                                                                 }
-                                                            }
+                                                            },
+                                                            "required": [
+                                                                "port"
+                                                            ]
                                                         }
                                                     ]
                                                 }
                                             }
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/node",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/node",
                                             "type": "object",
                                             "properties": {
                                                 "unique-id": {
@@ -1185,7 +1241,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                     "maxItems": 4,
                                     "prefixItems": [
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/relationship",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/relationship",
                                             "type": "object",
                                             "properties": {
                                                 "unique-id": {
@@ -1215,7 +1271,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                             ]
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/relationship",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/relationship",
                                             "type": "object",
                                             "properties": {
                                                 "unique-id": {
@@ -1245,7 +1301,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                             ]
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/relationship",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/relationship",
                                             "type": "object",
                                             "properties": {
                                                 "unique-id": {
@@ -1275,7 +1331,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                             ]
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/relationship",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/relationship",
                                             "properties": {
                                                 "unique-id": {
                                                     "const": "deployed-in-k8s-cluster"
@@ -1317,7 +1373,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                     versions:
                     {
                         "1.0.0": {
-                            "$schema": "https://calm.finos.org/calm/schemas/2025-03/meta/calm.json",
+                            "$schema": "https://calm.finos.org/release/1.3/meta/calm.json",
                             "$id": "https://calm.finos.org/calm/namespaces/workshop/patterns/2/versions/1.0.0",
                             "type": "object",
                             "title": "Conference Secure Signup Pattern",
@@ -1329,7 +1385,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                     "maxItems": 5,
                                     "prefixItems": [
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/node",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/node",
                                             "type": "object",
                                             "properties": {
                                                 "unique-id": {
@@ -1350,19 +1406,25 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                     "maxItems": 1,
                                                     "prefixItems": [
                                                         {
-                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/interface.json#/defs/url-interface",
+                                                            "$ref": "https://calm.finos.org/release/1.3/meta/interface.json#/defs/interface-type",
                                                             "properties": {
                                                                 "unique-id": {
                                                                     "const": "conference-website-url"
+                                                                },
+                                                                "url": {
+                                                                    "type": "string"
                                                                 }
-                                                            }
+                                                            },
+                                                            "required": [
+                                                                "url"
+                                                            ]
                                                         }
                                                     ]
                                                 }
                                             }
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/node",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/node",
                                             "type": "object",
                                             "properties": {
                                                 "unique-id": {
@@ -1383,19 +1445,29 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                     "maxItems": 1,
                                                     "prefixItems": [
                                                         {
-                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/interface.json#/defs/host-port-interface",
+                                                            "$ref": "https://calm.finos.org/release/1.3/meta/interface.json#/defs/interface-type",
                                                             "properties": {
                                                                 "unique-id": {
                                                                     "const": "load-balancer-host-port"
+                                                                },
+                                                                "host": {
+                                                                    "type": "string"
+                                                                },
+                                                                "port": {
+                                                                    "type": "integer"
                                                                 }
-                                                            }
+                                                            },
+                                                            "required": [
+                                                                "host",
+                                                                "port"
+                                                            ]
                                                         }
                                                     ]
                                                 }
                                             }
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/node",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/node",
                                             "type": "object",
                                             "properties": {
                                                 "unique-id": {
@@ -1416,27 +1488,39 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                     "maxItems": 2,
                                                     "prefixItems": [
                                                         {
-                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/interface.json#/defs/container-image-interface",
+                                                            "$ref": "https://calm.finos.org/release/1.3/meta/interface.json#/defs/interface-type",
                                                             "properties": {
                                                                 "unique-id": {
                                                                     "const": "attendees-image"
+                                                                },
+                                                                "image": {
+                                                                    "type": "string"
                                                                 }
-                                                            }
+                                                            },
+                                                            "required": [
+                                                                "image"
+                                                            ]
                                                         },
                                                         {
-                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/interface.json#/defs/port-interface",
+                                                            "$ref": "https://calm.finos.org/release/1.3/meta/interface.json#/defs/interface-type",
                                                             "properties": {
                                                                 "unique-id": {
                                                                     "const": "attendees-port"
+                                                                },
+                                                                "port": {
+                                                                    "type": "integer"
                                                                 }
-                                                            }
+                                                            },
+                                                            "required": [
+                                                                "port"
+                                                            ]
                                                         }
                                                     ]
                                                 }
                                             }
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/node",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/node",
                                             "type": "object",
                                             "properties": {
                                                 "unique-id": {
@@ -1457,27 +1541,39 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                     "maxItems": 2,
                                                     "prefixItems": [
                                                         {
-                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/interface.json#/defs/container-image-interface",
+                                                            "$ref": "https://calm.finos.org/release/1.3/meta/interface.json#/defs/interface-type",
                                                             "properties": {
                                                                 "unique-id": {
                                                                     "const": "database-image"
+                                                                },
+                                                                "image": {
+                                                                    "type": "string"
                                                                 }
-                                                            }
+                                                            },
+                                                            "required": [
+                                                                "image"
+                                                            ]
                                                         },
                                                         {
-                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/interface.json#/defs/port-interface",
+                                                            "$ref": "https://calm.finos.org/release/1.3/meta/interface.json#/defs/interface-type",
                                                             "properties": {
                                                                 "unique-id": {
                                                                     "const": "database-port"
+                                                                },
+                                                                "port": {
+                                                                    "type": "integer"
                                                                 }
-                                                            }
+                                                            },
+                                                            "required": [
+                                                                "port"
+                                                            ]
                                                         }
                                                     ]
                                                 }
                                             }
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/node",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/node",
                                             "type": "object",
                                             "properties": {
                                                 "unique-id": {
@@ -1493,7 +1589,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                     "const": "system"
                                                 },
                                                 "controls": {
-                                                    "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/control.json#/defs/controls",
+                                                    "$ref": "https://calm.finos.org/release/1.3/meta/control.json#/defs/controls",
                                                     "properties": {
                                                         "security": {
                                                             "type": "object",
@@ -1507,14 +1603,14 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                                     "maxItems": 1,
                                                                     "prefixItems": [
                                                                         {
-                                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/control.json#/defs/control-detail",
+                                                                            "$ref": "https://calm.finos.org/release/1.3/meta/control.json#/defs/control-detail",
                                                                             "properties": {
-                                                                                "control-requirement-url": {
+                                                                                "requirement-url": {
                                                                                     "const": "https://calm.finos.org/workshop/controls/micro-segmentation.requirement.json"
                                                                                 }
                                                                             },
                                                                             "required": [
-                                                                                "control-config-url"
+                                                                                "config-url"
                                                                             ]
                                                                         }
                                                                     ]
@@ -1532,7 +1628,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                     "minItems": 1,
                                     "prefixItems": [
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/relationship",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/relationship",
                                             "type": "object",
                                             "properties": {
                                                 "unique-id": {
@@ -1557,7 +1653,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                     }
                                                 },
                                                 "controls": {
-                                                    "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/control.json#/defs/controls",
+                                                    "$ref": "https://calm.finos.org/release/1.3/meta/control.json#/defs/controls",
                                                     "properties": {
                                                         "security": {
                                                             "type": "object",
@@ -1571,14 +1667,14 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                                     "maxItems": 1,
                                                                     "prefixItems": [
                                                                         {
-                                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/control.json#/defs/control-detail",
+                                                                            "$ref": "https://calm.finos.org/release/1.3/meta/control.json#/defs/control-detail",
                                                                             "properties": {
-                                                                                "control-requirement-url": {
+                                                                                "requirement-url": {
                                                                                     "const": "https://calm.finos.org/workshop/controls/permitted-connection.requirement.json"
                                                                                 }
                                                                             },
                                                                             "required": [
-                                                                                "control-config-url"
+                                                                                "config-url"
                                                                             ]
                                                                         }
                                                                     ]
@@ -1593,7 +1689,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                             ]
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/relationship",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/relationship",
                                             "type": "object",
                                             "properties": {
                                                 "unique-id": {
@@ -1618,7 +1714,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                     }
                                                 },
                                                 "controls": {
-                                                    "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/control.json#/defs/controls",
+                                                    "$ref": "https://calm.finos.org/release/1.3/meta/control.json#/defs/controls",
                                                     "properties": {
                                                         "security": {
                                                             "type": "object",
@@ -1632,14 +1728,14 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                                     "maxItems": 1,
                                                                     "prefixItems": [
                                                                         {
-                                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/control.json#/defs/control-detail",
+                                                                            "$ref": "https://calm.finos.org/release/1.3/meta/control.json#/defs/control-detail",
                                                                             "properties": {
-                                                                                "control-requirement-url": {
+                                                                                "requirement-url": {
                                                                                     "const": "https://calm.finos.org/workshop/controls/permitted-connection.requirement.json"
                                                                                 }
                                                                             },
                                                                             "required": [
-                                                                                "control-config-url"
+                                                                                "config-url"
                                                                             ]
                                                                         }
                                                                     ]
@@ -1654,7 +1750,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                             ]
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/relationship",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/relationship",
                                             "type": "object",
                                             "properties": {
                                                 "unique-id": {
@@ -1679,7 +1775,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                     }
                                                 },
                                                 "controls": {
-                                                    "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/control.json#/defs/controls",
+                                                    "$ref": "https://calm.finos.org/release/1.3/meta/control.json#/defs/controls",
                                                     "properties": {
                                                         "security": {
                                                             "type": "object",
@@ -1693,14 +1789,14 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                                                     "maxItems": 1,
                                                                     "prefixItems": [
                                                                         {
-                                                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/control.json#/defs/control-detail",
+                                                                            "$ref": "https://calm.finos.org/release/1.3/meta/control.json#/defs/control-detail",
                                                                             "properties": {
-                                                                                "control-requirement-url": {
+                                                                                "requirement-url": {
                                                                                     "const": "https://calm.finos.org/workshop/controls/permitted-connection.requirement.json"
                                                                                 }
                                                                             },
                                                                             "required": [
-                                                                                "control-config-url"
+                                                                                "config-url"
                                                                             ]
                                                                         }
                                                                     ]
@@ -1716,7 +1812,7 @@ if (isEmptyDatabase && db.patterns.countDocuments() === 0) {
                                             ]
                                         },
                                         {
-                                            "$ref": "https://calm.finos.org/calm/schemas/2025-03/meta/core.json#/defs/relationship",
+                                            "$ref": "https://calm.finos.org/release/1.3/meta/core.json#/defs/relationship",
                                             "properties": {
                                                 "unique-id": {
                                                     "const": "deployed-in-k8s-cluster"
@@ -2085,28 +2181,44 @@ if (isEmptyDatabase && db.flows.countDocuments() === 0) {
                 {
                     flowId: NumberInt(1),
                     name: "Flow 1",
-                    description: "This is a non-compliant flow document. Just creating something to simulate",
+                    description: "A placeholder flow document for testing",
                     versions:
                     {
                         "1.0.0": {
-                            "$schema": "https://raw.githubusercontent.com/finos/architecture-as-code/main/calm/draft/2024-04/meta/calm.json",
+                            "$schema": "https://calm.finos.org/release/1.3/meta/flow.json",
                             "$id": "https://raw.githubusercontent.com/finos/architecture-as-code/main/calm/flow/flow-1",
-                            "title": "Flow 1",
-                            "description": "This is a non-compliant flow document. Just creating something to simulate"
+                            "unique-id": "flow-1",
+                            "name": "Flow 1",
+                            "description": "A placeholder flow document for testing",
+                            "transitions": [
+                                {
+                                    "relationship-unique-id": "placeholder-relationship",
+                                    "sequence-number": 1,
+                                    "description": "A placeholder transition"
+                                }
+                            ]
                         }
                     }
                 },
                 {
                     flowId: NumberInt(2),
                     name: "Flow 2",
-                    description: "This is a non-compliant flow document. Just creating something to simulate",
+                    description: "A placeholder flow document for testing",
                     versions:
                     {
                         "1.0.0": {
-                            "$schema": "https://raw.githubusercontent.com/finos/architecture-as-code/main/calm/draft/2024-04/meta/calm.json",
+                            "$schema": "https://calm.finos.org/release/1.3/meta/flow.json",
                             "$id": "https://raw.githubusercontent.com/finos/architecture-as-code/main/calm/flow/flow-2",
-                            "title": "Flow 2",
-                            "description": "This is a non-compliant flow document. Just creating something to simulate"
+                            "unique-id": "flow-2",
+                            "name": "Flow 2",
+                            "description": "A placeholder flow document for testing",
+                            "transitions": [
+                                {
+                                    "relationship-unique-id": "placeholder-relationship",
+                                    "sequence-number": 1,
+                                    "description": "A placeholder transition"
+                                }
+                            ]
 
 
                         }
@@ -2232,14 +2344,14 @@ if (isEmptyDatabase && db.architectures.countDocuments() === 0) {
             architectures: [{
                 architectureId: NumberInt(1),
                 name: "Architecture 1",
-                description: "This is a non-compliant arch document. Just creating something to simulate",
+                description: "A placeholder architecture document for testing",
                 versions:
                 {
                     "1.0.0": {
-                        "$schema": "https://raw.githubusercontent.com/finos/architecture-as-code/main/calm/draft/2024-04/meta/calm.json",
+                        "$schema": "https://calm.finos.org/release/1.3/meta/calm.json",
                         "$id": "https://raw.githubusercontent.com/finos/architecture-as-code/main/calm/arch-1",
                         "title": "Architecture 1",
-                        "description": "This is a non-compliant arch document. Just creating something to simulate"
+                        "description": "A placeholder architecture document for testing"
                     }
                 }
             }]
@@ -2407,7 +2519,7 @@ if (isEmptyDatabase && db.architectures.countDocuments() === 0) {
                 versions:
                 {
                     "1.0.0": {
-                        "$schema": "https://calm.finos.org/draft/2025-03/meta/calm.json",
+                        "$schema": "https://calm.finos.org/release/1.3/meta/calm.json",
                         "nodes": [
                             {
                                 "unique-id": "traderx-system",
@@ -2874,7 +2986,7 @@ if (isEmptyDatabase && db.architectures.countDocuments() === 0) {
                 description: "User → MCP Server (cloud-hosted) → API Service → Database. FINOS AIR AI Governance controls applied directly on nodes and relationships.",
                 versions: {
                     "1.0.0": {
-                        "$schema": "https://calm.finos.org/draft/2025-03/meta/calm.json",
+                        "$schema": "https://calm.finos.org/release/1.3/meta/calm.json",
                         "unique-id": "mcp-api-pipeline",
                         "name": "MCP Server API Pipeline",
                         "description": "User → MCP Server (cloud-hosted) → API Service → Database. FINOS AIR AI Governance controls applied directly on nodes and relationships.",
@@ -2890,35 +3002,41 @@ if (isEmptyDatabase && db.architectures.countDocuments() === 0) {
                                         "name": "User Client Interface"
                                     }
                                 ],
-                                "controls": [
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/12/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-OP-020",
-                                        "name": "Reputational Risk",
+                                "controls": {
+                                    "AIR-OP-020": {
                                         "description": "The User receives all AI-generated outputs. Content filtering, output moderation, and AI disclosure must be applied to prevent harmful or misleading content reaching users at scale.",
                                         "requirements": [
-                                            "Implement output content filtering before responses are returned to the User.",
-                                            "Display AI disclosure notices to the User at session start.",
-                                            "Monitor user feedback channels for harm signals from AI outputs.",
-                                            "Establish an AI incident response and user remediation process."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/12/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Reputational Risk",
+                                                    "requirements": [
+                                                        "Implement output content filtering before responses are returned to the User.",
+                                                        "Display AI disclosure notices to the User at session start.",
+                                                        "Monitor user feedback channels for harm signals from AI outputs.",
+                                                        "Establish an AI incident response and user remediation process."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     },
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/9/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-OP-017",
-                                        "name": "Lack of Explainability",
+                                    "AIR-OP-017": {
                                         "description": "Users receiving AI-generated responses must be able to understand the basis of outputs, particularly for high-stakes decisions. Source citations and rationale must be surfaced in the User interface.",
                                         "requirements": [
-                                            "Surface citations and source document references in all AI-generated responses shown to the User.",
-                                            "Provide human-readable rationales for AI recommendations in the User interface.",
-                                            "Enable Users to escalate any AI-generated decision to a human agent."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/9/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Lack of Explainability",
+                                                    "requirements": [
+                                                        "Surface citations and source document references in all AI-generated responses shown to the User.",
+                                                        "Provide human-readable rationales for AI recommendations in the User interface.",
+                                                        "Enable Users to escalate any AI-generated decision to a human agent."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     }
-                                ]
+                                }
                             },
                             {
                                 "unique-id": "mcp-server",
@@ -2940,120 +3058,144 @@ if (isEmptyDatabase && db.architectures.countDocuments() === 0) {
                                         "port": 443
                                     }
                                 ],
-                                "controls": [
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/15/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-SEC-010",
-                                        "name": "Prompt Injection",
+                                "controls": {
+                                    "AIR-SEC-010": {
                                         "description": "The MCP Server ingress is the primary prompt injection attack surface. All user inputs must be validated and sanitised before passing to the LLM or downstream services.",
                                         "requirements": [
-                                            "Deploy an AI firewall at the MCP Server ingress to detect and block prompt injection patterns.",
-                                            "Sanitise all user-supplied content before inclusion in LLM prompts.",
-                                            "Enforce strict system-prompt hierarchy so user messages cannot override system-level instructions.",
-                                            "Monitor MCP Server outputs for data exfiltration patterns or instruction-echoing.",
-                                            "Conduct regular red-team exercises targeting the MCP Server prompt injection surface."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/15/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Prompt Injection",
+                                                    "requirements": [
+                                                        "Deploy an AI firewall at the MCP Server ingress to detect and block prompt injection patterns.",
+                                                        "Sanitise all user-supplied content before inclusion in LLM prompts.",
+                                                        "Enforce strict system-prompt hierarchy so user messages cannot override system-level instructions.",
+                                                        "Monitor MCP Server outputs for data exfiltration patterns or instruction-echoing.",
+                                                        "Conduct regular red-team exercises targeting the MCP Server prompt injection surface."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     },
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/3/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-OP-004",
-                                        "name": "Hallucination and Inaccurate Outputs",
+                                    "AIR-OP-004": {
                                         "description": "The MCP Server is where LLM inference occurs. RAG grounding, output validation, and human-review gates must be applied before responses reach the User.",
                                         "requirements": [
-                                            "Implement RAG grounding using verified data sourced from the API Service.",
-                                            "Apply output validation pipelines to MCP Server responses before delivery to the User.",
-                                            "Route high-stakes outputs through a human-review queue prior to delivery.",
-                                            "Log and monitor hallucination incidents by frequency and business impact."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/3/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Hallucination and Inaccurate Outputs",
+                                                    "requirements": [
+                                                        "Implement RAG grounding using verified data sourced from the API Service.",
+                                                        "Apply output validation pipelines to MCP Server responses before delivery to the User.",
+                                                        "Route high-stakes outputs through a human-review queue prior to delivery.",
+                                                        "Log and monitor hallucination incidents by frequency and business impact."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     },
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/4/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-OP-005",
-                                        "name": "Foundation Model Versioning",
+                                    "AIR-OP-005": {
                                         "description": "The MCP Server integrates foundation models whose provider-side updates can cause silent behavioural changes propagating through the entire pipeline.",
                                         "requirements": [
-                                            "Pin foundation model versions; only upgrade after regression testing and sign-off.",
-                                            "Maintain a model version registry covering all models used by the MCP Server.",
-                                            "Obtain advance notification of model changes from providers via contractual obligation.",
-                                            "Implement automated regression test suites triggered by model version changes.",
-                                            "Define and test rollback procedures to prior pinned model versions."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/4/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Foundation Model Versioning",
+                                                    "requirements": [
+                                                        "Pin foundation model versions; only upgrade after regression testing and sign-off.",
+                                                        "Maintain a model version registry covering all models used by the MCP Server.",
+                                                        "Obtain advance notification of model changes from providers via contractual obligation.",
+                                                        "Implement automated regression test suites triggered by model version changes.",
+                                                        "Define and test rollback procedures to prior pinned model versions."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     },
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/6/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-OP-007",
-                                        "name": "Availability of Foundational Model",
+                                    "AIR-OP-007": {
                                         "description": "The MCP Server depends on GPU-backed third-party model infrastructure. Denial of Wallet attacks, TSP outages, and token exhaustion can render the MCP Server unavailable.",
                                         "requirements": [
-                                            "Implement API rate limiting and token budget controls at the MCP Server.",
-                                            "Define SLAs with model providers and monitor compliance.",
-                                            "Design failover strategies including fallback to alternative model providers.",
-                                            "Apply prompt length controls and chunking strategies to prevent token exhaustion."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/6/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Availability of Foundational Model",
+                                                    "requirements": [
+                                                        "Implement API rate limiting and token budget controls at the MCP Server.",
+                                                        "Define SLAs with model providers and monitor compliance.",
+                                                        "Design failover strategies including fallback to alternative model providers.",
+                                                        "Apply prompt length controls and chunking strategies to prevent token exhaustion."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     },
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/16/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-SEC-024",
-                                        "name": "Agent Action Authorization Bypass",
+                                    "AIR-SEC-024": {
                                         "description": "The MCP Server acts as an AI agent invoking tools and calling the API Service. Injected instructions could trigger unauthorised operations without strict authorisation controls.",
                                         "requirements": [
-                                            "Assign the MCP Server least-privilege permissions scoped to required tools and operations only.",
-                                            "Implement human-in-the-loop approval gates for irreversible or high-risk API actions.",
-                                            "Validate all MCP-to-API requests against an authorised action policy before execution.",
-                                            "Log all MCP-originated actions with full user context and authorisation decision."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/16/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Agent Action Authorization Bypass",
+                                                    "requirements": [
+                                                        "Assign the MCP Server least-privilege permissions scoped to required tools and operations only.",
+                                                        "Implement human-in-the-loop approval gates for irreversible or high-risk API actions.",
+                                                        "Validate all MCP-to-API requests against an authorised action policy before execution.",
+                                                        "Log all MCP-originated actions with full user context and authorisation decision."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     },
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/7/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-OP-014",
-                                        "name": "Inadequate System Alignment",
+                                    "AIR-OP-014": {
                                         "description": "MCP Server responses must remain aligned with the system's intended scope. Misalignment can cause scope boundary violations and regulatory exposure.",
                                         "requirements": [
-                                            "Define the authorised scope of the MCP Server via system prompt guardrails.",
-                                            "Implement continuous alignment monitoring against golden evaluation datasets.",
-                                            "Perform prompt injection testing on all content retrieved and injected into prompts.",
-                                            "Implement alignment drift detection to trigger re-evaluation when quality degrades."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/7/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Inadequate System Alignment",
+                                                    "requirements": [
+                                                        "Define the authorised scope of the MCP Server via system prompt guardrails.",
+                                                        "Implement continuous alignment monitoring against golden evaluation datasets.",
+                                                        "Perform prompt injection testing on all content retrieved and injected into prompts.",
+                                                        "Implement alignment drift detection to trigger re-evaluation when quality degrades."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     },
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/8/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-OP-016",
-                                        "name": "Bias and Discrimination",
+                                    "AIR-OP-016": {
                                         "description": "LLM outputs generated by the MCP Server may reflect training data biases, producing discriminatory responses to users.",
                                         "requirements": [
-                                            "Conduct bias audits on MCP Server outputs prior to production launch and at regular intervals.",
-                                            "Test for disparate impact across protected user characteristics.",
-                                            "Establish a bias incident response process including user remediation procedures."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/8/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Bias and Discrimination",
+                                                    "requirements": [
+                                                        "Conduct bias audits on MCP Server outputs prior to production launch and at regular intervals.",
+                                                        "Test for disparate impact across protected user characteristics.",
+                                                        "Establish a bias incident response process including user remediation procedures."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     },
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/18/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-RC-023",
-                                        "name": "Intellectual Property and Copyright",
+                                    "AIR-RC-023": {
                                         "description": "The MCP Server LLM may reproduce copyrighted content from training data in its outputs.",
                                         "requirements": [
-                                            "Implement output filters to detect and suppress reproduction of copyrighted material.",
-                                            "Ensure model provider contracts include IP indemnification clauses.",
-                                            "Train operators on IP risks associated with AI-generated content."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/18/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Intellectual Property and Copyright",
+                                                    "requirements": [
+                                                        "Implement output filters to detect and suppress reproduction of copyrighted material.",
+                                                        "Ensure model provider contracts include IP indemnification clauses.",
+                                                        "Train operators on IP risks associated with AI-generated content."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     }
-                                ]
+                                }
                             },
                             {
                                 "unique-id": "api-service",
@@ -3075,49 +3217,58 @@ if (isEmptyDatabase && db.architectures.countDocuments() === 0) {
                                         "port": 5432
                                     }
                                 ],
-                                "controls": [
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/17/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-RC-022",
-                                        "name": "Regulatory Compliance and Oversight",
+                                "controls": {
+                                    "AIR-RC-022": {
                                         "description": "The API Service is the enforcement point for regulatory business rules. It must maintain audit trails and support regulatory examination of AI-assisted decisions.",
                                         "requirements": [
-                                            "Maintain an audit log of all MCP Server-originated requests and API Service responses.",
-                                            "Enforce data classification and handling policies at the API Service layer.",
-                                            "Produce decision records for all AI-assisted actions routed through the API Service.",
-                                            "Retain request/response logs for the required regulatory retention period."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/17/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Regulatory Compliance and Oversight",
+                                                    "requirements": [
+                                                        "Maintain an audit log of all MCP Server-originated requests and API Service responses.",
+                                                        "Enforce data classification and handling policies at the API Service layer.",
+                                                        "Produce decision records for all AI-assisted actions routed through the API Service.",
+                                                        "Retain request/response logs for the required regulatory retention period."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     },
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/11/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-OP-019",
-                                        "name": "Data Quality and Drift",
+                                    "AIR-OP-019": {
                                         "description": "The API Service is the data supply layer for the MCP Server RAG pipeline. Data quality issues or staleness here directly degrade AI output accuracy.",
                                         "requirements": [
-                                            "Implement automated data quality checks (accuracy, completeness, timeliness) at the API Service ingestion layer.",
-                                            "Monitor statistical properties of data served to the MCP Server to detect drift.",
-                                            "Define data freshness SLAs per use case and enforce scheduled refresh cycles.",
-                                            "Maintain data lineage records to support auditability of AI model inputs."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/11/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Data Quality and Drift",
+                                                    "requirements": [
+                                                        "Implement automated data quality checks (accuracy, completeness, timeliness) at the API Service ingestion layer.",
+                                                        "Monitor statistical properties of data served to the MCP Server to detect drift.",
+                                                        "Define data freshness SLAs per use case and enforce scheduled refresh cycles.",
+                                                        "Maintain data lineage records to support auditability of AI model inputs."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     },
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/10/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-OP-018",
-                                        "name": "Model Overreach / Expanded Use",
+                                    "AIR-OP-018": {
                                         "description": "The API Service must enforce scope boundaries, rejecting MCP Server requests that exceed the AI system's authorised use cases.",
                                         "requirements": [
-                                            "Validate all incoming MCP Server requests against an approved API action register.",
-                                            "Reject API calls corresponding to unauthorised or out-of-scope AI operations.",
-                                            "Log all scope boundary violations for review by the AI governance function."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/10/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Model Overreach / Expanded Use",
+                                                    "requirements": [
+                                                        "Validate all incoming MCP Server requests against an approved API action register.",
+                                                        "Reject API calls corresponding to unauthorised or out-of-scope AI operations.",
+                                                        "Log all scope boundary violations for review by the AI governance function."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     }
-                                ]
+                                }
                             },
                             {
                                 "unique-id": "database",
@@ -3133,36 +3284,42 @@ if (isEmptyDatabase && db.architectures.countDocuments() === 0) {
                                         "port": 5432
                                     }
                                 ],
-                                "controls": [
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/14/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-SEC-002",
-                                        "name": "Information Leaked to Vector Store",
+                                "controls": {
+                                    "AIR-SEC-002": {
                                         "description": "The Database may function as a vector store for the RAG pipeline. Embeddings can expose sensitive data via inversion or inference attacks without proper security controls.",
                                         "requirements": [
-                                            "Enforce RBAC on the Database, scoping retrieval to the requesting user's authorisation.",
-                                            "Encrypt all data at rest using AES-256 or equivalent approved standard.",
-                                            "Implement comprehensive audit logging for all database queries.",
-                                            "Classify all stored data and enforce classification-based retrieval policies.",
-                                            "Conduct penetration testing targeting embedding inversion and membership inference attacks."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/14/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Information Leaked to Vector Store",
+                                                    "requirements": [
+                                                        "Enforce RBAC on the Database, scoping retrieval to the requesting user's authorisation.",
+                                                        "Encrypt all data at rest using AES-256 or equivalent approved standard.",
+                                                        "Implement comprehensive audit logging for all database queries.",
+                                                        "Classify all stored data and enforce classification-based retrieval policies.",
+                                                        "Conduct penetration testing targeting embedding inversion and membership inference attacks."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     },
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/11/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-OP-019",
-                                        "name": "Data Quality and Drift",
+                                    "AIR-OP-019": {
                                         "description": "The Database is the authoritative source of inference data for the RAG pipeline. Poor quality or stale data stored here propagates directly into AI outputs.",
                                         "requirements": [
-                                            "Enforce data quality standards at write time including schema validation and completeness checks.",
-                                            "Implement scheduled data freshness reviews and automated stale-data flagging.",
-                                            "Maintain data lineage metadata for all records used in AI inference pipelines."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/11/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Data Quality and Drift",
+                                                    "requirements": [
+                                                        "Enforce data quality standards at write time including schema validation and completeness checks.",
+                                                        "Implement scheduled data freshness reviews and automated stale-data flagging.",
+                                                        "Maintain data lineage metadata for all records used in AI inference pipelines."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     }
-                                ]
+                                }
                             }
                         ],
                         "relationships": [
@@ -3183,35 +3340,41 @@ if (isEmptyDatabase && db.architectures.countDocuments() === 0) {
                                     }
                                 },
                                 "protocol": "HTTPS",
-                                "controls": [
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/15/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-SEC-010",
-                                        "name": "Prompt Injection",
+                                "controls": {
+                                    "AIR-SEC-010": {
                                         "description": "This channel carries untrusted user input directly into the AI system — the highest-risk prompt injection vector. Input must be validated and firewall-inspected before any content reaches the LLM.",
                                         "requirements": [
-                                            "Enforce TLS 1.2+ on the User-to-MCP channel.",
-                                            "Apply AI firewall inspection on all user messages before LLM processing.",
-                                            "Rate-limit user requests to prevent flooding or token-exhaustion attacks.",
-                                            "Authenticate and authorise all user sessions before granting MCP Server access."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/15/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Prompt Injection",
+                                                    "requirements": [
+                                                        "Enforce TLS 1.2+ on the User-to-MCP channel.",
+                                                        "Apply AI firewall inspection on all user messages before LLM processing.",
+                                                        "Rate-limit user requests to prevent flooding or token-exhaustion attacks.",
+                                                        "Authenticate and authorise all user sessions before granting MCP Server access."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     },
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/13/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-OP-028",
-                                        "name": "Multi-Agent Trust Boundary Violations",
+                                    "AIR-OP-028": {
                                         "description": "The User-to-MCP boundary is an external trust boundary. The MCP Server must treat all inbound user messages as untrusted and enforce strict session isolation.",
                                         "requirements": [
-                                            "Treat all user-supplied input as untrusted at the MCP Server ingress.",
-                                            "Enforce strict context isolation so one user's session cannot influence another's agent context.",
-                                            "Implement session-level sandboxing to limit blast radius of any injected instruction."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/13/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Multi-Agent Trust Boundary Violations",
+                                                    "requirements": [
+                                                        "Treat all user-supplied input as untrusted at the MCP Server ingress.",
+                                                        "Enforce strict context isolation so one user's session cannot influence another's agent context.",
+                                                        "Implement session-level sandboxing to limit blast radius of any injected instruction."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     }
-                                ]
+                                }
                             },
                             {
                                 "unique-id": "mcp-to-api",
@@ -3230,36 +3393,42 @@ if (isEmptyDatabase && db.architectures.countDocuments() === 0) {
                                     }
                                 },
                                 "protocol": "HTTPS",
-                                "controls": [
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/16/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-SEC-024",
-                                        "name": "Agent Action Authorization Bypass",
+                                "controls": {
+                                    "AIR-SEC-024": {
                                         "description": "This channel carries AI agent tool calls from the MCP Server to the API Service. Injected instructions could invoke unauthorised operations without enforcement here.",
                                         "requirements": [
-                                            "Authenticate all MCP Server requests to the API Service using short-lived scoped credentials (mTLS or signed tokens).",
-                                            "Enforce least-privilege: MCP Server credentials must only permit specifically required API operations.",
-                                            "The API Service must validate each inbound request against the authorised action policy before execution.",
-                                            "Require human approval for high-risk or irreversible API operations triggered via the MCP Server.",
-                                            "Log all calls on this channel with full request context and authorisation outcome."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/16/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Agent Action Authorization Bypass",
+                                                    "requirements": [
+                                                        "Authenticate all MCP Server requests to the API Service using short-lived scoped credentials (mTLS or signed tokens).",
+                                                        "Enforce least-privilege: MCP Server credentials must only permit specifically required API operations.",
+                                                        "The API Service must validate each inbound request against the authorised action policy before execution.",
+                                                        "Require human approval for high-risk or irreversible API operations triggered via the MCP Server.",
+                                                        "Log all calls on this channel with full request context and authorisation outcome."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     },
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/13/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-OP-028",
-                                        "name": "Multi-Agent Trust Boundary Violations",
+                                    "AIR-OP-028": {
                                         "description": "This channel crosses the internal trust boundary between AI orchestration (MCP Server) and the data/logic layer (API Service). MCP Server compromise must not propagate unchecked into the API Service.",
                                         "requirements": [
-                                            "Enforce mutual TLS (mTLS) on the MCP-to-API channel.",
-                                            "The API Service must independently validate request authorisation — not blindly trust MCP Server-supplied context.",
-                                            "Implement circuit breakers to halt MCP Server API calls during detected anomalies or security incidents."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/13/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Multi-Agent Trust Boundary Violations",
+                                                    "requirements": [
+                                                        "Enforce mutual TLS (mTLS) on the MCP-to-API channel.",
+                                                        "The API Service must independently validate request authorisation — not blindly trust MCP Server-supplied context.",
+                                                        "Implement circuit breakers to halt MCP Server API calls during detected anomalies or security incidents."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     }
-                                ]
+                                }
                             },
                             {
                                 "unique-id": "api-to-db",
@@ -3278,35 +3447,41 @@ if (isEmptyDatabase && db.architectures.countDocuments() === 0) {
                                     }
                                 },
                                 "protocol": "TCP",
-                                "controls": [
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/14/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-SEC-002",
-                                        "name": "Information Leaked to Vector Store",
+                                "controls": {
+                                    "AIR-SEC-002": {
                                         "description": "This channel carries sensitive embedding queries and raw data between the API Service and the Database. Data in transit must be encrypted and access strictly scoped.",
                                         "requirements": [
-                                            "Enforce TLS encryption on the API Service-to-Database connection.",
-                                            "Use parameterised queries to prevent SQL and vector injection attacks.",
-                                            "Scope database credentials to the minimum required tables and operations.",
-                                            "Propagate and audit user context on all data retrieval operations on this channel."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/14/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Information Leaked to Vector Store",
+                                                    "requirements": [
+                                                        "Enforce TLS encryption on the API Service-to-Database connection.",
+                                                        "Use parameterised queries to prevent SQL and vector injection attacks.",
+                                                        "Scope database credentials to the minimum required tables and operations.",
+                                                        "Propagate and audit user context on all data retrieval operations on this channel."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     },
-                                    {
-                                        "control-requirement": {
-                                            "$ref": "/calm/domains/ai-governance/controls/11/versions/1-0-0"
-                                        },
-                                        "control-id": "AIR-OP-019",
-                                        "name": "Data Quality and Drift",
+                                    "AIR-OP-019": {
                                         "description": "Data flowing from the Database through this channel feeds the MCP Server RAG pipeline. Stale or degraded data directly impacts AI output accuracy.",
                                         "requirements": [
-                                            "Implement query-time data freshness checks before returning data to the API Service.",
-                                            "Filter records failing quality thresholds before inclusion in RAG context.",
-                                            "Monitor query patterns for anomalies indicating data drift or unexpected schema changes."
+                                            {
+                                                "requirement-url": "/api/calm/domains/ai-governance/controls/11/requirement/versions/1.0.0",
+                                                "config": {
+                                                    "name": "Data Quality and Drift",
+                                                    "requirements": [
+                                                        "Implement query-time data freshness checks before returning data to the API Service.",
+                                                        "Filter records failing quality thresholds before inclusion in RAG context.",
+                                                        "Monitor query patterns for anomalies indicating data drift or unexpected schema changes."
+                                                    ]
+                                                }
+                                            }
                                         ]
                                     }
-                                ]
+                                }
                             }
                         ]
                     }
@@ -6659,161 +6834,100 @@ if (isEmptyDatabase && db.adrs.countDocuments() === 0) {
 }
 
 logSection("Decorators");
+// One document per decorator (ADR 0020). decoratorDocument() copies `type` and `target` to the
+// top level for the (namespace, target, type) index. Keep `decoratorId: NumberInt(<n>)` literal in
+// each entry: scripts/validate-mongo-seed-counters.js reads the seeded IDs from that text.
+const DEPLOYMENT_STANDARD = "https://calm.finos.org/standards/deployment/1.0/deployment.decorator.standard.json";
+const FINOS_ARCHITECTURE_1 = "/calm/namespaces/finos/architectures/1/versions/1-0-0";
+const WORKSHOP_ARCHITECTURE_2 = "/calm/namespaces/workshop/architectures/2/versions/1-0-0";
+
+function decoratorDocument(key, decorator) {
+    return Object.assign({}, key, { type: decorator.type, target: decorator.target, decorator: decorator });
+}
+
 if (db.decorators.countDocuments() === 0) {
     db.decorators.insertMany([
-        {
-            namespace: "finos",
-            decorators: [
-                {
-                    decoratorId: NumberInt(1),
-                    decorator: {
-                        "$schema": "https://calm.finos.org/draft/2026-03/standards/deployment/deployment.decorator.schema.json",
-                        "unique-id": "finos-architecture-1-deployment",
-                        "type": "deployment",
-                        "target": [
-                            "/calm/namespaces/finos/architectures/1/versions/1-0-0"
-                        ],
-                        "target-type": [
-                            "architecture"
-                        ],
-                        "applies-to": [
-                            "example-node"
-                        ],
-                        "data": {
-                            "start-time": "2026-02-23T10:00:00Z",
-                            "end-time": "2026-02-23T10:05:30Z",
-                            "status": "completed",
-                            "observability": "https://grafana.example.com/d/finos-architecture-1",
-                            "deployment-url": "https://jenkins.example.com/job/finos-architecture/123/",
-                            "notes": "Production deployment of FINOS Architecture 1 with baseline configuration"
-                        }
-                    }
-                },
-                {
-                    decoratorId: NumberInt(2),
-                    decorator: {
-                        "$schema": "https://calm.finos.org/draft/2026-03/standards/deployment/deployment.decorator.schema.json",
-                        "unique-id": "finos-architecture-1-deployment-v2",
-                        "type": "deployment",
-                        "target": [
-                            "/calm/namespaces/finos/architectures/1/versions/1-0-0"
-                        ],
-                        "target-type": [
-                            "architecture"
-                        ],
-                        "applies-to": [
-                            "example-node"
-                        ],
-                        "data": {
-                            "start-time": "2026-03-04T15:00:00Z",
-                            "end-time": "2026-03-04T15:08:15Z",
-                            "status": "failed",
-                            "notes": "Second production deployment failed during canary rollout because of a configuration regression"
-                        }
-                    }
-                },
-                {
-                    decoratorId: NumberInt(3),
-                    decorator: {
-                        "$schema": "https://calm.finos.org/draft/2026-03/standards/deployment/deployment.decorator.schema.json",
-                        "unique-id": "finos-architecture-1-deployment-v3",
-                        "type": "deployment",
-                        "target": [
-                            "/calm/namespaces/finos/architectures/1/versions/1-0-0"
-                        ],
-                        "target-type": [
-                            "architecture"
-                        ],
-                        "applies-to": [
-                            "example-node"
-                        ],
-                        "data": {
-                            "start-time": "2026-03-10T11:20:00Z",
-                            "status": "in-progress",
-                            "helm-chart-version": "finos-architecture-service-2.4.1",
-                            "namespace": "finos-prod-core",
-                            "deployment-url": "https://argocd.example.com/applications/finos-architecture",
-                            "notes": "Third production deployment is currently rolling out with updated Helm chart values"
-                        }
-                    }
-                },
-                {
-                    decoratorId: NumberInt(4),
-                    decorator: {
-                        "$schema": "https://calm.finos.org/draft/2026-03/standards/deployment/deployment.decorator.schema.json",
-                        "unique-id": "finos-pattern-1-deployment",
-                        "type": "deployment",
-                        "target": [
-                            "/calm/namespaces/finos/patterns/1/versions/1-0-0"
-                        ],
-                        "target-type": [
-                            "pattern"
-                        ],
-                        "applies-to": [
-                            "node-a", "relationship-x"
-                        ],
-                        "data": {
-                            "start-time": "2026-02-15T09:30:00Z",
-                            "end-time": "2026-02-15T09:35:20Z",
-                            "status": "completed",
-                            "deployment-url": "https://github.com/finos/actions/runs/987654321",
-                            "notes": "Pattern deployment via GitHub Actions"
-                        }
-                    }
-                }
-            ]
-        },
-        {
-            namespace: "workshop",
-            decorators: [
-                {
-                    decoratorId: NumberInt(1),
-                    decorator: {
-                        "$schema": "https://calm.finos.org/draft/2026-03/standards/deployment/deployment.decorator.schema.json",
-                        "unique-id": "workshop-conference-deployment",
-                        "type": "deployment",
-                        "target": [
-                            "/calm/namespaces/workshop/architectures/2/versions/1-0-0"
-                        ],
-                        "target-type": [
-                            "architecture"
-                        ],
-                        "applies-to": [
-                            "conference-website",
-                            "load-balancer"
-                        ],
-                        "data": {
-                            "start-time": "2026-03-01T14:30:00Z",
-                            "end-time": "2026-03-01T14:35:45Z",
-                            "status": "completed",
-                            "deployment-url": "https://vercel.com/workshop/deployments/abc123xyz",
-                            "notes": "Workshop conference system deployment via Vercel"
-                        }
-                    }
-                },
-                {
-                    decoratorId: NumberInt(2),
-                    decorator: {
-                        "$schema": "https://calm.finos.org/draft/2026-03/standards/observability/observability.decorator.schema.json",
-                        "unique-id": "workshop-conference-monitoring",
-                        "type": "observability",
-                        "target": [
-                            "/calm/namespaces/workshop/architectures/2/versions/1-0-0"
-                        ],
-                        "target-type": [
-                            "architecture"
-                        ],
-                        "applies-to": [
-                            "conference-website"
-                        ],
-                        "data": {
-                            "dashboard-url": "https://datadog.example.com/dashboard/workshop-conference",
-                            "notes": "Monitoring dashboard for workshop conference system"
-                        }
-                    }
-                }
-            ]
-        }
+
+        // ── finos ─────────────────────────────────────────────────────────────────
+
+        decoratorDocument({ namespace: "finos", decoratorId: NumberInt(1) }, {
+            "$schema":     DEPLOYMENT_STANDARD,
+            "unique-id":   "finos-architecture-1-deployment",
+            "type":        "deployment",
+            "target":      [FINOS_ARCHITECTURE_1],
+            "target-type": ["architecture"],
+            "applies-to":  ["example-node"],
+            "data": {
+                "start-time":     "2026-02-23T10:00:00Z",
+                "end-time":       "2026-02-23T10:05:30Z",
+                "status":         "completed",
+                "observability":  "https://grafana.example.com/d/finos-architecture-1",
+                "deployment-url": "https://jenkins.example.com/job/finos-architecture/123/",
+                "notes":          "Production deployment of FINOS Architecture 1 with baseline configuration"
+            }
+        }),
+
+        decoratorDocument({ namespace: "finos", decoratorId: NumberInt(2) }, {
+            "$schema":     DEPLOYMENT_STANDARD,
+            "unique-id":   "finos-architecture-1-deployment-v2",
+            "type":        "deployment",
+            "target":      [FINOS_ARCHITECTURE_1],
+            "target-type": ["architecture"],
+            "applies-to":  ["example-node"],
+            "data": {
+                "start-time": "2026-03-04T15:00:00Z",
+                "end-time":   "2026-03-04T15:08:15Z",
+                "status":     "failed",
+                "notes":      "Second production deployment failed during canary rollout because of a configuration regression"
+            }
+        }),
+
+        decoratorDocument({ namespace: "finos", decoratorId: NumberInt(3) }, {
+            "$schema":     DEPLOYMENT_STANDARD,
+            "unique-id":   "finos-architecture-1-deployment-v3",
+            "type":        "deployment",
+            "target":      [FINOS_ARCHITECTURE_1],
+            "target-type": ["architecture"],
+            "applies-to":  ["example-node"],
+            "data": {
+                "start-time":         "2026-03-10T11:20:00Z",
+                "status":             "in-progress",
+                "helm-chart-version": "finos-architecture-service-2.4.1",
+                "namespace":          "finos-prod-core",
+                "deployment-url":     "https://argocd.example.com/applications/finos-architecture",
+                "notes":              "Third production deployment is currently rolling out with updated Helm chart values"
+            }
+        }),
+
+        // ── workshop ──────────────────────────────────────────────────────────────
+
+        decoratorDocument({ namespace: "workshop", decoratorId: NumberInt(1) }, {
+            "$schema":     DEPLOYMENT_STANDARD,
+            "unique-id":   "workshop-conference-deployment",
+            "type":        "deployment",
+            "target":      [WORKSHOP_ARCHITECTURE_2],
+            "target-type": ["architecture"],
+            "applies-to":  ["conference-website", "load-balancer"],
+            "data": {
+                "start-time":     "2026-03-01T14:30:00Z",
+                "end-time":       "2026-03-01T14:35:45Z",
+                "status":         "completed",
+                "deployment-url": "https://vercel.com/workshop/deployments/abc123xyz",
+                "notes":          "Workshop conference system deployment via Vercel"
+            }
+        }),
+
+        decoratorDocument({ namespace: "workshop", decoratorId: NumberInt(2) }, {
+            "unique-id":   "workshop-conference-monitoring",
+            "type":        "observability",
+            "target":      [WORKSHOP_ARCHITECTURE_2],
+            "target-type": ["architecture"],
+            "applies-to":  ["conference-website"],
+            "data": {
+                "dashboard-url": "https://datadog.example.com/dashboard/workshop-conference",
+                "notes":         "Monitoring dashboard for workshop conference system"
+            }
+        })
     ]);
     logSuccess("Initialized decorators for finos and workshop namespaces");
 } else {

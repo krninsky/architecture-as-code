@@ -99,11 +99,52 @@ describe('useNamespaceTree', () => {
         expect(JSON.parse(storage.getItem(COLLAPSED_KEY)!)).toEqual([]);
     });
 
+    it('keeps an ancestor collapsed by the user after the navigation that revealed it', () => {
+        const storage = createMemoryStorage();
+        const { result, rerender } = renderHook(
+            ({ activeNamespace }) => useNamespaceTree({ namespaceCounts, needle: '', activeNamespace, storage }),
+            { initialProps: { activeNamespace: 'finos.calm' as string | undefined } }
+        );
+
+        act(() => result.current.toggleCollapsed('finos'));
+        rerender({ activeNamespace: 'finos.calm' });
+        expect(result.current.rows.map((r) => r.node.path)).toEqual(['finos', 'traderx']);
+    });
+
     it('does not clear the saved collapsed set while namespaceCounts is still empty (loading window)', () => {
         const storage = createMemoryStorage();
         storage.setItem(COLLAPSED_KEY, JSON.stringify(['finos']));
 
         renderHook(() => useNamespaceTree({ namespaceCounts: [], needle: '', storage }));
         expect(JSON.parse(storage.getItem(COLLAPSED_KEY)!)).toEqual(['finos']);
+    });
+
+    it('shows only namespaces that canEdit accepts, with their ancestors', () => {
+        const counts = [nc('a', 1), nc('a.b', 1), nc('a.c', 1), nc('z', 1)];
+        const { result } = renderHook(() =>
+            useNamespaceTree({ namespaceCounts: counts, needle: '', canEdit: (p) => p === 'a.c', storage: createMemoryStorage() })
+        );
+        expect(result.current.filtering).toBe(true);
+        expect(result.current.rows.map((r) => r.node.path)).toEqual(['a', 'a.c']);
+    });
+
+    it('requires a row to match both the needle and canEdit', () => {
+        const counts = [nc('a', 1), nc('a.b', 1), nc('a.c', 1)];
+        const { result } = renderHook(() =>
+            useNamespaceTree({ namespaceCounts: counts, needle: 'b', canEdit: (p) => p === 'a.c', storage: createMemoryStorage() })
+        );
+        expect(result.current.rows).toEqual([]);
+    });
+
+    it('does not show a grouping-only ancestor on its own when canEdit accepts its path', () => {
+        const { result } = renderHook(() =>
+            useNamespaceTree({
+                namespaceCounts: [nc('platform.payments', 1)],
+                needle: '',
+                canEdit: (p) => p === 'platform',
+                storage: createMemoryStorage(),
+            })
+        );
+        expect(result.current.rows).toEqual([]);
     });
 });

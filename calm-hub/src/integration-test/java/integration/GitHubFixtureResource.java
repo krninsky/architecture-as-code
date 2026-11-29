@@ -19,7 +19,7 @@ import java.util.Map;
  * {@link IntegrationTestGithubProfile} for how these feed calm.github.namespaces, and
  * GitHubUserAccessDomainReadIntegration for what this fixture is proving.
  *
- * <p>"finos-repo" also carries a {@code building-blocks/rate-limit-policy.json} file -
+ * <p>"finos-repo" also carries a {@code standard-nodes/rate-limit-policy.json} file -
  * see {@link GitHubReworkBehaviorIntegration} for what that proves (the Building
  * Block-to-Standard alias, and the "latest" removal, end to end against a real local clone
  * rather than a mock). Each repo also carries one {@code standards/searchable-*.json} file so
@@ -38,10 +38,18 @@ public class GitHubFixtureResource implements QuarkusTestResourceLifecycleManage
             originRoot = Files.createTempDirectory("calm-github-it-origin");
             cloneDirectory = Files.createTempDirectory("calm-github-it-clones");
 
-            createRepo(originRoot.resolve("finos-repo.git"), Map.of(
-                    "controls/security/access-control.json", "{}",
-                    "building-blocks/rate-limit-policy.json", "{\"name\":\"Rate Limit Policy\"}",
-                    "standards/searchable-standard.json", "{\"name\":\"Searchable Standard\"}"
+            createRepo(originRoot.resolve("finos-repo.git"), Map.ofEntries(
+                    Map.entry("controls/security/access-control.json", "{}"),
+                    Map.entry("standard-nodes/rate-limit-policy.json", "{\"name\":\"Rate Limit Policy\"}"),
+                    Map.entry("standards/searchable-standard.json", "{\"name\":\"Searchable Standard\"}"),
+                    Map.entry("architectures/api.json", "{\"unique-id\":\"api\"}"),
+                    Map.entry("flows/payments.json", "{\"unique-id\":\"payments\"}"),
+                    Map.entry("timelines/roadmap.json", "{\"unique-id\":\"roadmap\"}"),
+                    Map.entry("timelines/team/roadmap.json", "{\"unique-id\":\"team-roadmap\"}"),
+                    Map.entry("patterns/foo.json", "{\"unique-id\":\"foo\"}"),
+                    Map.entry("patterns/foo.dev.json", "{\"unique-id\":\"foo-dev\"}"),
+                    Map.entry("conventions/c4-mapping/team-a/acme.json", "{\"unique-id\":\"acme\",\"node-types\":{}}"),
+                    Map.entry("conventions/c4-mapping/team-b/acme.json", "{\"unique-id\":\"acme\",\"node-types\":{}}")
             ));
             createRepo(originRoot.resolve("other-repo.git"), Map.of(
                     "controls/finance/other-control.json", "{}",

@@ -24,16 +24,16 @@
 #   GET    /api/calm/namespaces/finos.calm/standards         -> 200 + body contains "name"
 #   GET    /api/calm/namespaces/finos.calm/interfaces        -> 200 + body contains "name"
 #   GET    /api/calm/domains/counts                          -> 200 + body contains "controlCount","finos-ai-governance"
-#   GET    /api/calm/domains/finos-ai-governance/controls    -> 200 + body contains "id":1,"AIR-OP-004
+#   GET    /api/calm/domains/finos-ai-governance/controls    -> 200 + body contains "id":"1","AIR-OP-004
 #   GET    /api/calm/namespaces/workshop/patterns            -> 200 + body contains "Conference Signup Pattern"
 #   GET    /api/calm/namespaces/workshop/architectures       -> 200 + body contains "name","description"
 #   GET    /api/calm/namespaces/finos.traderx/architectures  -> 200 + body contains "name"
 #   GET    /api/calm/namespaces/finos.fluxnova/architectures -> 200 + body contains all six "FluxNova: *" names
-#   GET    /calm/namespaces/finos.fluxnova/architectures/fluxnova-platform/versions/1.0.0 -> 200 (slug mapping)
+#   GET    /calm/namespaces/finos.fluxnova/architectures/fluxnova-platform/versions/1.0.0 -> 200 (slug mapping) + body contains "$id":"https://hub.calm.finos.org/..."
 #   GET    /api/calm/domains/finos-sdlc-common-controls/controls -> 200 + body contains "sdlc-prev-001-code-review"
-#   GET    /calm/namespaces/finos.sdlc-common-controls/standards/sdlc-control-requirement/versions/1.0.0 -> 200
-#   GET    /calm/namespaces/finos.agentic-sdlc/standards/governed-node/versions/1.0.0 -> 200 (slug mapping)
-#   GET    /calm/namespaces/finos.agentic-sdlc/patterns/governed-service/versions/1.0.0 -> 200 (slug mapping)
+#   GET    /calm/namespaces/finos.sdlc-common-controls/standards/sdlc-control-requirement/versions/1.0.0 -> 200 + body contains "$id":"https://hub.calm.finos.org/..."
+#   GET    /calm/schemas                                    -> 200 + body contains "release/1.3"
+#   GET    /calm/schemas/release%2F1.3/meta/calm.json       -> 200 + body contains "$id":"https://calm.finos.org/release/1.3/meta/calm.json"
 #   Conference Signup Pattern: versions list contains "1.0.0" and "2.0.0" (uses jq)
 #   GET    /calm/search?q=conference                        -> 200 + body contains "architectures","Conference Signup Pattern"
 #   POST   /api/calm/namespaces                             -> 405  (blocked by ReadOnlyRequestFilter)
@@ -169,7 +169,7 @@ if [[ "${MODE}" == "readonly" ]]; then
     # equivalent coverage: the curated seed creates no control configurations,
     # so there is no populated body to assert against.)
     assert GET /api/calm/domains/finos-ai-governance/controls 200
-    assert_body_contains GET /api/calm/domains/finos-ai-governance/controls '"id":1'
+    assert_body_contains GET /api/calm/domains/finos-ai-governance/controls '"id":"1"'
     assert_body_contains GET /api/calm/domains/finos-ai-governance/controls '"AIR-OP-004'
 
     # workshop — patterns and architectures must be present with populated payloads
@@ -194,19 +194,26 @@ if [[ "${MODE}" == "readonly" ]]; then
         '"FluxNova: AI Agent Orchestration"'
 
     # Slug mappings must be baked into the read-only image (the fluxnova seeds go
-    # through the name-based API): resolve one architecture by its customId.
-    assert GET /calm/namespaces/finos.fluxnova/architectures/fluxnova-platform/versions/1.0.0 200
+    # through the name-based API): resolve one architecture by its customId. The
+    # image sets CALM_HUB_BASE_URL, so the served $id must use the public URL.
+    assert_body_contains_all GET /calm/namespaces/finos.fluxnova/architectures/fluxnova-platform/versions/1.0.0 \
+        '"$id":"https://hub.calm.finos.org/calm/namespaces/finos.fluxnova/architectures/fluxnova-platform/versions/1.0.0"'
 
-    # The SDLC Common Controls Catalog: its control domain, the Standard its documents declare, and the
-    # Agentic SDLC Blueprint's pattern and Standard that enforce it (all seeded from calm-hub/mongo/).
+    # The SDLC Common Controls Catalog: its control domain and the Standard its documents declare (both seeded
+    # from calm-hub/mongo/).
     assert_body_contains_all GET /api/calm/domains/finos-sdlc-common-controls/controls '"sdlc-prev-001-code-review"'
-    assert GET /calm/namespaces/finos.sdlc-common-controls/standards/sdlc-control-requirement/versions/1.0.0 200
-    assert GET /calm/namespaces/finos.agentic-sdlc/standards/governed-node/versions/1.0.0 200
-    assert GET /calm/namespaces/finos.agentic-sdlc/patterns/governed-service/versions/1.0.0 200
+    assert_body_contains_all GET /calm/namespaces/finos.sdlc-common-controls/standards/sdlc-control-requirement/versions/1.0.0 \
+        '"$id":"https://hub.calm.finos.org/calm/namespaces/finos.sdlc-common-controls/standards/sdlc-control-requirement/versions/1.0.0"'
+
+    # Released meta-schemas. They hold Boolean and BigDecimal values, which the native
+    # read path deserializes only when serialization-config.json registers them.
+    assert_body_contains_all GET /calm/schemas '"release/1.3"'
+    assert_body_contains_all GET /calm/schemas/release%2F1.3/meta/calm.json \
+        '"$id":"https://calm.finos.org/release/1.3/meta/calm.json"'
 
     # Conference Signup Pattern must have both v1.0.0 (always seeded) and v2.0.0
     # (only seeds when post_pattern_version sends the correct {name,patternJson} envelope).
-    # Requires jq to extract the numeric pattern id from the summary response.
+    # Requires jq to extract the pattern id (a string) from the summary response.
     conf_pattern_id=$(curl -s "${BASE_URL}/api/calm/namespaces/workshop/patterns" \
         | jq -r '.values[] | select(.name == "Conference Signup Pattern") | .id // empty' 2>/dev/null || true)
     if [[ -z "$conf_pattern_id" ]]; then

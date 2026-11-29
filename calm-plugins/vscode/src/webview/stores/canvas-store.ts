@@ -34,8 +34,10 @@ export interface CanvasState {
     panelWidth: number;
     expandControlKey: string | null;
     documentControls: Record<string, unknown>;
+    copiesLimited: boolean;
     standardNodes: unknown[];
     loadedPatterns: unknown[];
+    hubLoading: boolean;
     packRevision: number;
     availableUpdates: UpdateInfo[];
 
@@ -53,7 +55,7 @@ export interface CanvasState {
     resetDrill: () => void;
     setPanelWidth: (width: number) => void;
     setExpandControlKey: (key: string | null) => void;
-    setAvailableUpdates: (updates: UpdateInfo[]) => void;
+    setHubLoading: (loading: boolean) => void;
 }
 
 export const useCanvasStore = create<CanvasState>((set) => ({
@@ -69,8 +71,10 @@ export const useCanvasStore = create<CanvasState>((set) => ({
     panelWidth: 280,
     expandControlKey: null,
     documentControls: {},
+    copiesLimited: false,
     standardNodes: [],
     loadedPatterns: [],
+    hubLoading: false,
     packRevision: 0,
     availableUpdates: [],
 
@@ -89,5 +93,5 @@ export const useCanvasStore = create<CanvasState>((set) => ({
     resetDrill: () => set({ drillStack: [], readonlyMode: false }),
     setPanelWidth: (width) => set({ panelWidth: width }),
     setExpandControlKey: (key) => set({ expandControlKey: key }),
-    setAvailableUpdates: (updates) => set({ availableUpdates: updates }),
+    setHubLoading: (loading) => set({ hubLoading: loading }),
 }));

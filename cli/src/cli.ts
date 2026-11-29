@@ -3,6 +3,7 @@ import { Option, Command } from 'commander';
 import { version } from '../package.json';
 import { promptUserForOptions, loadChoicesFromInput } from './command-helpers/generate-options';
 import path from 'path';
+import { readFile } from 'fs/promises';
 import { parseDocumentLoaderConfig } from './document-loader-config';
 import { setupWorkspaceCommands } from './command-helpers/workspace/commands';
 import * as cliConfig from './cli-config';
@@ -13,6 +14,8 @@ import {
     PushOptions,
     PullOptions,
     runCreateNamespace,
+    runCreateMyNamespace,
+    runWhoami,
     runListArchitectures,
     runListNamespaces,
     runListPatterns,
@@ -29,6 +32,9 @@ import {
     runPushFlow,
     runPullFlow,
     runListFlows,
+    runPushTimeline,
+    runPullTimeline,
+    runListTimelines,
     CreateDomainOptions,
     ListDomainsOptions,
     PushControlOptions,
@@ -44,6 +50,15 @@ import {
     runListControls,
     runListControlConfigurations,
     ListOptions,
+    runListExtensions,
+    runDescribeExtension,
+    runExtensionCommand,
+    PushConventionOptions,
+    PullConventionOptions,
+    ListConventionsOptions,
+    runPushConvention,
+    runPullConvention,
+    runListConventions,
 } from './command-helpers/hub-commands';
 import type { ResourceChangeType } from '@finos/calm-shared';
 
@@ -74,7 +89,7 @@ const CLEAR_OUTPUT_DIRECTORY_OPTION = '--clear-output-directory';
 // init-ai command options
 const AI_DIRECTORY_OPTION = '-d, --directory <path>';
 const AI_PROVIDER_OPTION = '-p, --provider <provider>';
-const AI_PROVIDER_CHOICES = ['copilot', 'kiro', 'claude', 'codex'];
+const AI_PROVIDER_CHOICES = ['copilot', 'kiro', 'claude', 'codex', 'bob', 'opencode'];
 
 // Hub command options
 const NAMESPACE_OPTION = '--namespace <namespace>';
@@ -132,7 +147,7 @@ Validation requires:
         .option(TIMELINE_OPTION, 'Path to the timeline file to validate. May be a file path or a URL.')
         .option(SCHEMAS_OPTION, 'Path to the directory containing the meta schemas to use.', CALM_META_SCHEMA_DIRECTORY)
         .option(CALMHUB_URL_OPTION, 'URL to CALMHub instance')
-        .option(ASSETS_PATH_OPTION, 'Local path to CALM assets directory for resolving detailed-architecture CURIEs without a Hub')
+        .option(ASSETS_PATH_OPTION, 'Local path to CALM assets directory for resolving CURIEs without a Hub')
         .option(URL_MAPPING_OPTION, 'Path to mapping file which maps URLs to local paths')
         .option(STRICT_OPTION, 'When run in strict mode, the CLI will fail if any warnings are reported.', false)
         .addOption(
@@ -206,7 +221,10 @@ Validation requires:
                 localDirectory,
                 mode,
                 false,
-                options.clearOutputDirectory
+                options.clearOutputDirectory,
+                false,
+                undefined,
+                buildDocumentLoader(await parseDocumentLoaderConfig({ verbose: options.verbose }))
             );
 
             await processor.processTemplate();
@@ -222,6 +240,7 @@ Validation requires:
         .option(TEMPLATE_DIR_OPTION, 'Path to a directory of .hbs/.md templates')
         .option(URL_MAPPING_OPTION, 'Path to mapping file which maps URLs to local paths')
         .option('--scaffold', 'Copy template files without processing (for customization/live docify)', false)
+        .option('--c4-mapping <file|url>', 'C4 mapping for c4-diagram widgets. Defaults to c4.mapping in .calm-workspace/config.json, then the CALM Hub namespace default, then the default mapping')
         .addOption(new Option('--export-diagrams <format>',
             'Render mermaid diagrams to image files using a local Chromium-based browser ' +
             '(adds roughly 10-40s depending on diagram count)').choices(['svg', 'png']))
@@ -232,7 +251,7 @@ Validation requires:
             'Increase this for large/complex diagrams that time out during rendering.')
         .option(VERBOSE_OPTION, 'Enable verbose logging.', false)
         .action(async (options) => {
-            const { Docifier } = await import('@finos/calm-shared');
+            const { Docifier, setC4Mapping } = await import('@finos/calm-shared');
 
             if (options.verbose) {
                 process.env.DEBUG = 'true';
@@ -283,6 +302,31 @@ Validation requires:
                 templatePath = options.templateDir;
             }
 
+            const { getUrlToLocalFileMap } = await import('./command-helpers/template');
+            const documentLoaderOptions = await parseDocumentLoaderConfig(
+                { verbose: options.verbose },
+                getUrlToLocalFileMap(options.urlToLocalFileMapping)
+            );
+            const documentLoader = buildDocumentLoader(documentLoaderOptions);
+            try {
+                const { loadDocifyC4Mapping } = await import('./command-helpers/c4-mapping');
+                const { loadWorkspaceConfig } = await import('./command-helpers/workspace/config');
+                const { findProjectRoot } = await import('./workspace-resolver');
+                const workspaceRoot = findProjectRoot(process.cwd());
+                const c4 = await loadDocifyC4Mapping({
+                    flag: options.c4Mapping,
+                    workspaceMapping: (await loadWorkspaceConfig(workspaceRoot)).c4.mapping,
+                    workspaceRoot,
+                    readArchitecture: async () => JSON.parse(await readFile(options.architecture, 'utf8')),
+                    hub: { calmHubUrl: documentLoaderOptions.calmHubUrl, authPlugin: documentLoaderOptions.authPlugin },
+                }, documentLoader);
+                if (c4) console.log(`ℹ️ C4 mapping ${c4.mapping['unique-id']} from ${c4.from}`);
+                setC4Mapping(c4?.mapping);
+            } catch (err) {
+                console.error(`❌ Cannot load the C4 mapping: ${err instanceof Error ? err.message : String(err)}`);
+                process.exit(1);
+            }
+
             const docifier = new Docifier(
                 docifyMode,
                 options.architecture,
@@ -294,7 +338,8 @@ Validation requires:
                 options.scaffold,
                 options.exportDiagrams as DiagramExportFormat | undefined,
                 options.browserPath,
-                diagramRenderTimeoutMs
+                diagramRenderTimeoutMs,
+                documentLoader
             );
 
             await docifier.docify();
@@ -612,6 +657,28 @@ Example:
         });
 
     hubPushCmd
+        .command('timeline <timeline-file>')
+        .description('Push a CALM timeline file to CALM Hub. $id of document must contain a full document ID including namespace, type, mapping slug and version.')
+        .option(NAME_OPTION, 'Name for the timeline in CALM Hub; overrides `title` field if set.')
+        .option(DESCRIPTION_OPTION, 'Description for the timeline; overrides `description` field if set.')
+        .option(CALMHUB_URL_OPTION, 'URL to CALMHub instance')
+        .addOption(hubOutputOption)
+        .addOption(hubVersionBumpOption)
+        .addOption(hubFailIfModifiedOption)
+        .action(async (timelineFile, options) => {
+            const pushTimelineOptions: PushOptions = {
+                calmHubOptions: { calmHubUrl: options.calmHubUrl },
+                name: options.name,
+                description: options.description,
+                file: timelineFile,
+                format: options.format,
+                changeType: options.changeType.toUpperCase() as ResourceChangeType,
+                failIfModified: options.failIfModified
+            };
+            await runPushTimeline(pushTimelineOptions);
+        });
+
+    hubPushCmd
         .command('control-requirement <requirement-file>')
         .description('Push a control requirement version to CALM Hub. $id of document must contain a full control requirement document ID including domain, control name and version.')
         .option(CALMHUB_URL_OPTION, 'URL to CALMHub instance')
@@ -645,6 +712,31 @@ Example:
                 failIfModified: options.failIfModified
             };
             await runPushControlConfiguration(pushOptions);
+        });
+
+    hubPushCmd
+        .command('convention <convention-type> <convention-file>')
+        .description('Push a convention, such as a c4-mapping, to CALM Hub. A convention with the same name in the namespace gets a new version, unless its content is unchanged.')
+        .requiredOption(NAMESPACE_OPTION, 'Target namespace')
+        .option(NAME_OPTION, 'Name of the convention in CALM Hub. Defaults to the unique-id of the convention.')
+        .option(DESCRIPTION_OPTION, 'Description of the convention')
+        .option('--set-default', 'Also make the pushed version the default for the namespace. Child namespaces inherit it. Needs namespace admin.', false)
+        .option(CALMHUB_URL_OPTION, 'URL to CALMHub instance')
+        .addOption(hubOutputOption)
+        .addOption(hubVersionBumpOption)
+        .action(async (conventionType, conventionFile, options) => {
+            const pushOptions: PushConventionOptions = {
+                calmHubOptions: { calmHubUrl: options.calmHubUrl },
+                conventionType,
+                file: conventionFile,
+                namespace: options.namespace,
+                name: options.name,
+                description: options.description,
+                changeType: options.changeType.toUpperCase() as ResourceChangeType,
+                setDefault: options.setDefault,
+                format: options.format
+            };
+            await runPushConvention(pushOptions);
         });
 
     // hub pull
@@ -746,6 +838,25 @@ Example:
         });
 
     hubPullCmd
+        .command('timeline')
+        .description('Pull a specific version of a CALM timeline from CALM Hub')
+        .requiredOption(NAMESPACE_OPTION, 'Source namespace')
+        .requiredOption(MAPPING_OPTION, 'Mapping slug of the timeline to pull')
+        .option(HUB_VERSION_OPTION, 'Version to retrieve')
+        .option(CALMHUB_URL_OPTION, 'URL to CALMHub instance')
+        .option(OUTPUT_OPTION, 'Write output to this file instead of stdout')
+        .action(async (options) => {
+            const pullTimelineOptions: PullOptions = {
+                calmHubOptions: { calmHubUrl: options.calmHubUrl },
+                namespace: options.namespace,
+                mapping: options.mapping,
+                version: options.ver,
+                output: options.output
+            };
+            await runPullTimeline(pullTimelineOptions);
+        });
+
+    hubPullCmd
         .command('control-requirement')
         .description('Pull a control requirement version from CALM Hub')
         .requiredOption(DOMAIN_OPTION, 'Source domain')
@@ -783,6 +894,26 @@ Example:
                 output: options.output
             };
             await runPullControlConfiguration(pullOptions);
+        });
+
+    hubPullCmd
+        .command('convention <convention-type>')
+        .description('Pull a convention from CALM Hub. Without --id, pull the default convention that applies to the namespace, which can come from a parent namespace.')
+        .requiredOption(NAMESPACE_OPTION, 'Source namespace')
+        .option('--id <id>', 'ID of the convention to pull')
+        .option(HUB_VERSION_OPTION, 'Version to retrieve (defaults to the latest). Needs --id.')
+        .option(CALMHUB_URL_OPTION, 'URL to CALMHub instance')
+        .option(OUTPUT_OPTION, 'Write output to this file instead of stdout')
+        .action(async (conventionType, options) => {
+            const pullOptions: PullConventionOptions = {
+                calmHubOptions: { calmHubUrl: options.calmHubUrl },
+                conventionType,
+                namespace: options.namespace,
+                id: options.id,
+                version: options.ver,
+                output: options.output
+            };
+            await runPullConvention(pullOptions);
         });
 
     // hub list
@@ -877,6 +1008,21 @@ Example:
         });
 
     hubListCmd
+        .command('timelines')
+        .description('List timelines in a namespace')
+        .option(NAMESPACE_OPTION, 'Target namespace', 'default')
+        .option(CALMHUB_URL_OPTION, 'URL to CALMHub instance')
+        .addOption(hubOutputOption)
+        .action(async (options) => {
+            const listTimelinesOptions: ListOptions = {
+                calmHubOptions: { calmHubUrl: options.calmHubUrl },
+                namespace: options.namespace,
+                format: options.format
+            };
+            await runListTimelines(listTimelinesOptions);
+        });
+
+    hubListCmd
         .command('domains')
         .description('List all domains')
         .option(CALMHUB_URL_OPTION, 'URL to CALMHub instance')
@@ -921,7 +1067,35 @@ Example:
             await runListControlConfigurations(listOptions);
         });
 
+    hubListCmd
+        .command('conventions <convention-type>')
+        .description('List the conventions of one type, such as c4-mapping, in a namespace')
+        .option(NAMESPACE_OPTION, 'Target namespace', 'default')
+        .option(CALMHUB_URL_OPTION, 'URL to CALMHub instance')
+        .addOption(hubOutputOption)
+        .action(async (conventionType, options) => {
+            const listOptions: ListConventionsOptions = {
+                calmHubOptions: { calmHubUrl: options.calmHubUrl },
+                conventionType,
+                namespace: options.namespace,
+                format: options.format
+            };
+            await runListConventions(listOptions);
+        });
+
     // hub create
+    hubCmd
+        .command('whoami')
+        .description('Show your personal namespace in CALM Hub, and whether it exists')
+        .option(CALMHUB_URL_OPTION, 'URL to CALMHub instance')
+        .addOption(hubOutputOption)
+        .action(async (options) => {
+            await runWhoami({
+                calmHubOptions: { calmHubUrl: options.calmHubUrl },
+                format: options.format
+            });
+        });
+
     const hubCreateCmd = hubCmd.command('create').description('Create CALM Hub resources');
 
     hubCreateCmd
@@ -942,6 +1116,18 @@ Example:
         });
 
     hubCreateCmd
+        .command('my-namespace')
+        .description('Create your personal namespace in CALM Hub. Does nothing if you already own it.')
+        .option(CALMHUB_URL_OPTION, 'URL to CALMHub instance')
+        .addOption(hubOutputOption)
+        .action(async (options) => {
+            await runCreateMyNamespace({
+                calmHubOptions: { calmHubUrl: options.calmHubUrl },
+                format: options.format
+            });
+        });
+
+    hubCreateCmd
         .command('domain')
         .description('Create a new domain in CALM Hub')
         .requiredOption(NAME_OPTION, 'Domain name')
@@ -956,10 +1142,60 @@ Example:
             await runCreateDomain(createOptions);
         });
 
+    // hub extensions / hub ext: static commands, so that --help works without a CALM Hub (ADR 0014).
+    // Extension commands are only reachable under `hub ext <id>`, so they cannot replace a built-in command.
+    const hubExtensionsCmd = hubCmd.command('extensions').description('List and describe the extensions that CALM Hub enabled');
+
+    hubExtensionsCmd
+        .command('list')
+        .description('List the enabled extensions and their commands')
+        .option(CALMHUB_URL_OPTION, 'URL to CALMHub instance')
+        .addOption(hubOutputOption)
+        .action(async (options) => {
+            await runListExtensions({ calmHubOptions: { calmHubUrl: options.calmHubUrl }, format: options.format });
+        });
+
+    hubExtensionsCmd
+        .command('describe')
+        .description('Describe an extension, or one of its commands with its route and input schema')
+        .argument('<id>', 'Extension id')
+        .argument('[command]', 'Command name')
+        .option(CALMHUB_URL_OPTION, 'URL to CALMHub instance')
+        .addOption(hubOutputOption)
+        .action(async (id: string, command: string | undefined, options) => {
+            await runDescribeExtension({ calmHubOptions: { calmHubUrl: options.calmHubUrl }, id, command, format: options.format });
+        });
+
+    hubCmd
+        .command('ext')
+        .description('Run an extension command through CALM Hub and print the reply')
+        .argument('<id>', 'Extension id')
+        .argument('<command>', 'Command name')
+        .option('--input <file>', 'JSON file with the command input object, or - for stdin')
+        .option('--arg <key=value>', 'Set a top-level input property. Repeatable; overrides --input', collectArg)
+        .option('--timeout <seconds>', 'Stop waiting for the reply after this many seconds. By default, CALM Hub sets the limit')
+        .option(CALMHUB_URL_OPTION, 'URL to CALMHub instance')
+        .addOption(hubOutputOption)
+        .action(async (id: string, command: string, options) => {
+            await runExtensionCommand({
+                calmHubOptions: { calmHubUrl: options.calmHubUrl },
+                id,
+                command,
+                input: options.input,
+                args: options.arg,
+                timeout: options.timeout,
+                format: options.format
+            });
+        });
+
     program.addCommand(hubCmd);
 
     // Dev commands
     setupWorkspaceCommands(program);
+}
+
+function collectArg(value: string, previous: string[] | undefined): string[] {
+    return [...(previous ?? []), value];
 }
 
 export async function buildSchemaDirectory(docLoader: DocumentLoader, debug: boolean): Promise<SchemaDirectory> {

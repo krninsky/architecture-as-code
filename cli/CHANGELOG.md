@@ -5,6 +5,133 @@ All notable changes to the CALM CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.74.2](https://github.com/finos/architecture-as-code/compare/cli-v1.74.1...cli-v1.74.2) (2026-11-25)
+
+### ⚡ Performance Improvements
+
+* load the schema directory once per generation ([#3847](https://github.com/finos/architecture-as-code/issues/3847)) ([6729bf8](https://github.com/finos/architecture-as-code/commit/6729bf887fd3f43b7e6af2e069f1ca6d93992eec))
+
+## [1.74.1](https://github.com/finos/architecture-as-code/compare/cli-v1.74.0...cli-v1.74.1) (2026-11-23)
+
+### 🐛 Bug Fixes
+
+* check workspace $id base URLs against CalmHub ([#3839](https://github.com/finos/architecture-as-code/issues/3839)) ([b7cdaca](https://github.com/finos/architecture-as-code/commit/b7cdacacc2076a10d21bdca9555769e4acde8628))
+
+## [1.74.0](https://github.com/finos/architecture-as-code/compare/cli-v1.73.0...cli-v1.74.0) (2026-11-18)
+
+### 🚀 Features
+
+* add a c4-diagram widget and --c4-mapping to docify ([#3750](https://github.com/finos/architecture-as-code/issues/3750)) ([b6d71d5](https://github.com/finos/architecture-as-code/commit/b6d71d5294897cff0c112000e79c1d65e8a43368))
+* deprecate C4Model ([#3751](https://github.com/finos/architecture-as-code/issues/3751)) ([82ad819](https://github.com/finos/architecture-as-code/commit/82ad819052c04db702a430d43c9ddfca7e1c15bc))
+
+### 🐛 Bug Fixes
+
+* apply a decision answer only to its own decision ([#3786](https://github.com/finos/architecture-as-code/issues/3786)) ([e4ae68c](https://github.com/finos/architecture-as-code/commit/e4ae68c5cf5de841ff3ea3e2e9f8c4be809032bc))
+* quote Mermaid flowchart labels instead of entity-escaping special characters ([#3792](https://github.com/finos/architecture-as-code/issues/3792)) ([fb6b445](https://github.com/finos/architecture-as-code/commit/fb6b44568af202b3eb45fe258ce78be07ff54ea5))
+* report inline control config errors under /config ([#3781](https://github.com/finos/architecture-as-code/issues/3781)) ([35ee5f0](https://github.com/finos/architecture-as-code/commit/35ee5f0f6a62e4cf81c145fe093529bd5a738ebd))
+* treat a namespace below this one as the same team in C4 rule E3 ([#3784](https://github.com/finos/architecture-as-code/issues/3784)) ([a42dff1](https://github.com/finos/architecture-as-code/commit/a42dff1ced87a92ed387be7a90a444953db3e2c9))
+
+## [1.73.0](https://github.com/finos/architecture-as-code/compare/cli-v1.72.0...cli-v1.73.0) (2026-11-16)
+
+### 🚀 Features
+
+* add a C4 projection from the C4 mapping standard ([#3748](https://github.com/finos/architecture-as-code/issues/3748)) ([f06ab1f](https://github.com/finos/architecture-as-code/commit/f06ab1f070ee81a3675b3dcbcff43bd16cab41e5))
+* add hub extension commands ([#3710](https://github.com/finos/architecture-as-code/issues/3710)) ([0bb1ea4](https://github.com/finos/architecture-as-code/commit/0bb1ea41f5013e399d77e98679a934a625e7fde7))
+* add hub push, pull and list for conventions ([#3745](https://github.com/finos/architecture-as-code/issues/3745)) ([1e38a51](https://github.com/finos/architecture-as-code/commit/1e38a517bcfbf91edad0d4dd7614367d8c5328df))
+
+### 🐛 Bug Fixes
+
+* apply every answer of a decision in validate, as generate does ([#3768](https://github.com/finos/architecture-as-code/issues/3768)) ([06715e4](https://github.com/finos/architecture-as-code/commit/06715e43a3521a31b1d88ec52e5c3633d201ed7a))
+* include flows in architecture diffs ([#3046](https://github.com/finos/architecture-as-code/issues/3046)) ([4adfd43](https://github.com/finos/architecture-as-code/commit/4adfd43e048dfd412ff2b0591611abcdeef17ced))
+
+## [1.72.0](https://github.com/finos/architecture-as-code/compare/cli-v1.71.0...cli-v1.72.0) (2026-11-14)
+
+### 🚀 Features
+
+* add personal namespace commands ([#3693](https://github.com/finos/architecture-as-code/issues/3693)) ([34b9956](https://github.com/finos/architecture-as-code/commit/34b995680031519162ad2a7920db89877c339a12))
+
+### 🐛 Bug Fixes
+
+* refuse *.localhost and IPv4-mapped private hosts for direct URLs ([db7a4ab](https://github.com/finos/architecture-as-code/commit/db7a4abb660db58ed9bf571089ecea7edd6a9763))
+
+### ♻️ Code Refactoring
+
+* test the request path inline so CodeQL sees the guard ([#3724](https://github.com/finos/architecture-as-code/issues/3724)) ([4b2146e](https://github.com/finos/architecture-as-code/commit/4b2146ebbd4c8aa1c4a2ac8e9848a9ea772a6d6c))
+
+## [1.71.0](https://github.com/finos/architecture-as-code/compare/cli-v1.70.0...cli-v1.71.0) (2026-11-13)
+
+### 🚀 Features
+
+* add OpenCode support to init-ai ([#3662](https://github.com/finos/architecture-as-code/issues/3662)) ([c57c3d9](https://github.com/finos/architecture-as-code/commit/c57c3d9ab92b8c5442c8bc40dc161be7dabbcce4))
+
+### 🐛 Bug Fixes
+
+* do not send calm: requests outside the CALM Hub base path ([#3638](https://github.com/finos/architecture-as-code/issues/3638)) ([33adfc9](https://github.com/finos/architecture-as-code/commit/33adfc93e84bc71e6a5c44de82a3ca4c740da151)), closes [#3627](https://github.com/finos/architecture-as-code/issues/3627)
+
+## [1.70.0](https://github.com/finos/architecture-as-code/compare/cli-v1.69.0...cli-v1.70.0) (2026-11-11)
+
+### 🚀 Features
+
+* add hub push, pull, and list subcommands for timelines ([#3650](https://github.com/finos/architecture-as-code/issues/3650)) ([50d7422](https://github.com/finos/architecture-as-code/commit/50d742258ce0ccbe125c2724cee67ade1dbb4f5d))
+* add IBM Bob AI provider support to calm init-ai ([#3655](https://github.com/finos/architecture-as-code/issues/3655)) ([151039f](https://github.com/finos/architecture-as-code/commit/151039f666952b27addb65000ba1558bc59a8f3a)), closes [#3649](https://github.com/finos/architecture-as-code/issues/3649)
+* add timelines to CalmHub ResourceType and workspace mapping ([#3640](https://github.com/finos/architecture-as-code/issues/3640)) ([f896ee2](https://github.com/finos/architecture-as-code/commit/f896ee2ec03a2b88df833d4291413bc2a4f65dae))
+* resolve CURIEs in control requirement-url during validate ([#3592](https://github.com/finos/architecture-as-code/issues/3592)) ([9716348](https://github.com/finos/architecture-as-code/commit/9716348d6fb8c4b868ad30ed689aceab7e179c0f))
+* validate interface config against its definition-url ([#3618](https://github.com/finos/architecture-as-code/issues/3618)) ([cb419bd](https://github.com/finos/architecture-as-code/commit/cb419bd6a551aa3652cc14eddbb3cfe80b6c633e)), closes [#1994](https://github.com/finos/architecture-as-code/issues/1994)
+
+### 🐛 Bug Fixes
+
+* resolve Spectral $ref through the document loader ([0626cea](https://github.com/finos/architecture-as-code/commit/0626cea3235928ff70da740ed87e350fe15a11d1))
+
+## [1.69.0](https://github.com/finos/architecture-as-code/compare/cli-v1.68.0...cli-v1.69.0) (2026-11-09)
+
+### 🚀 Features
+
+* warn when tracked document directory mismatches CALM Hub layout ([#3612](https://github.com/finos/architecture-as-code/issues/3612)) ([1b8cc82](https://github.com/finos/architecture-as-code/commit/1b8cc82d978ae93ad463f6a9249c5ca9a299d306))
+
+### 🐛 Bug Fixes
+
+* prevent workspace timeline and adr documents from using CalmHub resource $ids ([#3591](https://github.com/finos/architecture-as-code/issues/3591)) ([ec1cd7f](https://github.com/finos/architecture-as-code/commit/ec1cd7f06311e068d5eed13d7a43f0767649b6df))
+* share the HTTP loaders' path guards and catch encoded traversal ([#3617](https://github.com/finos/architecture-as-code/issues/3617)) ([bb6cdb4](https://github.com/finos/architecture-as-code/commit/bb6cdb49595460a7f719a131270bfd7cc082cae6))
+
+## [1.68.0](https://github.com/finos/architecture-as-code/compare/cli-v1.67.0...cli-v1.68.0) (2026-11-04)
+
+### 🚀 Features
+
+* detect and report cyclic detailed-architecture references ([#3590](https://github.com/finos/architecture-as-code/issues/3590)) ([9ff822c](https://github.com/finos/architecture-as-code/commit/9ff822c647a326a921a967eca752dd7dcf2f365c))
+* draw nodes with several parents in every parent ([#3570](https://github.com/finos/architecture-as-code/issues/3570)) ([efb37c1](https://github.com/finos/architecture-as-code/commit/efb37c1b3eba080f0f0907a1d41bf16da3ecbd08)), closes [#3569](https://github.com/finos/architecture-as-code/issues/3569)
+
+### 🐛 Bug Fixes
+
+* unify node style metadata key on standard-node-style ([#3587](https://github.com/finos/architecture-as-code/issues/3587)) ([03f31f3](https://github.com/finos/architecture-as-code/commit/03f31f376ebcadcf2b2a7a95e0180bde748dc9f1))
+
+## [1.67.0](https://github.com/finos/architecture-as-code/compare/cli-v1.66.0...cli-v1.67.0) (2026-10-28)
+
+### 🚀 Features
+
+* remove the 2026-03 draft ([#3496](https://github.com/finos/architecture-as-code/issues/3496)) ([732edbf](https://github.com/finos/architecture-as-code/commit/732edbf02e193618bf0c22d95db2c016f255c1bd))
+
+### 🐛 Bug Fixes
+
+* restore the 2026-03 draft in the CLI and on calm.finos.org ([#3534](https://github.com/finos/architecture-as-code/issues/3534)) ([e08304a](https://github.com/finos/architecture-as-code/commit/e08304a81661ddca9efb7ec5ce78502604b936c8))
+* update ajv-formats to v3; date-time and time now require a time zone (use iso-date-time or iso-time to make it optional) ([#3481](https://github.com/finos/architecture-as-code/issues/3481)) ([4a3582c](https://github.com/finos/architecture-as-code/commit/4a3582cdefa6878f1516e05f253aba03c91fb9dd))
+* update calm workspace add --id help text to match default behavior ([#3491](https://github.com/finos/architecture-as-code/issues/3491)) ([a42aa64](https://github.com/finos/architecture-as-code/commit/a42aa643f289fe4706d079e8c3fecfe4764ffb54))
+
+## [1.66.0](https://github.com/finos/architecture-as-code/compare/cli-v1.65.0...cli-v1.66.0) (2026-10-26)
+
+### 🚀 Features
+
+* model the CALM decorator ([#3458](https://github.com/finos/architecture-as-code/issues/3458)) ([d9489e5](https://github.com/finos/architecture-as-code/commit/d9489e591aac21a54b92aa4e8737d5ad329cbff3))
+* move the tools to CALM schema 1.3 ([#3437](https://github.com/finos/architecture-as-code/issues/3437)) ([b142fd9](https://github.com/finos/architecture-as-code/commit/b142fd9e2ce0cea01fbc4ea142d892364c96e09f))
+* remove the CALM 1.0 release candidates and the 2025-03 draft ([#3468](https://github.com/finos/architecture-as-code/issues/3468)) ([4dabad5](https://github.com/finos/architecture-as-code/commit/4dabad5e9242f09a419bf0ad8f6aae54ab5bbef2))
+
+### 🐛 Bug Fixes
+
+* correct the decorator, control and metadata guide examples ([#3456](https://github.com/finos/architecture-as-code/issues/3456)) ([fa5e3c4](https://github.com/finos/architecture-as-code/commit/fa5e3c453875c050ee8164bd5cb3de5b5d72eb29))
+* load the direct URL auth module when a document first needs it ([#3354](https://github.com/finos/architecture-as-code/issues/3354)) ([683c38c](https://github.com/finos/architecture-as-code/commit/683c38c161be8902ae8fe1d77d0d49501706cc79))
+* resolve validate -a/-p/-t paths against working directory ([#3380](https://github.com/finos/architecture-as-code/issues/3380)) ([6dc4efb](https://github.com/finos/architecture-as-code/commit/6dc4efbd5633ae7613c5cef883738a19970cf15a))
+* show CALM Hub $id references in workspace tree ([#3421](https://github.com/finos/architecture-as-code/issues/3421)) ([4c1f00a](https://github.com/finos/architecture-as-code/commit/4c1f00a51fc32e1e6324f3ca58885879db4585bb))
+* tell AI agents to write CALM 1.3 documents ([#3442](https://github.com/finos/architecture-as-code/issues/3442)) ([6b27851](https://github.com/finos/architecture-as-code/commit/6b27851c4900e3770021abf778d4802b7b769bf2))
+
 ## [1.65.0](https://github.com/finos/architecture-as-code/compare/cli-v1.64.0...cli-v1.65.0) (2026-10-21)
 
 ### 🚀 Features

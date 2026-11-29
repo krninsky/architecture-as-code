@@ -91,6 +91,22 @@ describe('pushWorkspaceToHub', () => {
         expect(client.getMappedResourceVersions).toHaveBeenCalledWith('com.example', 'doc-a', 'architectures');
     });
 
+    it('does not push a document whose $id base URL differs from expectedBaseUrl, and fails the push', async () => {
+        await writeFile(path.join(filesPath, 'doc-a.json'), JSON.stringify(docA));
+        await writeFile(path.join(filesPath, 'doc-b.json'), JSON.stringify({ $id: mappingId('doc-b').replace(BASE, 'https://other.example.com'), title: 'Doc B' }));
+        await saveManifest(bundlePath, {
+            'doc-a': { path: 'files/doc-a.json', type: 'architecture', namespace: 'com.example' },
+            'doc-b': { path: 'files/doc-b.json', type: 'architecture', namespace: 'com.example' },
+        });
+        const client = makeClient();
+
+        await expect(pushWorkspaceToHub(bundlePath, client, { expectedBaseUrl: `${BASE}/` }))
+            .rejects.toThrow('doc-b: $id base URL does not match CalmHub');
+
+        expect(client.createMappedResourceVersion).toHaveBeenCalledTimes(1);
+        expect(client.getMappedResourceVersions).not.toHaveBeenCalledWith('com.example', 'doc-b', 'architectures');
+    });
+
     it('warns and returns early when manifest is empty', async () => {
         await saveManifest(bundlePath, {});
         const client = makeClient();
@@ -106,6 +122,61 @@ describe('pushWorkspaceToHub', () => {
         const client = makeClient();
         await pushWorkspaceToHub(bundlePath, client);
         expect(client.getMappedResourceVersions).not.toHaveBeenCalled();
+    });
+
+    it.each(['timeline', 'adr', 'control'] as const)('skips %s entries even when the file has an architectures $id', async (type) => {
+        await writeFile(path.join(filesPath, 'doc.json'), JSON.stringify(docA));
+        await saveManifest(bundlePath, {
+            'my-doc': { path: 'files/doc.json', type, namespace: 'com.example' }
+        });
+        const client = makeClient();
+
+        await pushWorkspaceToHub(bundlePath, client);
+
+        expect(client.getMappedResourceVersions).not.toHaveBeenCalled();
+        expect(client.createMappedResourceVersion).not.toHaveBeenCalled();
+    });
+
+    it.each(['pattern', 'flow', 'schema', 'interface', 'timeline'] as const)(
+        'skips a %s entry when its $id has a different resource type',
+        async (type) => {
+            await writeFile(path.join(filesPath, 'doc.json'), JSON.stringify(docA));
+            await saveManifest(bundlePath, {
+                'my-doc': { path: 'files/doc.json', type, namespace: 'com.example' }
+            });
+            const client = makeClient();
+
+            await pushWorkspaceToHub(bundlePath, client);
+
+            expect(client.getMappedResourceVersions).not.toHaveBeenCalled();
+            expect(client.createMappedResourceVersion).not.toHaveBeenCalled();
+        }
+    );
+
+    it('pushes a timeline to its CalmHub timelines mapping', async () => {
+        const timeline = {
+            $id: mappingId('my-timeline', '1.0.0', 'timelines'),
+            title: 'My Timeline',
+            description: 'A timeline',
+            moments: [],
+        };
+        await writeFile(path.join(filesPath, 'timeline.json'), JSON.stringify(timeline));
+        await saveManifest(bundlePath, {
+            'timeline': { path: 'files/timeline.json', type: 'timeline', namespace: 'com.example' }
+        });
+        const locationUrl = mappingId('my-timeline', '1.0.0', 'timelines');
+        const client = makeClient({
+            createMappedResourceVersion: vi.fn().mockResolvedValue(locationUrl),
+        });
+
+        await pushWorkspaceToHub(bundlePath, client);
+
+        expect(client.getMappedResourceVersions).toHaveBeenCalledWith('com.example', 'my-timeline', 'timelines');
+        expect(client.createMappedResourceVersion).toHaveBeenCalledWith(
+            expect.objectContaining({ namespace: 'com.example', mapping: 'my-timeline', type: 'timelines', version: '1.0.0', name: 'My Timeline' }),
+            JSON.stringify(timeline)
+        );
+        expect((await loadManifest(bundlePath))['timeline'].calmHubId).toBe(locationUrl);
     });
 
     it('creates a narrative document and stores its server identity', async () => {
