@@ -12,7 +12,6 @@ export {
   resetRegistry,
   subscribePackRegistry,
 } from './registry.js';
-export { parsePackJson, duplicateTypeIdWarnings, PACK_SCHEMA_ID } from './json/parsePack.js';
 export { corePack } from './definitions/core.js';
 export { awsPack } from './definitions/aws.js';
 export { gcpPack } from './definitions/gcp.js';
@@ -24,20 +23,33 @@ export { messagingPack } from './definitions/messaging.js';
 export { identityPack } from './definitions/identity.js';
 export { openGrisPack } from './definitions/opengris.js';
 
-import { resetRegistry } from './registry.js';
-import { loadBundledPackDocuments } from './json/bundledPacks.js';
-import { registerPackDocuments } from './json/registerPackDocuments.js';
+import { registerPack, resetRegistry } from './registry.js';
+import { corePack } from './definitions/core.js';
+import { awsPack } from './definitions/aws.js';
+import { gcpPack } from './definitions/gcp.js';
+import { azurePack } from './definitions/azure.js';
+import { kubernetesPack } from './definitions/kubernetes.js';
+import { aiPack } from './definitions/ai.js';
+import { fluxnovaPack } from './definitions/fluxnova.js';
+import { messagingPack } from './definitions/messaging.js';
+import { identityPack } from './definitions/identity.js';
+import { openGrisPack } from './definitions/opengris.js';
 
 /**
- * Register bundled pack JSON (webview fallback until the host posts FS packs).
+ * Register all built-in packs (core + extension packs).
+ * Call once at application startup before resolving any pack nodes.
  */
 export function initAllPacks(): void {
-  registerPackDocuments(
-    loadBundledPackDocuments().map((value, index) => ({
-      source: `bundled[${index}]`,
-      value,
-    }))
-  );
+  registerPack(corePack);
+  registerPack(fluxnovaPack);
+  registerPack(aiPack);
+  registerPack(awsPack);
+  registerPack(gcpPack);
+  registerPack(azurePack);
+  registerPack(kubernetesPack);
+  registerPack(messagingPack);
+  registerPack(identityPack);
+  registerPack(openGrisPack);
 }
 
 export function resetToBundledPacks(): void {

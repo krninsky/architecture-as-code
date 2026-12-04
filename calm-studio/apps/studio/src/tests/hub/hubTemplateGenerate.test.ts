@@ -8,9 +8,9 @@ import { generateArchitectureFromPattern } from '$lib/templates/generateFromPatt
 const HUB = 'http://localhost:8080';
 const PATTERN_VERSION_URL = `${HUB}/calm/namespaces/finos/patterns/api-gateway-pattern/versions/1.0.0`;
 const NUMERIC_PATTERN_VERSION_URL = `${HUB}/api/calm/namespaces/finos/patterns/1/versions/1.0.0`;
-const META = 'https://calm.finos.org/calm/schemas/2025-03/meta';
+const META = 'https://calm.finos.org/release/1.2/meta';
 
-/** Hub seed shape: published 2025-03 $schema/$ref and prefixItems consts. */
+/** Hub pattern shape: CALM 1.2 $schema/$ref and prefixItems consts. */
 const hubApiGatewayPattern = {
 	$schema: `${META}/calm.json`,
 	$id: PATTERN_VERSION_URL,
@@ -36,7 +36,7 @@ const hubApiGatewayPattern = {
 							minItems: 1,
 							prefixItems: [
 								{
-									$ref: `${META}/interface.json#/defs/host-port-interface`,
+									$ref: `${META}/interface.json#/defs/interface-definition`,
 									properties: {
 										'unique-id': { const: 'api-gateway-ingress' },
 									},
@@ -122,7 +122,7 @@ afterEach(() => {
 });
 
 describe('generate architecture from a Hub template', () => {
-	it('lists a catalog summary, fetches the versioned 2025-03 pattern, and instantiates nodes', async () => {
+	it('lists a catalog summary, fetches the versioned 1.2 pattern, and instantiates nodes', async () => {
 		const { urls } = stubHubFetch((url) => {
 			if (url === `${HUB}/api/calm/namespaces/finos/patterns`) {
 				return {
@@ -147,9 +147,10 @@ describe('generate architecture from a Hub template', () => {
 		expect(arch.nodes[0]?.name).toBe('API Gateway');
 		expect(arch.nodes[0]?.['node-type']).toBe('system');
 		expect(arch.nodes[0]?.['well-known-endpoint']).toBe('[[ WELL_KNOWN_ENDPOINT ]]');
-		expect(arch.nodes[0]?.interfaces?.[0]?.['unique-id']).toBe('api-gateway-ingress');
-		expect(arch.nodes[0]?.interfaces?.[0]?.host).toBe('[[ HOST ]]');
-		expect(arch.nodes[0]?.interfaces?.[0]?.port).toBe(-1);
+		const ingress = arch.nodes[0]?.interfaces?.[0];
+		expect(ingress?.['unique-id']).toBe('api-gateway-ingress');
+		expect(ingress?.['definition-url']).toBe('[[ DEFINITION_URL ]]');
+		expect(ingress && 'config' in ingress ? ingress.config : undefined).toEqual({});
 		expect(arch.relationships.map((r) => r['unique-id'])).toEqual(['api-consumer-api-gateway']);
 		expect(arch.relationships[0]?.protocol).toBe('HTTPS');
 		expect(arch.$schema).toBe(PATTERN_VERSION_URL);

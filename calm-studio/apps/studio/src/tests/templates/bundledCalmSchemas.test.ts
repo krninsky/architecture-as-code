@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { bundledCalmSchemas, schemaIdAliases } from '$lib/templates/bundledCalmSchemas';
+import { bundledCalmSchemas } from '$lib/templates/bundledCalmSchemas';
 
 function externalSchemaIds(doc: object, baseId: string): string[] {
 	const ids = new Set<string>();
@@ -23,23 +23,12 @@ function externalSchemaIds(doc: object, baseId: string): string[] {
 }
 
 describe('bundled CALM schemas', () => {
-	it('aliases Hub 2025-03 published URLs onto the draft meta files', () => {
-		expect(schemaIdAliases('https://calm.finos.org/draft/2025-03/meta/core.json')).toContain(
-			'https://calm.finos.org/calm/schemas/2025-03/meta/core.json'
-		);
-		const map = bundledCalmSchemas();
-		expect(map.has('https://calm.finos.org/calm/schemas/2025-03/meta/calm.json')).toBe(true);
-		expect(map.has('https://calm.finos.org/calm/schemas/2025-03/meta/core.json')).toBe(true);
-		expect(map.has('https://calm.finos.org/calm/schemas/2025-03/meta/interface.json')).toBe(true);
-	});
-
 	it('resolves every external $ref from CALM core, including flow.json', () => {
 		const map = bundledCalmSchemas();
 		const bases = [
 			'https://calm.finos.org/release/1.0/meta/core.json',
 			'https://calm.finos.org/release/1.1/meta/core.json',
 			'https://calm.finos.org/release/1.2/meta/core.json',
-			'https://calm.finos.org/draft/2025-03/meta/core.json',
 		];
 		for (const base of bases) {
 			const core = map.get(base);
