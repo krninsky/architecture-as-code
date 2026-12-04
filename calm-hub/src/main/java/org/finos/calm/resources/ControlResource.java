@@ -4,6 +4,8 @@ import org.finos.calm.resources.params.ConfigIdParam;
 import org.finos.calm.resources.params.ControlIdParam;
 import org.finos.calm.services.ResourceIdResolver;
 import org.finos.calm.domain.ResourceId;
+import org.finos.calm.domain.controls.ControlConfigDetail;
+import org.finos.calm.domain.WriteStamps;
 
 import io.quarkus.security.Authenticated;
 import io.quarkus.security.PermissionsAllowed;
@@ -24,6 +26,10 @@ import org.finos.calm.domain.controls.CreateControlRequirement;
 import org.finos.calm.domain.exception.*;
 import org.finos.calm.security.CalmHubScopes;
 import org.finos.calm.store.ControlStore;
+import org.finos.calm.store.ResourceMetadataStore;
+import org.finos.calm.store.WriteStampStore;
+import org.finos.calm.store.util.ControlConfigurationNamespace;
+import org.finos.calm.store.util.StampedFamily;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -42,6 +48,12 @@ public class ControlResource {
     @Inject
     ResourceIdResolver resourceIdResolver;
 
+    @Inject
+    WriteStampStore writeStamps;
+
+    @Inject
+    ResourceMetadataStore resourceMetadata;
+
     private final ControlStore store;
 
     private final Logger logger = LoggerFactory.getLogger(ControlResource.class);
@@ -57,14 +69,17 @@ public class ControlResource {
     @Operation(
             summary = "Retrieve controls for a given domain",
             description = "Controls stored in a given domain"
+                    + ArchivedItems.DESCRIPTION
     )
     @PermissionsAllowed(CalmHubScopes.DOMAIN_READ)
     public Response getControlsForDomain(
             @PathParam("domain")
             @Pattern(regexp = DOMAIN_REGEX, message = DOMAIN_MESSAGE)
-            String domain) {
+            String domain,
+            @QueryParam("includeArchived") boolean includeArchived) {
         try {
-            return Response.ok(new ValueWrapper<>(store.getControlsForDomain(domain))).build();
+            return Response.ok(new ValueWrapper<>(ArchivedItems.visible(store.getControlsForDomain(domain), ControlDetail::getId, includeArchived,
+                    () -> resourceMetadata.archivedDocumentIds(StampedFamily.CONTROL_REQUIREMENT, null, domain)))).build();
         } catch (DomainNotFoundException domainNotFoundException) {
             logger.error("Invalid domain [{}] when retrieving controls", domain, domainNotFoundException);
             return invalidDomainResponse(domain);
@@ -100,17 +115,23 @@ public class ControlResource {
     @Operation(
             summary = "Retrieve requirement versions for a control",
             description = "Returns the list of versions for a control requirement"
+                    + ArchivedItems.DESCRIPTION
     )
     @PermissionsAllowed(CalmHubScopes.DOMAIN_READ)
     public Response getRequirementVersions(
             @PathParam("domain")
             @Pattern(regexp = DOMAIN_REGEX, message = DOMAIN_MESSAGE)
             String domain,
-            @Valid @BeanParam ControlIdParam controlIdParam) {
+            @Valid @BeanParam ControlIdParam controlIdParam,
+            @QueryParam("detail") boolean detail,
+            @QueryParam("includeArchived") boolean includeArchived) {
         ResourceId resourceId = controlIdParam.toResourceId(resourceIdResolver);
         int controlId = resourceIdResolver.numericForWrite(resourceId);
         try {
-            return Response.ok(new ValueWrapper<>(store.getRequirementVersions(domain, resourceId))).build();
+            return Response.ok(WriteStampResponses.versions(ArchivedItems.visibleVersions(store.getRequirementVersions(domain, resourceId),
+                    includeArchived, () -> resourceMetadata.hiddenVersions(StampedFamily.CONTROL_REQUIREMENT, null, domain,
+                            resourceId)), detail,
+                    () -> writeStamps.getVersionStamps(StampedFamily.CONTROL_REQUIREMENT, null, domain, resourceId))).build();
         } catch (DomainNotFoundException e) {
             logger.error("Invalid domain [{}] when retrieving requirement versions", domain, e);
             return invalidDomainResponse(domain);
@@ -139,7 +160,8 @@ public class ControlResource {
         ResourceId resourceId = controlIdParam.toResourceId(resourceIdResolver);
         int controlId = resourceIdResolver.numericForWrite(resourceId);
         try {
-            return Response.ok(store.getRequirementForVersion(domain, resourceId, version)).build();
+            return WriteStampResponses.withLastModified(Response.ok(store.getRequirementForVersion(domain, resourceId, version)),
+                    writeStamps.getCachedVersionStamps(StampedFamily.CONTROL_REQUIREMENT, null, domain, resourceId, version)).build();
         } catch (DomainNotFoundException e) {
             logger.error("Invalid domain [{}] when retrieving requirement version", domain, e);
             return invalidDomainResponse(domain);
@@ -150,6 +172,94 @@ public class ControlResource {
             logger.error("Requirement version [{}] not found for control [{}]", version, controlId, e);
             return invalidVersionResponse(version);
         }
+    }
+
+    @GET
+    @Produces(MediaType.APPLICATION_JSON)
+    @Path("{domain}/controls/{controlId}/requirement/versions/{version}/metadata")
+    @Operation(summary = "Retrieve the Hub metadata of a requirement version", description = WriteStampResponses.METADATA_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.DOMAIN_READ)
+    public Response getRequirementMetadata(
+            @PathParam("domain")
+            @Pattern(regexp = DOMAIN_REGEX, message = DOMAIN_MESSAGE)
+            String domain,
+            @Valid @BeanParam ControlIdParam controlIdParam,
+            @PathParam("version")
+            @Pattern(regexp = VERSION_OR_SHA_REGEX, message = VERSION_OR_SHA_MESSAGE)
+            String version) {
+        Response versionResponse = getRequirementForVersion(domain, controlIdParam, version);
+        if (!WriteStampResponses.found(versionResponse)) {
+            return versionResponse;
+        }
+        ResourceId resourceId = controlIdParam.toResourceId(resourceIdResolver);
+        return MetadataResponses.metadata(
+                resourceMetadata.getVersionMetadata(StampedFamily.CONTROL_REQUIREMENT, null, domain, resourceId, version),
+                writeStamps.getVersionStamps(StampedFamily.CONTROL_REQUIREMENT, null, domain, resourceId, version));
+    }
+
+    @GET
+    @Path("{domain}/controls/{controlId}/requirement/metadata")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Retrieve the metadata of a control requirement", description = MetadataResponses.METADATA_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.DOMAIN_READ)
+    public Response getRequirementDocumentMetadata(
+            @PathParam("domain") @Pattern(regexp = DOMAIN_REGEX, message = DOMAIN_MESSAGE) String domain,
+            @Valid @BeanParam ControlIdParam controlIdParam
+    ) {
+        Response exists = getRequirementVersions(domain, controlIdParam, false, true);
+        if (!WriteStampResponses.found(exists)) {
+            return exists;
+        }
+        return MetadataResponses.metadata(resourceMetadata.getDocumentMetadata(StampedFamily.CONTROL_REQUIREMENT, null, domain,
+                controlIdParam.toResourceId(resourceIdResolver)), WriteStamps.NONE);
+    }
+
+    @PATCH
+    @Path("{domain}/controls/{controlId}/requirement/metadata")
+    @Consumes(MetadataResponses.MERGE_PATCH)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Patch the metadata of a control requirement", description = MetadataResponses.PATCH_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.DOMAIN_WRITE)
+    public Response patchRequirementDocumentMetadata(
+            @PathParam("domain") @Pattern(regexp = DOMAIN_REGEX, message = DOMAIN_MESSAGE) String domain,
+            @Valid @BeanParam ControlIdParam controlIdParam,
+            String body
+    ) {
+        Response exists = getRequirementVersions(domain, controlIdParam, false, true);
+        if (!WriteStampResponses.found(exists)) {
+            return exists;
+        }
+        ResourceId resourceId = controlIdParam.toResourceId(resourceIdResolver);
+        return MetadataResponses.patch(body,
+                patch -> resourceMetadata.patchDocumentMetadata(StampedFamily.CONTROL_REQUIREMENT, null, domain, resourceId, patch),
+                () -> MetadataResponses.metadata(
+                        resourceMetadata.getDocumentMetadata(StampedFamily.CONTROL_REQUIREMENT, null, domain, resourceId),
+                        WriteStamps.NONE));
+    }
+
+    @PATCH
+    @Path("{domain}/controls/{controlId}/requirement/versions/{version}/metadata")
+    @Consumes(MetadataResponses.MERGE_PATCH)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Patch the metadata of a control requirement version", description = MetadataResponses.PATCH_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.DOMAIN_WRITE)
+    public Response patchRequirementMetadata(
+            @PathParam("domain") @Pattern(regexp = DOMAIN_REGEX, message = DOMAIN_MESSAGE) String domain,
+            @Valid @BeanParam ControlIdParam controlIdParam,
+            @PathParam("version") @Pattern(regexp = VERSION_REGEX, message = VERSION_MESSAGE) String version,
+            String body
+    ) {
+        Response versionResponse = getRequirementForVersion(domain, controlIdParam, version);
+        if (!WriteStampResponses.found(versionResponse)) {
+            return versionResponse;
+        }
+        ResourceId resourceId = controlIdParam.toResourceId(resourceIdResolver);
+        String versionKey = version;
+        return MetadataResponses.patch(body,
+                patch -> resourceMetadata.patchVersionMetadata(StampedFamily.CONTROL_REQUIREMENT, null, domain, resourceId, versionKey, patch),
+                () -> MetadataResponses.metadata(
+                        resourceMetadata.getVersionMetadata(StampedFamily.CONTROL_REQUIREMENT, null, domain, resourceId, versionKey),
+                        writeStamps.getVersionStamps(StampedFamily.CONTROL_REQUIREMENT, null, domain, resourceId, versionKey)));
     }
 
     @POST
@@ -196,16 +306,20 @@ public class ControlResource {
     @Operation(
             summary = "Retrieve configurations for a control",
             description = "Returns the list of configurations (id, name, title) for a given control"
+                    + ArchivedItems.DESCRIPTION
     )
     @PermissionsAllowed(CalmHubScopes.DOMAIN_READ)
     public Response getConfigurationsForControl(
             @PathParam("domain")
             @Pattern(regexp = DOMAIN_REGEX, message = DOMAIN_MESSAGE)
             String domain,
-            @Valid @BeanParam ControlIdParam controlIdParam) {
+            @Valid @BeanParam ControlIdParam controlIdParam,
+            @QueryParam("includeArchived") boolean includeArchived) {
         ResourceId resourceId = controlIdParam.toResourceId(resourceIdResolver);
         try {
-            return Response.ok(new ValueWrapper<>(store.getConfigurationDetailsForControl(domain, resourceId))).build();
+            return Response.ok(new ValueWrapper<>(ArchivedItems.visible(store.getConfigurationDetailsForControl(domain, resourceId),
+                    ControlConfigDetail::getId, includeArchived, () -> resourceMetadata.archivedDocumentIds(
+                            StampedFamily.CONTROL_CONFIGURATION, null, configurationNamespace(domain, resourceId))))).build();
         } catch (DomainNotFoundException e) {
             logger.error("Invalid domain [{}] when retrieving configurations", domain, e);
             return invalidDomainResponse(domain);
@@ -250,6 +364,7 @@ public class ControlResource {
     @Operation(
             summary = "Retrieve versions for a control configuration",
             description = "Returns the list of versions for a specific control configuration"
+                    + ArchivedItems.DESCRIPTION
     )
     @PermissionsAllowed(CalmHubScopes.DOMAIN_READ)
     public Response getConfigurationVersions(
@@ -257,11 +372,18 @@ public class ControlResource {
             @Pattern(regexp = DOMAIN_REGEX, message = DOMAIN_MESSAGE)
             String domain,
             @Valid @BeanParam ControlIdParam controlIdParam,
-            @Valid @BeanParam ConfigIdParam configIdParam) {
+            @Valid @BeanParam ConfigIdParam configIdParam,
+            @QueryParam("detail") boolean detail,
+            @QueryParam("includeArchived") boolean includeArchived) {
         ResourceId controlResourceId = controlIdParam.toResourceId(resourceIdResolver);
         ResourceId configResourceId = configIdParam.toResourceId(resourceIdResolver);
         try {
-            return Response.ok(new ValueWrapper<>(store.getConfigurationVersions(domain, controlResourceId, configResourceId))).build();
+            return Response.ok(WriteStampResponses.versions(
+                    ArchivedItems.visibleVersions(store.getConfigurationVersions(domain, controlResourceId, configResourceId),
+                            includeArchived, () -> resourceMetadata.hiddenVersions(StampedFamily.CONTROL_CONFIGURATION, null,
+                                    configurationNamespace(domain, controlResourceId), configResourceId)), detail,
+                    () -> writeStamps.getVersionStamps(StampedFamily.CONTROL_CONFIGURATION, null,
+                            configurationNamespace(domain, controlResourceId), configResourceId))).build();
         } catch (DomainNotFoundException e) {
             logger.error("Invalid domain [{}] when retrieving configuration versions", domain, e);
             return invalidDomainResponse(domain);
@@ -295,7 +417,10 @@ public class ControlResource {
         ResourceId controlResourceId = controlIdParam.toResourceId(resourceIdResolver);
         ResourceId configResourceId = configIdParam.toResourceId(resourceIdResolver);
         try {
-            return Response.ok(store.getConfigurationForVersion(domain, controlResourceId, configResourceId, version)).build();
+            return WriteStampResponses.withLastModified(
+                    Response.ok(store.getConfigurationForVersion(domain, controlResourceId, configResourceId, version)),
+                    writeStamps.getCachedVersionStamps(StampedFamily.CONTROL_CONFIGURATION, null,
+                            configurationNamespace(domain, controlResourceId), configResourceId, version)).build();
         } catch (DomainNotFoundException e) {
             logger.error("Invalid domain [{}] when retrieving configuration version", domain, e);
             return invalidDomainResponse(domain);
@@ -311,6 +436,110 @@ public class ControlResource {
                     STRICT_SANITIZATION_POLICY.sanitize(configIdParam.rawId()), e);
             return invalidVersionResponse(version);
         }
+    }
+
+    @GET
+    @Produces(MediaType.APPLICATION_JSON)
+    @Path("{domain}/controls/{controlId}/configurations/{configId}/versions/{version}/metadata")
+    @Operation(summary = "Retrieve the Hub metadata of a configuration version", description = WriteStampResponses.METADATA_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.DOMAIN_READ)
+    public Response getConfigurationMetadata(
+            @PathParam("domain")
+            @Pattern(regexp = DOMAIN_REGEX, message = DOMAIN_MESSAGE)
+            String domain,
+            @Valid @BeanParam ControlIdParam controlIdParam,
+            @Valid @BeanParam ConfigIdParam configIdParam,
+            @PathParam("version")
+            @Pattern(regexp = VERSION_REGEX, message = VERSION_MESSAGE)
+            String version) {
+        Response versionResponse = getConfigurationForVersion(domain, controlIdParam, configIdParam, version);
+        if (!WriteStampResponses.found(versionResponse)) {
+            return versionResponse;
+        }
+        ResourceId controlResourceId = controlIdParam.toResourceId(resourceIdResolver);
+        String configurationNamespace = configurationNamespace(domain, controlResourceId);
+        ResourceId resourceId = configIdParam.toResourceId(resourceIdResolver);
+        return MetadataResponses.metadata(
+                resourceMetadata.getVersionMetadata(StampedFamily.CONTROL_CONFIGURATION, null, configurationNamespace,
+                        resourceId, version),
+                writeStamps.getVersionStamps(StampedFamily.CONTROL_CONFIGURATION, null, configurationNamespace,
+                        resourceId, version));
+    }
+
+    @GET
+    @Path("{domain}/controls/{controlId}/configurations/{configId}/metadata")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Retrieve the metadata of a control configuration", description = MetadataResponses.METADATA_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.DOMAIN_READ)
+    public Response getConfigurationDocumentMetadata(
+            @PathParam("domain") @Pattern(regexp = DOMAIN_REGEX, message = DOMAIN_MESSAGE) String domain,
+            @Valid @BeanParam ControlIdParam controlIdParam,
+            @Valid @BeanParam ConfigIdParam configIdParam
+    ) {
+        Response exists = getConfigurationVersions(domain, controlIdParam, configIdParam, false, true);
+        if (!WriteStampResponses.found(exists)) {
+            return exists;
+        }
+        String configurationNamespace = configurationNamespace(domain, controlIdParam.toResourceId(resourceIdResolver));
+        return MetadataResponses.metadata(resourceMetadata.getDocumentMetadata(StampedFamily.CONTROL_CONFIGURATION, null, configurationNamespace,
+                configIdParam.toResourceId(resourceIdResolver)), WriteStamps.NONE);
+    }
+
+    @PATCH
+    @Path("{domain}/controls/{controlId}/configurations/{configId}/metadata")
+    @Consumes(MetadataResponses.MERGE_PATCH)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Patch the metadata of a control configuration", description = MetadataResponses.PATCH_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.DOMAIN_WRITE)
+    public Response patchConfigurationDocumentMetadata(
+            @PathParam("domain") @Pattern(regexp = DOMAIN_REGEX, message = DOMAIN_MESSAGE) String domain,
+            @Valid @BeanParam ControlIdParam controlIdParam,
+            @Valid @BeanParam ConfigIdParam configIdParam,
+            String body
+    ) {
+        Response exists = getConfigurationVersions(domain, controlIdParam, configIdParam, false, true);
+        if (!WriteStampResponses.found(exists)) {
+            return exists;
+        }
+        String configurationNamespace = configurationNamespace(domain, controlIdParam.toResourceId(resourceIdResolver));
+        ResourceId resourceId = configIdParam.toResourceId(resourceIdResolver);
+        return MetadataResponses.patch(body,
+                patch -> resourceMetadata.patchDocumentMetadata(StampedFamily.CONTROL_CONFIGURATION, null, configurationNamespace, resourceId, patch),
+                () -> MetadataResponses.metadata(
+                        resourceMetadata.getDocumentMetadata(StampedFamily.CONTROL_CONFIGURATION, null, configurationNamespace, resourceId),
+                        WriteStamps.NONE));
+    }
+
+    @PATCH
+    @Path("{domain}/controls/{controlId}/configurations/{configId}/versions/{version}/metadata")
+    @Consumes(MetadataResponses.MERGE_PATCH)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Patch the metadata of a control configuration version", description = MetadataResponses.PATCH_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.DOMAIN_WRITE)
+    public Response patchConfigurationMetadata(
+            @PathParam("domain") @Pattern(regexp = DOMAIN_REGEX, message = DOMAIN_MESSAGE) String domain,
+            @Valid @BeanParam ControlIdParam controlIdParam,
+            @Valid @BeanParam ConfigIdParam configIdParam,
+            @PathParam("version") @Pattern(regexp = VERSION_REGEX, message = VERSION_MESSAGE) String version,
+            String body
+    ) {
+        Response versionResponse = getConfigurationForVersion(domain, controlIdParam, configIdParam, version);
+        if (!WriteStampResponses.found(versionResponse)) {
+            return versionResponse;
+        }
+        String configurationNamespace = configurationNamespace(domain, controlIdParam.toResourceId(resourceIdResolver));
+        ResourceId resourceId = configIdParam.toResourceId(resourceIdResolver);
+        String versionKey = version;
+        return MetadataResponses.patch(body,
+                patch -> resourceMetadata.patchVersionMetadata(StampedFamily.CONTROL_CONFIGURATION, null, configurationNamespace, resourceId, versionKey, patch),
+                () -> MetadataResponses.metadata(
+                        resourceMetadata.getVersionMetadata(StampedFamily.CONTROL_CONFIGURATION, null, configurationNamespace, resourceId, versionKey),
+                        writeStamps.getVersionStamps(StampedFamily.CONTROL_CONFIGURATION, null, configurationNamespace, resourceId, versionKey)));
+    }
+
+    // The control stores keep configurations under a namespace derived from the domain and the control.
+    private String configurationNamespace(String domain, ResourceId controlResourceId) {
+        return ControlConfigurationNamespace.of(domain, resourceIdResolver.numericForWrite(controlResourceId));
     }
 
     @POST

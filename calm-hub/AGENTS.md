@@ -137,6 +137,45 @@ CALM Hub supports pluggable storage backends via CDI Producers:
 - Producers in `store/producer/` select the implementation at runtime from `DatabaseMode`. Every
   producer needs a `github` arm: the Mongo store is gated on the mode, so a missing arm fails
   every request in GitHub mode with an unsatisfied resolution.
+- `MongoVersionDocumentStore` and `NitriteVersionDocumentStore` stamp each header and version
+  with `creationDateTime`, `createdBy`, `updateDateTime` and `updatedBy` (#3912), next to
+  `content`, never inside it. `PrincipalWriteStamper` gives the caller's principal name. A write
+  with no request and no caller fails: run in-process writes (migrations, seeders) in
+  `SystemWrites.run(...)`, which stamps `system`
+- `WriteStampStore` reads the stamps through `StampedFamily`, which repeats each store's collection
+  names, id field and discriminator. A new versioned type, or a renamed collection, needs an entry
+  there. A version resource adds `?detail=true`, `Last-Modified` and `…/metadata` through
+  `WriteStampResponses`; the `…/metadata` method calls the version `GET` first, so both give the
+  same errors
+- Each header and version has a `metadata` object (#2856): `status` (`ARCHIVED`, or absent for active), `user`
+  (free data) and `calm`, which only Hub writes (`archivedDateTime`, `archivedBy`, a hidden `revision`, and the
+  ADR 0016 `hooks`). A user patch reaches only `status` and `user` (`MetadataPatch`). Archive state follows
+  `MetadataState.apply`; a version's effective archive is `ItemMetadata.ofVersion`. A metadata patch never changes
+  the update stamp. Mongo patches compare the `revision` and retry. Nitrite merges nested documents on `update`, so
+  it writes a removed value as `null` and clears `user` in its own update first. Test Nitrite changes against a real
+  in-memory database: a mocked collection cannot show this
+- `ResourceMetadataStore` (Mongo, Nitrite, and a GitHub store that refuses a patch with 501) reads and patches
+  that metadata for each `StampedFamily`. A resource's metadata `PATCH` checks that the item exists through the
+  resource's own `GET` first, like the `…/metadata` `GET`. A new versioned type needs routes for both levels
+  (`…/{id}/metadata` and `…/versions/{version}/metadata`), an `AuditRequestFilter` case for a method that does not
+  follow the generic path rules, and a row in `TestWriteStampEndpointsShould`
+- A list of documents or versions leaves out archived items unless `?includeArchived=true`. The resource does this
+  with `ArchivedItems` and the two reads of `ResourceMetadataStore` (`archivedDocumentIds`, `hiddenVersions`), not the
+  store, so store methods and the services that call them still return everything. A new list route of a versioned
+  type takes the `includeArchived` parameter, and a paged list uses `ArchivedItems.visiblePage`, which pages in the
+  store only while no document is archived. A document-level metadata route asks for archived items too, so that an
+  archived document can be unarchived
+- With `includeArchived=true`, an archived entry says so: `ArchivedItems` calls `markArchived()` on an `Archivable` summary, `ArchivedItems.Versions` tells `WriteStampResponses.versions` which versions of a `detail=true` list are archived, and the search stores set `SearchResult.archived`. The flag is `true` or absent. A new summary type that a list returns implements `Archivable`
+- Search (`SearchStore.search` with `includeArchived`) and the counts (`CountsService`, through the same two reads) leave out
+  archived documents. `NamespaceContentService.hasContent` does not: a namespace with archived content cannot be deleted.
+  `HubCapabilities` gives the `capabilities` section of `ui/config`, from the storage mode and `calm.readonly`
+- The MCP list and list-versions tools and `searchHub` take an optional `includeArchived` and filter as the resources do
+  (`ArchivedItems`, `ResourceMetadataStore`). A tool that lists for another purpose, such as one that looks a document
+  up by name, still sees archived items
+- `resteasy.patchfilter.disabled=true` is required: for a `PATCH` of `application/merge-patch+json`, RESTEasy
+  otherwise calls the `GET` of the same path and gives the patched result to the method, not the patch
+- REST responses use JSON-B (`quarkus-resteasy-jsonb`), not Jackson: `@JsonUnwrapped` and
+  `@JsonInclude` have no effect there. Give a flat field its own getter (see `NamespaceResourceSummary`)
 
 Example Producer Pattern:
 ```java

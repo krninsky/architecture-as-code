@@ -15,6 +15,7 @@ import org.finos.calm.domain.exception.PatternVersionNotFoundException;
 import org.finos.calm.domain.pattern.CreatePatternRequest;
 import org.finos.calm.domain.namespaces.NamespaceResourceSummary;
 import org.finos.calm.store.PageRequest;
+import org.finos.calm.store.PatternLayoutStore;
 import org.finos.calm.store.PatternStore;
 import org.finos.calm.store.ResourceMappingStore;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
+import org.finos.calm.domain.WriteStamps;
+import org.finos.calm.store.ResourceMetadataStore;
+import org.finos.calm.store.WriteStampStore;
+import org.junit.jupiter.api.BeforeEach;
 
 import static io.restassured.RestAssured.given;
 import static org.finos.calm.resources.ResourceValidationConstants.LIMIT_MESSAGE;
@@ -48,10 +53,27 @@ import static org.mockito.Mockito.*;
 public class TestPatternResourceShould {
 
     @InjectMock
+    WriteStampStore mockWriteStamps;
+    @InjectMock
+    ResourceMetadataStore mockResourceMetadata;
+
+    // A real reader gives no stamps rather than null.
+    @BeforeEach
+    void stubNoWriteStamps() {
+        when(mockWriteStamps.getVersionStamps(any(), any(), any(), any(ResourceId.class), any()))
+                .thenReturn(WriteStamps.NONE);
+        when(mockWriteStamps.getCachedVersionStamps(any(), any(), any(), any(ResourceId.class), any()))
+                .thenReturn(WriteStamps.NONE);
+    }
+
+    @InjectMock
     PatternStore mockPatternStore;
 
     @InjectMock
     ResourceMappingStore mockResourceMappingStore;
+
+    @InjectMock
+    PatternLayoutStore mockPatternLayoutStore;
 
     @Test
     void return_a_404_when_an_invalid_namespace_is_provided_on_get_patterns() throws NamespaceNotFoundException {
@@ -571,5 +593,29 @@ public class TestPatternResourceShould {
                 .statusCode(404);
 
         verifyNoInteractions(mockResourceMappingStore);
+    }
+
+    @Test
+    void delete_pattern_also_cleans_up_its_saved_layout() throws Exception {
+        given()
+                .when()
+                .delete("/api/calm/namespaces/valid/patterns/12")
+                .then()
+                .statusCode(204);
+
+        verify(mockPatternLayoutStore, times(1)).deleteLayout("valid", 12);
+    }
+
+    @Test
+    void not_clean_up_the_saved_layout_when_deleting_a_missing_pattern() throws Exception {
+        doThrow(new PatternNotFoundException()).when(mockPatternStore).deletePattern("valid", 12);
+
+        given()
+                .when()
+                .delete("/api/calm/namespaces/valid/patterns/12")
+                .then()
+                .statusCode(404);
+
+        verifyNoInteractions(mockPatternLayoutStore);
     }
 }

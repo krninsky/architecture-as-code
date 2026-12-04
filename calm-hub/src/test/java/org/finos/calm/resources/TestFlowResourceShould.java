@@ -23,6 +23,10 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
+import org.finos.calm.domain.WriteStamps;
+import org.finos.calm.store.ResourceMetadataStore;
+import org.finos.calm.store.WriteStampStore;
+import org.junit.jupiter.api.BeforeEach;
 
 import static io.restassured.RestAssured.given;
 import static org.finos.calm.resources.ResourceValidationConstants.NAMESPACE_MESSAGE;
@@ -37,6 +41,20 @@ import static org.mockito.Mockito.*;
 @TestSecurity(authorizationEnabled = false)
 @QuarkusTest
 public class TestFlowResourceShould {
+
+    @InjectMock
+    WriteStampStore mockWriteStamps;
+    @InjectMock
+    ResourceMetadataStore mockResourceMetadata;
+
+    // A real reader gives no stamps rather than null.
+    @BeforeEach
+    void stubNoWriteStamps() {
+        when(mockWriteStamps.getVersionStamps(any(), any(), any(), any(ResourceId.class), any()))
+                .thenReturn(WriteStamps.NONE);
+        when(mockWriteStamps.getCachedVersionStamps(any(), any(), any(), any(ResourceId.class), any()))
+                .thenReturn(WriteStamps.NONE);
+    }
 
     @InjectMock
     FlowStore mockFlowStore;

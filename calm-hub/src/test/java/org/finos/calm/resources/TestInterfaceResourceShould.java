@@ -29,6 +29,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
 import java.util.stream.Stream;
+import org.finos.calm.domain.WriteStamps;
+import org.finos.calm.store.ResourceMetadataStore;
+import org.finos.calm.store.WriteStampStore;
 
 import static io.restassured.RestAssured.given;
 import static org.finos.calm.resources.ResourceValidationConstants.NAMESPACE_MESSAGE;
@@ -44,6 +47,20 @@ import static org.mockito.Mockito.*;
 @QuarkusTest
 @ExtendWith(MockitoExtension.class)
 public class TestInterfaceResourceShould {
+
+    @InjectMock
+    WriteStampStore mockWriteStamps;
+    @InjectMock
+    ResourceMetadataStore mockResourceMetadata;
+
+    // A real reader gives no stamps rather than null.
+    @BeforeEach
+    void stubNoWriteStamps() {
+        when(mockWriteStamps.getVersionStamps(any(), any(), any(), any(ResourceId.class), any()))
+                .thenReturn(WriteStamps.NONE);
+        when(mockWriteStamps.getCachedVersionStamps(any(), any(), any(), any(ResourceId.class), any()))
+                .thenReturn(WriteStamps.NONE);
+    }
 
     @InjectMock
     InterfaceStore mockInterfaceStore;

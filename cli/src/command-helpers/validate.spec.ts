@@ -104,7 +104,7 @@ describe('runValidate', () => {
         const options: ValidateOptions = {
             architecturePath: 'arch.json',
             patternPath: 'pattern.json',
-            metaSchemaPath: 'schemas',
+            schemaDirectory: 'schemas',
             verbose: true,
             outputFormat: 'json',
             outputPath: 'out.json',
@@ -125,11 +125,31 @@ describe('runValidate', () => {
         expect(writeFileSync).toHaveBeenCalledWith('out.json', 'formatted output');
     });
 
+    it('should forward schemaDirectory to parseDocumentLoaderConfig', async () => {
+        const options: ValidateOptions = {
+            architecturePath: 'arch.json',
+            patternPath: 'pattern.json',
+            schemaDirectory: 'custom-schemas',
+            verbose: false,
+            outputFormat: 'json',
+            outputPath: 'out.json',
+            strict: false,
+        };
+
+        await runValidate(options);
+
+        expect(mocks.parseDocumentLoaderConfig).toHaveBeenCalledWith(
+            expect.objectContaining({ schemaDirectory: 'custom-schemas' }),
+            expect.any(Map),
+            expect.any(String)
+        );
+    });
+
     it('should resolve the architecture path against the working directory, not the pattern folder', async () => {
         const options: ValidateOptions = {
             architecturePath: 'arch.json',
             patternPath: 'patterns/pattern.json',
-            metaSchemaPath: 'schemas',
+            schemaDirectory: 'schemas',
             verbose: true,
             outputFormat: 'json',
             outputPath: 'out.json',
@@ -160,7 +180,7 @@ describe('runValidate', () => {
             const options: ValidateOptions = {
                 architecturePath: 'my-arch',
                 patternPath: 'my-pattern',
-                metaSchemaPath: 'schemas',
+                schemaDirectory: 'schemas',
                 verbose: true,
                 outputFormat: 'json',
                 outputPath: 'out.json',
@@ -183,7 +203,7 @@ describe('runValidate', () => {
         const options: ValidateOptions = {
             architecturePath: 'arch.json',
             patternPath: undefined,
-            metaSchemaPath: 'schemas',
+            schemaDirectory: 'schemas',
             verbose: true,
             outputFormat: 'json',
             outputPath: 'out.json',
@@ -208,7 +228,7 @@ describe('runValidate', () => {
         const options: ValidateOptions = {
             architecturePath: 'arch-of-pattern.json',
             patternPath: undefined,
-            metaSchemaPath: 'schemas',
+            schemaDirectory: 'schemas',
             verbose: true,
             outputFormat: 'json',
             outputPath: 'out.json',
@@ -236,7 +256,7 @@ describe('runValidate', () => {
         const options: ValidateOptions = {
             architecturePath: 'arch-of-calm.json',
             patternPath: undefined,
-            metaSchemaPath: 'schemas',
+            schemaDirectory: 'schemas',
             verbose: true,
             outputFormat: 'json',
             outputPath: 'out.json',
@@ -264,7 +284,7 @@ describe('runValidate', () => {
         const options: ValidateOptions = {
             architecturePath: undefined,
             patternPath: 'pattern.json',
-            metaSchemaPath: 'schemas',
+            schemaDirectory: 'schemas',
             verbose: true,
             outputFormat: 'json',
             outputPath: 'out.json',
@@ -289,7 +309,7 @@ describe('runValidate', () => {
             architecturePath: undefined,
             patternPath: undefined,
             timelinePath: 'timeline.json',
-            metaSchemaPath: 'schemas',
+            schemaDirectory: 'schemas',
             verbose: true,
             outputFormat: 'json',
             outputPath: 'out.json',
@@ -316,7 +336,7 @@ describe('runValidate', () => {
         const options: ValidateOptions = {
             architecturePath: 'arch.json',
             patternPath: 'pattern.json',
-            metaSchemaPath: 'schemas',
+            schemaDirectory: 'schemas',
             calmHubUrl: 'https://hub.example.com',
             assetsPath: '/tmp/assets',
             verbose: false,
@@ -336,7 +356,7 @@ describe('runValidate', () => {
         const options: ValidateOptions = {
             architecturePath: 'arch.json',
             patternPath: 'pattern.json',
-            metaSchemaPath: 'schemas',
+            schemaDirectory: 'schemas',
             verbose: false,
             outputFormat: 'json',
             outputPath: 'out.json',
@@ -368,7 +388,7 @@ describe('runValidate', () => {
         const options: ValidateOptions = {
             architecturePath: 'arch.json',
             patternPath: 'pattern.json',
-            metaSchemaPath: 'schemas',
+            schemaDirectory: 'schemas',
             calmHubUrl: 'https://hub.example.com',
             verbose: false,
             outputFormat: 'json',
@@ -390,7 +410,7 @@ describe('runValidate', () => {
             architecturePath: undefined,
             patternPath: undefined,
             timelinePath: undefined,
-            metaSchemaPath: 'schemas',
+            schemaDirectory: 'schemas',
             verbose: false,
             outputFormat: 'json',
             outputPath: '',
@@ -404,7 +424,7 @@ describe('runValidate', () => {
         const options: ValidateOptions = {
             architecturePath: 'arch.json',
             patternPath: 'pattern.json',
-            metaSchemaPath: 'schemas',
+            schemaDirectory: 'schemas',
             verbose: true,
             outputFormat: 'json',
             outputPath: 'out.json',
@@ -431,7 +451,7 @@ describe('runValidate', () => {
         const options: ValidateOptions = {
             architecturePath: 'arch.json',
             patternPath: 'pattern.json',
-            metaSchemaPath: 'schemas',
+            schemaDirectory: 'schemas',
             verbose: true,
             outputFormat: 'json',
             outputPath: 'out.json',
@@ -453,7 +473,7 @@ describe('runValidate', () => {
         const options: ValidateOptions = {
             architecturePath: 'arch.json',
             patternPath: 'pattern.json',
-            metaSchemaPath: 'schemas',
+            schemaDirectory: 'schemas',
             verbose: false,
             outputFormat: 'json',
             outputPath: 'out.json',

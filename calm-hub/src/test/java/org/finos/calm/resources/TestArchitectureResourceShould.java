@@ -17,6 +17,7 @@ import org.finos.calm.domain.exception.ArchitectureVersionNotFoundException;
 import org.finos.calm.domain.exception.NamespaceNotFoundException;
 import org.finos.calm.services.ArchitectureTimelineService;
 import org.finos.calm.store.ArchitectureStore;
+import org.finos.calm.store.LayoutStore;
 import org.finos.calm.store.ResourceMappingStore;
 import org.finos.calm.store.PageRequest;
 import org.finos.calm.store.TimelineStore;
@@ -29,6 +30,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
 import java.util.stream.Stream;
+import org.finos.calm.domain.WriteStamps;
+import org.finos.calm.store.ResourceMetadataStore;
+import org.finos.calm.store.WriteStampStore;
+import org.junit.jupiter.api.BeforeEach;
 
 import static io.restassured.RestAssured.given;
 import static org.finos.calm.resources.ResourceValidationConstants.LIMIT_MESSAGE;
@@ -47,6 +52,20 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 public class TestArchitectureResourceShould {
 
+    @InjectMock
+    WriteStampStore mockWriteStamps;
+    @InjectMock
+    ResourceMetadataStore mockResourceMetadata;
+
+    // A real reader gives no stamps rather than null.
+    @BeforeEach
+    void stubNoWriteStamps() {
+        when(mockWriteStamps.getVersionStamps(any(), any(), any(), any(ResourceId.class), any()))
+                .thenReturn(WriteStamps.NONE);
+        when(mockWriteStamps.getCachedVersionStamps(any(), any(), any(), any(ResourceId.class), any()))
+                .thenReturn(WriteStamps.NONE);
+    }
+
     private static final String TEST_NAME = "test-name";
     private static final String TEST_DESCRIPTION = "test description";
     @InjectMock
@@ -54,6 +73,9 @@ public class TestArchitectureResourceShould {
 
     @InjectMock
     ResourceMappingStore mockResourceMappingStore;
+
+    @InjectMock
+    LayoutStore mockLayoutStore;
 
     @InjectMock
     TimelineStore mockTimelineStore;
@@ -608,6 +630,30 @@ public class TestArchitectureResourceShould {
                 .statusCode(404);
 
         verifyNoInteractions(mockResourceMappingStore);
+    }
+
+    @Test
+    void delete_architecture_also_cleans_up_its_saved_layout() throws Exception {
+        given()
+                .when()
+                .delete("/api/calm/namespaces/valid/architectures/12")
+                .then()
+                .statusCode(204);
+
+        verify(mockLayoutStore, times(1)).deleteLayout("valid", 12);
+    }
+
+    @Test
+    void not_clean_up_the_saved_layout_when_deleting_a_missing_architecture() throws Exception {
+        doThrow(new ArchitectureNotFoundException()).when(mockArchitectureStore).deleteArchitecture("valid", 12);
+
+        given()
+                .when()
+                .delete("/api/calm/namespaces/valid/architectures/12")
+                .then()
+                .statusCode(404);
+
+        verifyNoInteractions(mockLayoutStore);
     }
 
     @Test

@@ -5,6 +5,8 @@ import jakarta.validation.Valid;
 import org.finos.calm.resources.params.AdrIdParam;
 import org.finos.calm.services.ResourceIdResolver;
 import org.finos.calm.domain.ResourceId;
+import org.finos.calm.domain.adr.NamespaceAdrSummary;
+import org.finos.calm.domain.WriteStamps;
 
 import io.quarkus.security.PermissionsAllowed;
 import jakarta.inject.Inject;
@@ -26,6 +28,9 @@ import org.finos.calm.domain.adr.Status;
 import org.finos.calm.domain.exception.*;
 import org.finos.calm.security.CalmHubScopes;
 import org.finos.calm.store.AdrStore;
+import org.finos.calm.store.ResourceMetadataStore;
+import org.finos.calm.store.WriteStampStore;
+import org.finos.calm.store.util.StampedFamily;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -47,6 +52,12 @@ public class AdrResource {
 
     @Inject
     ResourceIdResolver resourceIdResolver;
+
+    @Inject
+    WriteStampStore writeStamps;
+
+    @Inject
+    ResourceMetadataStore resourceMetadata;
 
     private final AdrStore store;
     private final StorageWriteExceptionMapper storageWriteExceptionMapper;
@@ -70,13 +81,15 @@ public class AdrResource {
     @Operation(
             summary = "Retrieve ADRs in a given namespace",
             description = "ADRs stored in a given namespace"
+                    + ArchivedItems.DESCRIPTION
     )
     @PermissionsAllowed(CalmHubScopes.READ)
     public Response getAdrsForNamespace(
-            @PathParam("namespace") @Pattern(regexp= NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace
-    ) {
+            @PathParam("namespace") @Pattern(regexp= NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
+            @QueryParam("includeArchived") boolean includeArchived) {
         try {
-            return Response.ok(new ValueWrapper<>(store.getAdrsForNamespace(namespace))).build();
+            return Response.ok(new ValueWrapper<>(ArchivedItems.visible(store.getAdrsForNamespace(namespace), summary -> String.valueOf(summary.getId()),
+                    includeArchived, () -> resourceMetadata.archivedDocumentIds(StampedFamily.ADR, null, namespace)))).build();
         } catch(Exception e) {
             return handleException(e, namespace);
         }
@@ -214,12 +227,14 @@ public class AdrResource {
     @Operation(
             summary = "Retrieve a list of revisions for a given ADR",
             description = "The most recent revision is the canonical ADR, with others available for audit or exploring changes."
+                    + ArchivedItems.DESCRIPTION
     )
     @PermissionsAllowed(CalmHubScopes.READ)
     public Response getAdrRevisions(
             @PathParam("namespace") @Pattern(regexp= NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
-            @Valid @BeanParam AdrIdParam adrIdParam
-    ) {
+            @Valid @BeanParam AdrIdParam adrIdParam,
+            @QueryParam("detail") boolean detail,
+            @QueryParam("includeArchived") boolean includeArchived) {
         ResourceId resourceId = adrIdParam.toResourceId(resourceIdResolver);
         int adrId = resourceIdResolver.numericForWrite(resourceId);
         AdrMeta adrMeta = new AdrMeta.AdrMetaBuilder()
@@ -228,7 +243,9 @@ public class AdrResource {
                 .build();
 
         try {
-            return Response.ok(new ValueWrapper<>(store.getAdrRevisions(adrMeta))).build();
+            return Response.ok(WriteStampResponses.versions(ArchivedItems.visibleVersions(store.getAdrRevisions(adrMeta), includeArchived,
+                    () -> resourceMetadata.hiddenVersions(StampedFamily.ADR, null, namespace, resourceId)), detail,
+                    () -> writeStamps.getVersionStamps(StampedFamily.ADR, null, namespace, resourceId))).build();
         } catch(NamespaceNotFoundException | AdrNotFoundException | AdrRevisionNotFoundException e) {
             return handleException(e, namespace, adrId);
         }
@@ -270,10 +287,98 @@ public class AdrResource {
                 .build();
 
         try {
-            return Response.ok(store.getAdrRevision(adrMeta)).build();
+            return WriteStampResponses.withLastModified(Response.ok(store.getAdrRevision(adrMeta)),
+                    writeStamps.getCachedVersionStamps(StampedFamily.ADR, null, namespace, resourceId, String.valueOf(revision)))
+                    .build();
         } catch(Exception e) {
             return handleException(e, namespace, adrId, revision);
         }
+    }
+
+    @GET
+    @Path("{namespace}/adrs/{adrId}/revisions/{revision}/metadata")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Retrieve the Hub metadata of an ADR revision", description = WriteStampResponses.METADATA_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.READ)
+    public Response getAdrRevisionMetadata(
+            @PathParam("namespace") @Pattern(regexp= NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
+            @Valid @BeanParam AdrIdParam adrIdParam,
+            @PathParam("revision") int revision
+    ) {
+        Response revisionResponse = getAdrRevision(namespace, adrIdParam, revision);
+        if (!WriteStampResponses.found(revisionResponse)) {
+            return revisionResponse;
+        }
+        ResourceId resourceId = adrIdParam.toResourceId(resourceIdResolver);
+        String versionKey = String.valueOf(revision);
+        return MetadataResponses.metadata(
+                resourceMetadata.getVersionMetadata(StampedFamily.ADR, null, namespace, resourceId, versionKey),
+                writeStamps.getVersionStamps(StampedFamily.ADR, null, namespace, resourceId, versionKey));
+    }
+
+    @GET
+    @Path("{namespace}/adrs/{adrId}/metadata")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Retrieve the metadata of an ADR", description = MetadataResponses.METADATA_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.READ)
+    public Response getAdrDocumentMetadata(
+            @PathParam("namespace") @Pattern(regexp= NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
+            @Valid @BeanParam AdrIdParam adrIdParam
+    ) {
+        Response exists = getAdrRevisions(namespace, adrIdParam, false, true);
+        if (!WriteStampResponses.found(exists)) {
+            return exists;
+        }
+        return MetadataResponses.metadata(resourceMetadata.getDocumentMetadata(StampedFamily.ADR, null, namespace,
+                adrIdParam.toResourceId(resourceIdResolver)), WriteStamps.NONE);
+    }
+
+    @PATCH
+    @Path("{namespace}/adrs/{adrId}/metadata")
+    @Consumes(MetadataResponses.MERGE_PATCH)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Patch the metadata of an ADR", description = MetadataResponses.PATCH_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.WRITE)
+    public Response patchAdrDocumentMetadata(
+            @PathParam("namespace") @Pattern(regexp= NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
+            @Valid @BeanParam AdrIdParam adrIdParam,
+            String body
+    ) {
+        Response exists = getAdrRevisions(namespace, adrIdParam, false, true);
+        if (!WriteStampResponses.found(exists)) {
+            return exists;
+        }
+        ResourceId resourceId = adrIdParam.toResourceId(resourceIdResolver);
+        return MetadataResponses.patch(body,
+                patch -> resourceMetadata.patchDocumentMetadata(StampedFamily.ADR, null, namespace, resourceId, patch),
+                () -> MetadataResponses.metadata(
+                        resourceMetadata.getDocumentMetadata(StampedFamily.ADR, null, namespace, resourceId),
+                        WriteStamps.NONE));
+    }
+
+    @PATCH
+    @Path("{namespace}/adrs/{adrId}/revisions/{revision}/metadata")
+    @Consumes(MetadataResponses.MERGE_PATCH)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Patch the metadata of an ADR revision", description = MetadataResponses.PATCH_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.WRITE)
+    public Response patchAdrRevisionMetadata(
+            @PathParam("namespace") @Pattern(regexp= NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
+            @Valid @BeanParam AdrIdParam adrIdParam,
+            @PathParam("revision") int revision,
+            String body
+    ) {
+        Response versionResponse = getAdrRevision(namespace, adrIdParam, revision);
+        if (!WriteStampResponses.found(versionResponse)) {
+            return versionResponse;
+        }
+        ResourceId resourceId = adrIdParam.toResourceId(resourceIdResolver);
+        String versionKey = String.valueOf(revision);
+        return MetadataResponses.patch(body,
+                patch -> resourceMetadata.patchVersionMetadata(StampedFamily.ADR, null, namespace, resourceId, versionKey, patch),
+                () -> MetadataResponses.metadata(
+                        resourceMetadata.getVersionMetadata(StampedFamily.ADR, null, namespace, resourceId, versionKey),
+                        writeStamps.getVersionStamps(StampedFamily.ADR, null, namespace, resourceId, versionKey)));
     }
 
     /**

@@ -7,6 +7,7 @@ import { ArchitectureGraph } from './ArchitectureGraph';
 import { saveNodePositions, clearStoredNodePositions } from '../../services/node-position-service.js';
 import { createPresentationModeStore, PRESENTATION_MODE_KEY, type PresentationModeStore } from '../../../theme/usePresentationMode.js';
 import { createMemoryStorage } from '../../../test-support/memory-storage.js';
+import { createMotionStore, MOTION_STORAGE_KEY } from '../../../theme/useMotion.js';
 import { useDecisionOverlay, type DecisionOverlay } from '../../context/DecisionOverlayContext.js';
 import { EvaluationOverlayProvider } from '../../../test-support/evaluation-overlay.js';
 
@@ -134,6 +135,44 @@ describe('ArchitectureGraph', () => {
         expect(reactFlowProps()?.minZoom).toBe(0.1);
     });
 
+    it('lowers the zoom floor to half the fit of a layout too large to fit at 0.1 (#3953)', () => {
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+        vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+        // jsdom does not size the cards, so the bounds are the positions: 16000 by 3000, which fits an 800 by 600
+        // pane at its narrower ratio, 800 / 16000 = 0.05.
+        const wide = [
+            { id: 'node-1', position: { x: 0, y: 0 } },
+            { id: 'node-2', position: { x: 16000, y: 3000 } },
+        ];
+        render(<ArchitectureGraph jsonData={mockCalmData} viewportKey="ns/wide" defaultLayout={wide} fitToPane />);
+
+        expect(reactFlowProps()?.minZoom).toBeCloseTo(0.025, 6);
+    });
+
+    it('lets a saved viewport below the zoom floor restore as saved', () => {
+        sessionStorage.setItem(
+            'calm-hub:diagram-viewport',
+            JSON.stringify({ key: 'desktop:ns/id', viewport: { x: 30, y: 40, zoom: 0.03 } })
+        );
+        render(<ArchitectureGraph jsonData={mockCalmData} viewportKey="ns/id" defaultLayout={null} />);
+
+        expect(reactFlowProps()?.defaultViewport).toEqual({ x: 30, y: 40, zoom: 0.03 });
+        expect(reactFlowProps()?.minZoom).toBe(0.03);
+    });
+
+    it('keeps the zoom floor at 0.1 for a layout that fits at a larger zoom', () => {
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+        vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+        // 2800 by 1000 fits at 800 / 2800 = 0.29, and half of that is above 0.1.
+        const layout = [
+            { id: 'node-1', position: { x: 0, y: 0 } },
+            { id: 'node-2', position: { x: 2800, y: 1000 } },
+        ];
+        render(<ArchitectureGraph jsonData={mockCalmData} viewportKey="ns/fits" defaultLayout={layout} />);
+
+        expect(reactFlowProps()?.minZoom).toBe(0.1);
+    });
+
     it('restores a saved viewport (no fit) on desktop — unchanged by the mobile branch', () => {
         // Desktop must keep restore-or-fit: with a saved viewport it restores and
         // does NOT fit. This guards the desktop path against the mobile #10 change.
@@ -257,11 +296,7 @@ describe('ArchitectureGraph', () => {
             render(<ArchitectureGraph jsonData={mockCalmData} fitToPane />);
             // The 0.6 desktop floor cannot fit this graph into a pane narrowed by
             // the commentary panel, so it overflows left/right at exactly scale 0.6.
-            expect(reactFlowProps()?.fitViewOptions).toEqual({
-                padding: 0.1,
-                minZoom: 0.1,
-                maxZoom: 1.2,
-            });
+            expect(reactFlowProps()?.fitViewOptions).toEqual({ padding: 0.1, maxZoom: 1.2 });
             // Always fit, never restore. Siblings size the pane, not the user.
             expect(reactFlowProps()?.fitView).toBe(true);
             expect(reactFlowProps()?.defaultViewport).toBeUndefined();
@@ -289,13 +324,30 @@ describe('ArchitectureGraph', () => {
             expect(instance.setViewport).toHaveBeenCalledWith(getViewportForBounds(contentWithCallout, 800, 600, 0.1, 1.2, 0.1));
         });
 
-        it('does not observe the pane when disabled, so a saved viewport survives a resize', () => {
+        it('does not re-fit on resize when disabled, so a saved viewport survives a resize', () => {
             render(<ArchitectureGraph jsonData={mockCalmData} />);
             const fitView = initFlow();
 
-            // No observer was constructed at all, so there is nothing to trigger.
-            expect(triggerResize).toBeNull();
+            act(() => triggerResize?.());
             expect(fitView).not.toHaveBeenCalled();
+        });
+
+        it('lowers the zoom floor when the pane narrows, and fits to it (#3953)', () => {
+            const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+            vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+            const wide = [
+                { id: 'node-1', position: { x: 0, y: 0 } },
+                { id: 'node-2', position: { x: 16000, y: 3000 } },
+            ];
+            render(<ArchitectureGraph jsonData={mockCalmData} viewportKey="ns/wide" defaultLayout={wide} fitToPane />);
+            const fitView = initFlow();
+            expect(reactFlowProps()?.minZoom).toBeCloseTo(0.025, 6);
+
+            // 200 / 16000 = 0.0125, and the floor is half of that.
+            width.mockReturnValue(200);
+            act(() => triggerResize?.());
+            expect(reactFlowProps()?.minZoom).toBeCloseTo(0.00625, 6);
+            expect(fitView).toHaveBeenLastCalledWith(expect.objectContaining({ minZoom: 0.00625 }));
         });
     });
 
@@ -408,6 +460,76 @@ describe('ArchitectureGraph', () => {
             reportCallout();
 
             expect(instance.setViewport).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('edge animation on a large diagram (#3953)', () => {
+        /** A chain of nodes joined by the given number of relationships, each drawn as one edge. */
+        const chain = (edges: number): CalmArchitectureSchema => ({
+            nodes: Array.from({ length: edges + 1 }, (_, i) => ({
+                'unique-id': `n${i}`, name: `Node ${i}`, description: 'node', 'node-type': 'service',
+            })),
+            relationships: Array.from({ length: edges }, (_, i) => ({
+                'unique-id': `r${i}`,
+                description: 'calls',
+                'relationship-type': { connects: { source: { node: `n${i}` }, destination: { node: `n${i + 1}` } } },
+            })),
+        });
+        const diagramMotion = () => document.querySelector('[data-diagram-motion]')?.getAttribute('data-diagram-motion');
+
+        it('animates a diagram with 200 edges and starts one with 201 paused', () => {
+            const storage = createMemoryStorage();
+            const { unmount } = render(<ArchitectureGraph jsonData={chain(200)} motionStore={createMotionStore(storage, undefined)} />);
+            expect(reactFlowProps()?.edges).toHaveLength(200);
+            expect(diagramMotion()).toBe('running');
+            unmount();
+
+            render(<ArchitectureGraph jsonData={chain(201)} motionStore={createMotionStore(storage, undefined)} />);
+            expect(diagramMotion()).toBe('paused');
+            expect(screen.getByRole('button', { name: 'Resume animation' })).toHaveAttribute('aria-pressed', 'true');
+        });
+
+        it('resumes and pauses a large diagram without changing the choice for other diagrams', () => {
+            const storage = createMemoryStorage();
+            render(<ArchitectureGraph jsonData={chain(201)} motionStore={createMotionStore(storage, undefined)} />);
+
+            fireEvent.click(screen.getByRole('button', { name: 'Resume animation' }));
+            expect(diagramMotion()).toBe('running');
+            fireEvent.click(screen.getByRole('button', { name: 'Pause animation' }));
+            expect(diagramMotion()).toBe('paused');
+            expect(storage.getItem(MOTION_STORAGE_KEY)).toBeNull();
+        });
+
+        it('resumes a large diagram that the stored choice paused, and keeps that choice', () => {
+            const storage = createMemoryStorage();
+            storage.setItem(MOTION_STORAGE_KEY, 'reduced');
+            const store = createMotionStore(storage, undefined);
+            render(<ArchitectureGraph jsonData={chain(201)} motionStore={store} />);
+
+            fireEvent.click(screen.getByRole('button', { name: 'Resume animation' }));
+            expect(diagramMotion()).toBe('running');
+            expect(store.getSnapshot()).toBe('reduced');
+            expect(storage.getItem(MOTION_STORAGE_KEY)).toBe('reduced');
+        });
+
+        it('starts the next dropped large diagram paused after a resume', () => {
+            const storage = createMemoryStorage();
+            const store = createMotionStore(storage, undefined);
+            const { rerender } = render(<ArchitectureGraph jsonData={chain(201)} motionStore={store} />);
+            fireEvent.click(screen.getByRole('button', { name: 'Resume animation' }));
+            expect(diagramMotion()).toBe('running');
+
+            rerender(<ArchitectureGraph jsonData={chain(202)} motionStore={store} />);
+            expect(diagramMotion()).toBe('paused');
+        });
+
+        it('pauses every diagram from a small one, as before', () => {
+            const storage = createMemoryStorage();
+            render(<ArchitectureGraph jsonData={mockCalmData} motionStore={createMotionStore(storage, undefined)} />);
+
+            fireEvent.click(screen.getByRole('button', { name: 'Pause animation' }));
+            expect(diagramMotion()).toBe('paused');
+            expect(storage.getItem(MOTION_STORAGE_KEY)).toBe('reduced');
         });
     });
 
@@ -680,11 +802,29 @@ describe('ArchitectureGraph', () => {
             expect(reactFlowProps()?.defaultViewport).toBeUndefined();
             // Floor drops to the pane minZoom (0.1) + tighter padding so even a wide
             // dense graph (e.g. TraderX fits 390px only at ~0.16) isn't clipped.
-            expect(reactFlowProps()?.fitViewOptions).toEqual({
-                padding: 0.1,
-                minZoom: 0.1,
-                maxZoom: 1.2,
-            });
+            expect(reactFlowProps()?.fitViewOptions).toEqual({ padding: 0.1, maxZoom: 1.2 });
+        });
+
+        it('does not re-fit when a node drag changes the zoom floor (#3953)', () => {
+            mockMobileViewport();
+            vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+            vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+            const wide = [
+                { id: 'node-1', position: { x: 0, y: 0 } },
+                { id: 'node-2', position: { x: 16000, y: 3000 } },
+            ];
+            render(<ArchitectureGraph jsonData={mockCalmData} viewportKey="ns/wide" defaultLayout={wide} />);
+            const fitView = vi.fn();
+            act(() => (reactFlowProps()?.onInit as (i: unknown) => void)({ fitView }));
+            fitView.mockClear();
+
+            act(() =>
+                (reactFlowProps()?.onNodesChange as (changes: unknown[]) => void)([
+                    { type: 'position', id: 'node-2', position: { x: 32000, y: 3000 }, dragging: true },
+                ])
+            );
+            expect(reactFlowProps()?.minZoom).toBeCloseTo(0.0125, 6);
+            expect(fitView).not.toHaveBeenCalled();
         });
 
         it('captures the instance via onInit on mobile and re-fits on viewport resize (#10)', () => {

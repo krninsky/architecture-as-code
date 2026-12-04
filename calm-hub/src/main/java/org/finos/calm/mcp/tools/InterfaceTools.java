@@ -19,6 +19,10 @@ import org.finos.calm.domain.interfaces.NamespaceInterfaceSummary;
 import org.finos.calm.security.CalmHubScopes;
 import org.finos.calm.services.ResourceIdResolver;
 import org.finos.calm.store.InterfaceStore;
+import org.finos.calm.resources.ArchivedItems;
+import org.finos.calm.store.ResourceMetadataStore;
+import org.finos.calm.store.WriteStampStore;
+import org.finos.calm.store.util.StampedFamily;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,6 +41,12 @@ public class InterfaceTools {
     private static final Logger logger = LoggerFactory.getLogger(InterfaceTools.class);
 
     @Inject
+    WriteStampStore writeStamps;
+
+    @Inject
+    ResourceMetadataStore resourceMetadata;
+
+    @Inject
     @ConfigProperty(name = "calm.mcp.enabled", defaultValue = "false")
     boolean mcpEnabled;
 
@@ -46,19 +56,21 @@ public class InterfaceTools {
     @Inject
     ResourceIdResolver resourceIdResolver;
 
-    @Tool(description = "List all interfaces in a CalmHub namespace. Returns interface IDs, names, and descriptions.")
+    @Tool(description = "List all interfaces in a CalmHub namespace. Returns interface IDs, names, and descriptions. Archived items are left out unless includeArchived is true.")
     @PermissionsAllowed(CalmHubScopes.READ)
     public ToolResponse listInterfaces(
-            @ToolArg(description = "The namespace to list interfaces from (e.g. 'workshop', 'finos')") String namespace) {
+            @ToolArg(description = "The namespace to list interfaces from (e.g. 'workshop', 'finos')") String namespace,
+            @ToolArg(description = "Set to true to include archived items. Archived items are left out by default", required = false) Boolean includeArchived) {
         Optional<ToolResponse> err = McpValidationHelper.firstError(
                 () -> McpValidationHelper.checkEnabled(mcpEnabled),
                 () -> McpValidationHelper.validateNamespace(namespace));
         if (err.isPresent()) return err.get();
 
         try {
-            List<NamespaceInterfaceSummary> interfaces = interfaceStore.getInterfacesForNamespace(namespace);
+            List<NamespaceInterfaceSummary> interfaces = ArchivedItems.visible(interfaceStore.getInterfacesForNamespace(namespace), NamespaceInterfaceSummary::getId, Boolean.TRUE.equals(includeArchived),
+                    () -> resourceMetadata.archivedDocumentIds(StampedFamily.INTERFACE, null, namespace));
             List<McpResponseFormatter.ResourceSummary> summaries = interfaces.stream()
-                    .map(i -> new McpResponseFormatter.ResourceSummary(i.getId(), i.getName(), i.getDescription(), i.getTags()))
+                    .map(i -> new McpResponseFormatter.ResourceSummary(i.getId(), i.getName(), i.getDescription(), i.getTags(), i.getStamps()))
                     .toList();
             return McpResponseFormatter.formatResourceList("interface", namespace, summaries);
         } catch (NamespaceNotFoundException e) {
@@ -67,13 +79,14 @@ public class InterfaceTools {
         }
     }
 
-    @Tool(description = "List available versions of an interface in a CalmHub namespace.")
+    @Tool(description = "List available versions of an interface in a CalmHub namespace. Archived items are left out unless includeArchived is true.")
     @PermissionsAllowed(CalmHubScopes.READ)
     public ToolResponse listInterfaceVersions(
             @ToolArg(description = "The namespace containing the interface") String namespace,
             @ToolArg(description = "The interface ID (numeric in MongoDB/standalone, filename stem in GitHub mode)") String interfaceId,
             @ToolArg(description = "Optional folder path for a GitHub id", required = false) String path,
-            @ToolArg(description = "Optional variant for a GitHub id", required = false) String variant) {
+            @ToolArg(description = "Optional variant for a GitHub id", required = false) String variant,
+            @ToolArg(description = "Set to true to include archived items. Archived items are left out by default", required = false) Boolean includeArchived) {
         Optional<ToolResponse> err = McpValidationHelper.firstError(
                 () -> McpValidationHelper.checkEnabled(mcpEnabled),
                 () -> McpValidationHelper.validateNamespace(namespace),
@@ -83,8 +96,11 @@ public class InterfaceTools {
         if (err.isPresent()) return err.get();
 
         try {
-            List<String> versions = interfaceStore.getInterfaceVersions(namespace, resolve(interfaceId, path, variant));
-            return McpResponseFormatter.formatVersionList("interface", interfaceId, namespace, versions);
+            ResourceId resourceId = resolve(interfaceId, path, variant);
+            List<String> versions = ArchivedItems.visibleVersions(interfaceStore.getInterfaceVersions(namespace, resourceId), Boolean.TRUE.equals(includeArchived),
+                    () -> resourceMetadata.hiddenVersions(StampedFamily.INTERFACE, null, namespace, resourceId));
+            return McpResponseFormatter.formatVersionList("interface", interfaceId, "namespace", namespace, versions,
+                    writeStamps.getVersionStamps(StampedFamily.INTERFACE, null, namespace, resourceId));
         } catch (InvalidResourceIdException e) {
             logger.warn("Invalid resource id: {}", e.getMessage());
             return ToolResponse.error("Error: " + e.getMessage());
@@ -228,7 +244,7 @@ public class InterfaceTools {
     // Numeric-id overloads kept for callers that still have an int (not exposed as MCP tools).
 
     public ToolResponse listInterfaceVersions(String namespace, int interfaceId) {
-        return listInterfaceVersions(namespace, String.valueOf(interfaceId), null, null);
+        return listInterfaceVersions(namespace, String.valueOf(interfaceId), null, null, null);
     }
 
     public ToolResponse getInterface(String namespace, int interfaceId, String version) {

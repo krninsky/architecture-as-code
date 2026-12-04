@@ -18,6 +18,10 @@ import org.finos.calm.domain.exception.DomainNotFoundException;
 import org.finos.calm.security.CalmHubScopes;
 import org.finos.calm.services.ResourceIdResolver;
 import org.finos.calm.store.ControlStore;
+import org.finos.calm.resources.ArchivedItems;
+import org.finos.calm.store.ResourceMetadataStore;
+import org.finos.calm.store.WriteStampStore;
+import org.finos.calm.store.util.StampedFamily;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,6 +40,12 @@ public class ControlTools {
     private static final Logger logger = LoggerFactory.getLogger(ControlTools.class);
 
     @Inject
+    WriteStampStore writeStamps;
+
+    @Inject
+    ResourceMetadataStore resourceMetadata;
+
+    @Inject
     @ConfigProperty(name = "calm.mcp.enabled", defaultValue = "false")
     boolean mcpEnabled;
 
@@ -46,18 +56,20 @@ public class ControlTools {
     ResourceIdResolver resourceIdResolver;
 
     @PermissionsAllowed(CalmHubScopes.DOMAIN_READ)
-    @Tool(description = "List all control requirements in a domain (e.g. 'security'). Returns control IDs, names, and descriptions.")
+    @Tool(description = "List all control requirements in a domain (e.g. 'security'). Returns control IDs, names, and descriptions. Archived items are left out unless includeArchived is true.")
     public ToolResponse listControls(
-            @ToolArg(description = "The domain to list controls for (e.g. 'security')") String domain) {
+            @ToolArg(description = "The domain to list controls for (e.g. 'security')") String domain,
+            @ToolArg(description = "Set to true to include archived items. Archived items are left out by default", required = false) Boolean includeArchived) {
         Optional<ToolResponse> err = McpValidationHelper.firstError(
                 () -> McpValidationHelper.checkEnabled(mcpEnabled),
                 () -> McpValidationHelper.validateDomain(domain));
         if (err.isPresent()) return err.get();
 
         try {
-            List<ControlDetail> controls = controlStore.getControlsForDomain(domain);
+            List<ControlDetail> controls = ArchivedItems.visible(controlStore.getControlsForDomain(domain), ControlDetail::getId, Boolean.TRUE.equals(includeArchived),
+                    () -> resourceMetadata.archivedDocumentIds(StampedFamily.CONTROL_REQUIREMENT, null, domain));
             List<McpResponseFormatter.ResourceSummary> summaries = controls.stream()
-                    .map(c -> new McpResponseFormatter.ResourceSummary(c.getId(), c.getName(), c.getDescription(), c.getTags()))
+                    .map(c -> new McpResponseFormatter.ResourceSummary(c.getId(), c.getName(), c.getDescription(), c.getTags(), c.getStamps()))
                     .collect(Collectors.toList());
             return McpResponseFormatter.formatResourceList("control", "domain", domain, summaries);
         } catch (DomainNotFoundException e) {
@@ -101,12 +113,13 @@ public class ControlTools {
     }
 
     @PermissionsAllowed(CalmHubScopes.DOMAIN_READ)
-    @Tool(description = "List available versions for a specific control requirement.")
+    @Tool(description = "List available versions for a specific control requirement. Archived items are left out unless includeArchived is true.")
     public ToolResponse listControlVersions(
             @ToolArg(description = "The domain containing the control (e.g. 'security')") String domain,
             @ToolArg(description = "The control ID (numeric in MongoDB/standalone, filename stem in GitHub mode)") String controlId,
             @ToolArg(description = "Optional folder path for a GitHub id", required = false) String path,
-            @ToolArg(description = "Optional variant for a GitHub id", required = false) String variant) {
+            @ToolArg(description = "Optional variant for a GitHub id", required = false) String variant,
+            @ToolArg(description = "Set to true to include archived items. Archived items are left out by default", required = false) Boolean includeArchived) {
         Optional<ToolResponse> err = McpValidationHelper.firstError(
                 () -> McpValidationHelper.checkEnabled(mcpEnabled),
                 () -> McpValidationHelper.validateDomain(domain),
@@ -116,8 +129,11 @@ public class ControlTools {
         if (err.isPresent()) return err.get();
 
         try {
-            List<String> versions = controlStore.getRequirementVersions(domain, resolve(controlId, path, variant));
-            return McpResponseFormatter.formatVersionList("control", controlId, "domain", domain, versions);
+            ResourceId resourceId = resolve(controlId, path, variant);
+            List<String> versions = ArchivedItems.visibleVersions(controlStore.getRequirementVersions(domain, resourceId), Boolean.TRUE.equals(includeArchived),
+                    () -> resourceMetadata.hiddenVersions(StampedFamily.CONTROL_REQUIREMENT, null, domain, resourceId));
+            return McpResponseFormatter.formatVersionList("control", controlId, "domain", domain, versions,
+                    writeStamps.getVersionStamps(StampedFamily.CONTROL_REQUIREMENT, null, domain, resourceId));
         } catch (InvalidResourceIdException e) {
             logger.warn("Invalid resource id: {}", e.getMessage());
             return ToolResponse.error("Error: " + e.getMessage());
@@ -211,7 +227,7 @@ public class ControlTools {
     }
 
     public ToolResponse listControlVersions(String domain, int controlId) {
-        return listControlVersions(domain, String.valueOf(controlId), null, null);
+        return listControlVersions(domain, String.valueOf(controlId), null, null, null);
     }
 
     public ToolResponse createControlConfiguration(String domain, int controlId, String configurationJson) {
