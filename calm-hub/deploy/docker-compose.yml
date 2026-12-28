@@ -43,15 +43,17 @@ services:
     volumes:
       - ../mongo/init-mongo.js:/docker-entrypoint-initdb.d/init-mongo.js:ro
       - ../target/calm-schemas/release:/calm-schemas/release:ro
+      - ../mongo/controls:/controls:ro
     environment:
       - CALM_RELEASE_SCHEMA_PATH=/calm-schemas/release
+      - CALM_CONTROLS_BASE_PATH=/controls
     networks:
       - calm-net
 
   # Makes the key that Hub signs extension identity assertions with, once. The private key is readable by the
   # Hub container user: local quick-start only.
   calm-hub-keys:
-    image: node:26-alpine
+    image: node:26.15.1-alpine
     profiles: [jvm, native]
     network_mode: none
     volumes:
@@ -108,6 +110,7 @@ services:
     environment:
       # no-auth is used here for the local quick-start only — DO NOT use in production.
       # For a production deployment select an appropriate auth profile (secure, proxy-auth).
+      # The sidecars call Hub by the name in calm.hub.allowed-hosts.
       - >-
         JAVA_OPTS=-Dquarkus.mongodb.connection-string=mongodb://mongodb:27017 -Dquarkus.profile=no-auth
         -Dcalm.extensions.dir=/extensions
@@ -116,6 +119,7 @@ services:
         -Dcalm.extensions.identity.private-key-location=/keys/hub-private.pem
         -Dcalm.extensions.identity.public-key-locations=/keys/hub-public.pem
         -Dcalm.extensions.allow-without-auth=true
+        -Dcalm.hub.allowed-hosts=hub
     volumes:
       - calm-extensions:/extensions:ro
       - calm-hub-keys:/keys:ro
@@ -151,6 +155,8 @@ services:
       - CALM_EXTENSIONS_IDENTITY_PRIVATE_KEY_LOCATION=/keys/hub-private.pem
       - CALM_EXTENSIONS_IDENTITY_PUBLIC_KEY_LOCATIONS=/keys/hub-public.pem
       - CALM_EXTENSIONS_ALLOW_WITHOUT_AUTH=true
+      # The sidecars call Hub by this name.
+      - CALM_HUB_ALLOWED_HOSTS=hub
     volumes:
       - calm-extensions:/extensions:ro
       - calm-hub-keys:/keys:ro

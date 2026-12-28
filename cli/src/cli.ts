@@ -1,4 +1,4 @@
-import { CALM_META_SCHEMA_DIRECTORY, DocifyMode, DiagramExportFormat, runGenerate, SchemaDirectory, TemplateProcessingMode, CalmChoice, buildDocumentLoader, DocumentLoader } from '@finos/calm-shared';
+import { DocifyMode, DiagramExportFormat, runGenerate, SchemaDirectory, TemplateProcessingMode, CalmChoice, buildDocumentLoader, DocumentLoader } from '@finos/calm-shared';
 import { Option, Command } from 'commander';
 import { version } from '../package.json';
 import { promptUserForOptions, loadChoicesFromInput } from './command-helpers/generate-options';
@@ -145,7 +145,7 @@ Validation requires:
         .option(PATTERN_OPTION, 'Path to the pattern file to use. May be a file path or a URL.')
         .option(ARCHITECTURE_OPTION, 'Path to the architecture file to use. May be a file path or a URL.')
         .option(TIMELINE_OPTION, 'Path to the timeline file to validate. May be a file path or a URL.')
-        .option(SCHEMAS_OPTION, 'Path to the directory containing the meta schemas to use.', CALM_META_SCHEMA_DIRECTORY)
+        .option(SCHEMAS_OPTION, 'Path to the directory containing the meta schemas to use.')
         .option(CALMHUB_URL_OPTION, 'URL to CALMHub instance')
         .option(ASSETS_PATH_OPTION, 'Local path to CALM assets directory for resolving CURIEs without a Hub')
         .option(URL_MAPPING_OPTION, 'Path to mapping file which maps URLs to local paths')
@@ -164,7 +164,7 @@ Validation requires:
                 architecturePath: options.architecture,
                 patternPath: options.pattern,
                 timelinePath: options.timeline,
-                metaSchemaPath: options.schemaDirectory,
+                schemaDirectory: options.schemaDirectory,
                 calmHubUrl: options.calmHubUrl,
                 assetsPath: options.assetsPath,
                 urlToLocalFileMapping: options.urlToLocalFileMapping,
@@ -400,6 +400,7 @@ Timeline moment 'detailed-architecture' references are resolved relative to the 
         )
         .option(OUTPUT_OPTION, 'Path location at which to write the diff output. If omitted, prints to stdout.')
         .option('--exit-code', 'Exit with a non-zero status code when changes are detected. Useful in CI to gate version bumps.', false)
+        .option('--include-layout', 'With --exit-code, also count layout and style changes.', false)
         .option(VERBOSE_OPTION, 'Enable verbose logging.', false)
         .action(async (options, command) => {
             if (options.timeline) {
@@ -418,6 +419,7 @@ Timeline moment 'detailed-architecture' references are resolved relative to the 
                     toMomentId: options.to,
                     outputFormat: options.format,
                     outputPath: options.output,
+                    includeLayout: options.includeLayout,
                     verbose: !!options.verbose,
                 });
                 if (options.exitCode && hasChanges) {
@@ -445,6 +447,7 @@ Timeline moment 'detailed-architecture' references are resolved relative to the 
                 outputFormat: options.format,
                 outputPath: options.output,
                 documentType: options.type,
+                includeLayout: options.includeLayout,
                 verbose: !!options.verbose,
             });
             if (options.exitCode && hasChanges) {

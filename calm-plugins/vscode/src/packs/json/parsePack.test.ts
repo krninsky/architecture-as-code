@@ -8,8 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { parsePackJson } from './parsePack.js';
 import { loadPacksFromDirectories, orderedPackDirectories } from './loadPacksFromFs.js';
 import { loadBundledPackDocuments } from './bundledPacks.js';
-import { initAllPacks } from '../index.js';
-import { getAllPacks, resetRegistry } from '../registry.js';
+import { getAllPacks, initAllPacks, resetRegistry } from '@finos/calm-diagram/packs';
 
 const PACKS_DIR = join(
 	dirname(fileURLToPath(import.meta.url)),

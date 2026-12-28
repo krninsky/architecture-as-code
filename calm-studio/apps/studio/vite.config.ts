@@ -27,7 +27,6 @@ export default defineConfig({
 			'@finos/calm-shared/validate': path.resolve('../../../shared/src/commands/validate/validate-core.ts'),
 			'@finos/calm-shared/document-loader-types': path.resolve('../../../shared/src/document-loader/types.ts'),
 			'$calm-release': path.resolve('../../../calm/release'),
-			'$calm-draft': path.resolve('../../../calm/draft'),
 			// generate-core → SchemaDirectory → logger imports winston (Node). Stub for the browser.
 			winston: path.resolve('src/lib/shims/winston.ts'),
 		},

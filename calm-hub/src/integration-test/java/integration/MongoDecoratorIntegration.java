@@ -22,6 +22,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import org.finos.calm.store.util.SystemWrites;
+import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static io.restassured.RestAssured.given;
 import static integration.MongoSetup.counterSetup;
@@ -30,6 +33,7 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.notNullValue;
@@ -41,6 +45,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @TestProfile(IntegrationTestProfile.class)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 public class MongoDecoratorIntegration {
+
+    private static final String NO_AUTH_PRINCIPAL = "no-auth";
 
     private static final Logger logger = LoggerFactory.getLogger(MongoDecoratorIntegration.class);
 
@@ -170,11 +176,12 @@ public class MongoDecoratorIntegration {
     @Test
     @Order(5)
     void end_to_end_update_decorator_by_id() {
-        given()
+        String updatedBefore = given()
                 .when().get("/api/calm/namespaces/finos/decorators/1")
                 .then()
                 .statusCode(200)
-                .body("data.status", equalTo("in-progress"));
+                .body("data.status", equalTo("in-progress"))
+                .extract().path("updateDateTime");
 
         given()
                 .contentType(ContentType.JSON)
@@ -187,7 +194,10 @@ public class MongoDecoratorIntegration {
                 .when().get("/api/calm/namespaces/finos/decorators/1")
                 .then()
                 .statusCode(200)
-                .body("data.status", equalTo("completed"));
+                .body("data.status", equalTo("completed"))
+                .body("createdBy", equalTo(NO_AUTH_PRINCIPAL))
+                .body("updatedBy", equalTo(NO_AUTH_PRINCIPAL))
+                .body("updateDateTime", greaterThan(updatedBefore));
     }
 
     @Test
@@ -232,13 +242,17 @@ public class MongoDecoratorIntegration {
                 .statusCode(200)
                 .body("data.status", equalTo("open"))
                 .body("creationDateTime", equalTo(created))
-                .body("updateDateTime", equalTo(created));
+                .body("updateDateTime", equalTo(created))
+                .body("createdBy", equalTo(NO_AUTH_PRINCIPAL))
+                .body("updatedBy", equalTo(NO_AUTH_PRINCIPAL));
         String successorCreated = given()
                 .when().get("/api/calm/namespaces/finos/decorators/" + successorId)
                 .then()
                 .statusCode(200)
                 .body("data.status", equalTo("closed"))
                 .body("creationDateTime", greaterThanOrEqualTo(created))
+                .body("createdBy", equalTo(NO_AUTH_PRINCIPAL))
+                .body("updatedBy", equalTo(NO_AUTH_PRINCIPAL))
                 .extract().path("creationDateTime");
         given()
                 .when().get("/api/calm/namespaces/finos/decorators/" + successorId)
@@ -392,10 +406,12 @@ public class MongoDecoratorIntegration {
     @Order(14)
     void end_to_end_read_and_delete_a_history_larger_than_16_mb() throws Exception {
         String blob = "x".repeat(900_000);
-        int id = decoratorStore.createDecorator("finos", largeDecorator(blob, 0));
+        int id = asSystem(() -> decoratorStore.createDecorator("finos", largeDecorator(blob, 0)));
         int firstId = id;
         for (int i = 1; i < 20; i++) {
-            id = decoratorStore.supersedeDecorator("finos", id, largeDecorator(blob, i));
+            int previous = id;
+            int index = i;
+            id = asSystem(() -> decoratorStore.supersedeDecorator("finos", previous, largeDecorator(blob, index)));
         }
 
         given()
@@ -420,8 +436,8 @@ public class MongoDecoratorIntegration {
     @Test
     @Order(15)
     void end_to_end_allow_only_one_successor_for_a_decorator() throws Exception {
-        int id = decoratorStore.createDecorator("finos", reservedDecorator("open"));
-        decoratorStore.supersedeDecorator("finos", id, reservedDecorator("closed"));
+        int id = asSystem(() -> decoratorStore.createDecorator("finos", reservedDecorator("open")));
+        asSystem(() -> decoratorStore.supersedeDecorator("finos", id, reservedDecorator("closed")));
 
         try (MongoClient mongoClient = MongoClients.create(mongoTestConnection.connectionString())) {
             MongoDatabase database = mongoClient.getDatabase(mongoTestConnection.database());
@@ -429,6 +445,50 @@ public class MongoDecoratorIntegration {
                     .insertOne(new Document("namespace", "finos").append("decoratorId", 99_999).append("supersedes", id)));
             assertEquals(ErrorCategory.DUPLICATE_KEY, e.getError().getCategory());
         }
+    }
+
+    @Test
+    @Order(16)
+    void end_to_end_return_the_decorators_of_every_version_for_a_version_target() throws Exception {
+        try (MongoClient mongoClient = MongoClients.create(mongoTestConnection.connectionString())) {
+            MongoDatabase database = mongoClient.getDatabase(mongoTestConnection.database());
+            if (database.getCollection("namespaces").countDocuments(new Document("name", "workshop")) == 0) {
+                database.getCollection("namespaces").insertOne(new Document("name", "workshop"));
+            }
+        }
+        String architecture = "/api/calm/namespaces/finos/architectures/71";
+        String version = architecture + "/versions/1-0-0";
+        asSystem(() -> decoratorStore.createDecorator("finos", targetedDecorator("every-71-version", "every-version-it", version)));
+        asSystem(() -> decoratorStore.createDecorator("finos", targetedDecorator("every-71-all", "every-version-it", architecture)));
+        asSystem(() -> decoratorStore.createDecorator("finos", targetedDecorator("every-710-all", "every-version-it", architecture + "0")));
+        asSystem(() -> decoratorStore.createDecorator("workshop", targetedDecorator("every-71-workshop", "every-version-it", architecture)));
+
+        given()
+                .queryParam("target", version).queryParam("type", "every-version-it")
+                .when().get("/api/calm/namespaces/finos/decorators/values")
+                .then()
+                .statusCode(200)
+                .body("values.uniqueId", contains("every-71-version", "every-71-all"));
+
+        given()
+                .queryParam("target", architecture + "/versions/2-0-0").queryParam("type", "every-version-it")
+                .when().get("/api/calm/namespaces/finos/decorators/values")
+                .then()
+                .statusCode(200)
+                .body("values.uniqueId", contains("every-71-all"));
+
+        given()
+                .queryParam("target", architecture).queryParam("type", "every-version-it")
+                .when().get("/api/calm/namespaces/finos/decorators/values")
+                .then()
+                .statusCode(200)
+                .body("values.uniqueId", contains("every-71-all"));
+    }
+
+    private static String targetedDecorator(String uniqueId, String type, String target) {
+        return """
+                {"unique-id": "%s", "type": "%s", "target": ["%s"], "applies-to": ["example-node"], "data": {}}
+                """.formatted(uniqueId, type, target);
     }
 
     private static String largeDecorator(String blob, int revision) {
@@ -449,5 +509,22 @@ public class MongoDecoratorIntegration {
                     "data": {"status": "%s"}
                 }
                 """.formatted(BASE_DECORATOR, status);
+    }
+
+    /** Seeds through the store, outside a request, as Hub's own in-process writes do. */
+    private static <T> T asSystem(Callable<T> write) throws Exception {
+        AtomicReference<T> result = new AtomicReference<>();
+        AtomicReference<Exception> failure = new AtomicReference<>();
+        SystemWrites.run(() -> {
+            try {
+                result.set(write.call());
+            } catch (Exception e) {
+                failure.set(e);
+            }
+        });
+        if (failure.get() != null) {
+            throw failure.get();
+        }
+        return result.get();
     }
 }

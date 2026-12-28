@@ -35,6 +35,7 @@ function extractId(item: CalmNodeSchema | CalmRelationshipSchema): string {
 export function Drawer({
     data,
     onItemSelect,
+    selectedElement,
     viewportKeyOverride,
     defaultLayout,
     layoutEpoch,
@@ -46,6 +47,14 @@ export function Drawer({
 }: DrawerProps) {
     const [fileInstance, setFileInstance] = useState<Record<string, unknown> | undefined>(undefined);
     const [dropError, setDropError] = useState<string | undefined>(undefined);
+    // Hub keeps the drawer mounted while another version of the resource loads, so a dropped file ends with the
+    // version that it was dropped on. Reset during render, as a remount would.
+    const [droppedOn, setDroppedOn] = useState(data?.version);
+    if (droppedOn !== data?.version) {
+        setDroppedOn(data?.version);
+        setFileInstance(undefined);
+        setDropError(undefined);
+    }
     const [isMetadataCollapsed, setIsMetadataCollapsed] = useState(true);
     const [metadataPanelHeight, setMetadataPanelHeight] = useState(250);
 
@@ -249,6 +258,8 @@ export function Drawer({
                         >
                             {patternInstance ? (
                                 <PatternVisualizer
+                                    // Decision selections belong to one version of the pattern.
+                                    key={data?.version}
                                     patternData={patternInstance}
                                     onNodeClick={handlePatternNodeClick}
                                     onEdgeClick={handlePatternEdgeClick}
@@ -264,6 +275,7 @@ export function Drawer({
                                     onNodeClick={handleNodeClick}
                                     onEdgeClick={handleEdgeClick}
                                     onBackgroundClick={closeSidebar}
+                                    selectedElement={selectedElement}
                                     viewportKey={viewportKey}
                                     defaultLayout={effectiveDefaultLayout}
                                     layoutEpoch={effectiveLayoutEpoch}

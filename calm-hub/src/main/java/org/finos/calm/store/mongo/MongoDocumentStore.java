@@ -14,6 +14,8 @@ import org.finos.calm.domain.exception.NamespaceNotFoundException;
 import org.finos.calm.store.DocumentStore;
 import org.finos.calm.store.PageRequest;
 import org.finos.calm.store.util.MongoVersionDocumentStore;
+import org.finos.calm.store.util.StampedFamily;
+import org.finos.calm.store.util.WriteStamper;
 
 import java.util.List;
 
@@ -22,17 +24,19 @@ import java.util.List;
 @Typed(MongoDocumentStore.class)
 public class MongoDocumentStore implements DocumentStore {
 
-    private static final String HEADER_COLLECTION = "documents";
-    private static final String VERSION_COLLECTION = "documentVersions";
-    private static final String ID_FIELD = "documentId";
-    private static final String TYPE_FIELD = "documentType";
+    private static final String HEADER_COLLECTION = StampedFamily.DOCUMENT.headerCollection();
+    private static final String VERSION_COLLECTION = StampedFamily.DOCUMENT.versionCollection();
+    private static final String ID_FIELD = StampedFamily.DOCUMENT.idField();
+    private static final String TYPE_FIELD = StampedFamily.DOCUMENT.discriminatorField();
     private static final String MARKDOWN_FIELD = "documentMarkdown";
 
     private final MongoDatabase database;
+    private final WriteStamper stamper;
     private final MongoCounterStore counterStore;
     private final MongoNamespaceStore namespaceStore;
 
-    public MongoDocumentStore(MongoDatabase database, MongoCounterStore counterStore, MongoNamespaceStore namespaceStore) {
+    public MongoDocumentStore(MongoDatabase database, MongoCounterStore counterStore, MongoNamespaceStore namespaceStore, WriteStamper stamper) {
+        this.stamper = stamper;
         this.database = database;
         this.counterStore = counterStore;
         this.namespaceStore = namespaceStore;
@@ -93,7 +97,7 @@ public class MongoDocumentStore implements DocumentStore {
     private MongoVersionDocumentStore store(String documentType) {
         return new MongoVersionDocumentStore(
                 database.getCollection(HEADER_COLLECTION), database.getCollection(VERSION_COLLECTION), ID_FIELD,
-                "Document", TYPE_FIELD, documentType);
+                "Document", TYPE_FIELD, documentType, stamper);
     }
 
     private MongoVersionDocumentStore requireDocument(String namespace, String documentType, Integer documentId)

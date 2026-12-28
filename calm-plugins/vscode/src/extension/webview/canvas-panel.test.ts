@@ -8,6 +8,110 @@ import type { HubClient } from '../services/hub-client';
 import { ShaCacheService } from '../services/sha-cache-service';
 import type { ExtToWebviewMessage, WebviewToExtMessage } from '../types/messages';
 
+describe('CanvasPanel current integration', () => {
+    it('sends standard nodes using the current message contract', () => {
+        const nodes = [{ id: 'svc', name: 'Service', controls: {} }];
+        const postMessage = vi.fn();
+        const harness = {
+            assetService: { getStandardNodes: () => nodes, getPatterns: () => [] },
+            log: { appendLine: vi.fn() },
+            postMessage,
+        };
+        Reflect.apply(Reflect.get(CanvasPanel.prototype, 'sendAssets'), harness, []);
+        expect(postMessage).toHaveBeenCalledWith({ type: 'standardNodesLoaded', nodes });
+        expect(postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'buildingBlocksLoaded' }));
+    });
+
+    it('exports flows through the production pattern save handler', async () => {
+        vi.spyOn(vscode.window, 'showInputBox').mockResolvedValue('Checkout');
+        const handleSavePattern = vi.fn();
+        const flows = [{
+            'unique-id': 'checkout', name: 'Checkout', description: '',
+            transitions: [{ 'relationship-unique-id': 'request', 'sequence-number': 1, description: 'Call' }],
+        }];
+        await Reflect.apply(Reflect.get(CanvasPanel.prototype, 'handleExportPattern'), { handleSavePattern }, [
+            JSON.stringify({ nodes: [], relationships: [], flows }),
+        ]);
+        expect(handleSavePattern).toHaveBeenCalledWith('checkout.pattern.json', expect.any(String));
+        const pattern = JSON.parse(handleSavePattern.mock.calls[0][1]);
+        expect(pattern.required).toContain('flows');
+        expect(pattern.properties.flows.prefixItems[0].properties['unique-id'].const).toBe('checkout');
+    });
+
+    it('reports invalid pattern JSON instead of saving it', async () => {
+        vi.spyOn(vscode.window, 'showInputBox').mockResolvedValue('Checkout');
+        const error = vi.spyOn(vscode.window, 'showErrorMessage');
+        const handleSavePattern = vi.fn();
+        await Reflect.apply(Reflect.get(CanvasPanel.prototype, 'handleExportPattern'), { handleSavePattern }, ['invalid']);
+        expect(error).toHaveBeenCalledWith('Cannot export pattern: invalid document JSON');
+        expect(handleSavePattern).not.toHaveBeenCalled();
+    });
+
+    it('keeps canvas edits unsaved and preserves the submitted flow JSON', () => {
+        const applyEdit = vi.spyOn(vscode.workspace, 'applyEdit');
+        const save = vi.fn();
+        const json = JSON.stringify({ nodes: [], relationships: [], flows: [{ 'unique-id': 'flow' }] });
+        const harness = {
+            currentDocument: { uri: vscode.Uri.file('model.calm.json'), getText: () => '{}', positionAt: () => ({ line: 0, character: 0 }), save },
+            syncCoordinator: { canvasChanged: () => true },
+            pendingCanvasEdits: [],
+            applyPendingCanvasEdits: Reflect.get(CanvasPanel.prototype, 'applyPendingCanvasEdits'),
+        };
+        Reflect.apply(Reflect.get(CanvasPanel.prototype, 'handleCanvasChanged'), harness, [json, '{}']);
+        expect(applyEdit).toHaveBeenCalledOnce();
+        expect(save).not.toHaveBeenCalled();
+    });
+
+    it('does not write over text that is not valid JSON', () => {
+        const applyEdit = vi.spyOn(vscode.workspace, 'applyEdit');
+        const warning = vi.spyOn(vscode.window, 'showWarningMessage');
+        const harness = {
+            currentDocument: { uri: vscode.Uri.file('model.calm.json'), getText: () => '{ "nodes": [', positionAt: () => 0 },
+            syncCoordinator: { canvasChanged: () => true },
+            pendingCanvasEdits: [],
+            applyPendingCanvasEdits: Reflect.get(CanvasPanel.prototype, 'applyPendingCanvasEdits'),
+        };
+        Reflect.apply(Reflect.get(CanvasPanel.prototype, 'handleCanvasChanged'), harness, ['{}', '{}']);
+        expect(applyEdit).not.toHaveBeenCalled();
+        expect(warning).toHaveBeenCalledOnce();
+    });
+
+    it('does not write over text that the canvas has not seen, and shows it', () => {
+        const applyEdit = vi.spyOn(vscode.workspace, 'applyEdit');
+        const postMessage = vi.fn();
+        const harness = {
+            currentDocument: { uri: vscode.Uri.file('model.calm.json'), getText: () => '{"name":"typed"}', positionAt: () => 0 },
+            syncCoordinator: { canvasChanged: () => true },
+            pendingCanvasEdits: [],
+            applyPendingCanvasEdits: Reflect.get(CanvasPanel.prototype, 'applyPendingCanvasEdits'),
+            log: { appendLine: () => undefined },
+            postMessage,
+        };
+        Reflect.apply(Reflect.get(CanvasPanel.prototype, 'handleCanvasChanged'), harness, ['{"name":"old","x":1}', '{"name":"old"}']);
+        expect(applyEdit).not.toHaveBeenCalled();
+        expect(postMessage).toHaveBeenCalledWith({ type: 'modelUpdated', json: '{"name":"typed"}', source: 'text-editor' });
+    });
+
+    it('sends unsaved editor changes once the typing stops, but not its own writes', () => {
+        vi.useFakeTimers();
+        const postMessage = vi.fn();
+        let text = '{}';
+        const document = { uri: vscode.Uri.file('model.calm.json'), getText: () => text };
+        const harness = { currentDocument: document, currentReadonly: false, applyingCanvasEdits: true, postMessage };
+        const change = () => Reflect.apply(Reflect.get(CanvasPanel.prototype, 'handleTextChanged'), harness, [document]);
+
+        change();
+        harness.applyingCanvasEdits = false;
+        change();
+        text = '{"nodes":[]}';
+        change();
+        vi.runAllTimers();
+        vi.useRealTimers();
+
+        expect(postMessage.mock.calls).toEqual([[{ type: 'modelUpdated', json: text, source: 'text-editor' }]]);
+    });
+});
+
 function makeDoc(filePath: string, initialText: string) {
     let text = initialText;
     return {
@@ -19,6 +123,46 @@ function makeDoc(filePath: string, initialText: string) {
         positionAt: (offset: number) => offset,
     };
 }
+
+describe('CanvasPanel Generate Spec', () => {
+    afterEach(() => {
+        vscode.workspace.workspaceFolders = [];
+        vi.restoreAllMocks();
+    });
+
+    it('warns when the workspace prompt is missing', async () => {
+        vscode.workspace.workspaceFolders = [{ uri: vscode.Uri.file('/workspace') }];
+        vi.spyOn(vscode.workspace, 'findFiles').mockResolvedValue([]);
+        const warning = vi.spyOn(vscode.window, 'showWarningMessage');
+        const execute = vi.spyOn(vscode.commands, 'executeCommand');
+
+        await Reflect.apply(Reflect.get(CanvasPanel.prototype, 'handleGenerateSpec'), {
+            currentDocument: { uri: vscode.Uri.file('/workspace/architecture.calm.json') },
+        }, []);
+
+        expect(warning).toHaveBeenCalledWith(expect.stringContaining('.github/agents/calm-prompts/solution-design-creation.md'));
+        expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('opens standard Copilot Chat with the workspace prompt path', async () => {
+        const workspaceUri = vscode.Uri.file('/workspace');
+        const promptPath = '/workspace/.github/agents/calm-prompts/solution-design-creation.md';
+        vscode.workspace.workspaceFolders = [{ uri: workspaceUri }];
+        vi.spyOn(vscode.workspace, 'findFiles').mockResolvedValue([vscode.Uri.file(promptPath)]);
+        vi.spyOn(vscode.commands, 'getCommands').mockResolvedValue(['workbench.action.chat.open']);
+        const execute = vi.spyOn(vscode.commands, 'executeCommand');
+
+        await Reflect.apply(Reflect.get(CanvasPanel.prototype, 'handleGenerateSpec'), {
+            currentDocument: { uri: vscode.Uri.file('/workspace/architecture.calm.json') },
+        }, []);
+
+        expect(execute).toHaveBeenCalledWith('workbench.action.chat.open', expect.objectContaining({
+            query: expect.stringContaining(promptPath),
+        }));
+        const request = execute.mock.calls[0]?.[1] as { query: string };
+        expect(request.query).not.toContain('@CALM');
+    });
+});
 
 describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
     let tmpDir: string;
@@ -125,8 +269,16 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
         vscode.workspace.applyEdit = async (edit: vscode.WorkspaceEdit) => {
             for (const entry of edit.edits) {
                 const uri = (entry.uri as vscode.Uri).fsPath;
-                appliedEdits.push({ uri, newText: entry.newText });
-                docs.get(uri)?.setText(entry.newText);
+                const doc = docs.get(uri);
+                // The mock Range stores the two offsets in its first two fields
+                const { startLine: start, startCharacter: end } = entry.range as unknown as {
+                    startLine: number;
+                    startCharacter: number;
+                };
+                const text = doc?.getText() ?? '';
+                const newText = text.slice(0, start) + entry.newText + text.slice(end);
+                appliedEdits.push({ uri, newText });
+                doc?.setText(newText);
             }
             return true;
         };
@@ -175,6 +327,56 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
         vi.restoreAllMocks();
     });
 
+    it.each([
+        { groups: 1, applied: 1 },
+        { groups: 2, applied: 0 },
+    ])('sizes the columns once when the canvas loads with $groups editor group(s)', ({ groups, applied }) => {
+        const execute = vi.spyOn(vscode.commands, 'executeCommand');
+        const layouts = () => execute.mock.calls.filter(([command]) => command === 'vscode.setEditorLayout');
+        vi.spyOn(vscode.window.tabGroups, 'all', 'get').mockReturnValue(
+            Array.from({ length: groups }, () => ({ tabs: [] })) as unknown as typeof vscode.window.tabGroups.all,
+        );
+        panel.reveal(docs.get(parentPath)! as unknown as vscode.TextDocument);
+        expect(layouts()).toHaveLength(0);
+
+        messageHandler!({ type: 'ready' });
+        messageHandler!({ type: 'ready' });
+
+        expect(layouts()).toHaveLength(applied);
+    });
+
+    it.each([
+        { tabs: 1, locks: 1 },
+        { tabs: 2, locks: 0 },
+    ])('locks the canvas group only when the canvas is alone in it ($tabs tabs)', async ({ tabs, locks }) => {
+        const execute = vi.spyOn(vscode.commands, 'executeCommand');
+        const webviewPanel = vscode.window.createWebviewPanel('calmCanvas', '', vscode.ViewColumn.One) as vscode.WebviewPanel;
+        vscode.window.createWebviewPanel = () => Object.assign(webviewPanel, { active: true });
+        vi.spyOn(vscode.window.tabGroups, 'activeTabGroup', 'get').mockReturnValue(
+            { tabs: Array.from({ length: tabs }) } as unknown as vscode.TabGroup,
+        );
+        panel.reveal(docs.get(parentPath)! as unknown as vscode.TextDocument);
+
+        messageHandler!({ type: 'ready' });
+        messageHandler!({ type: 'ready' });
+
+        await vi.waitFor(() => expect(
+            execute.mock.calls.filter(([command]) => command === 'workbench.action.lockEditorGroup'),
+        ).toHaveLength(locks));
+    });
+
+    it('names the panel after the file that it shows', async () => {
+        const webviewPanel = vscode.window.createWebviewPanel('calmCanvas', '', vscode.ViewColumn.One) as vscode.WebviewPanel;
+        vscode.window.createWebviewPanel = () => webviewPanel;
+        panel.reveal(docs.get(parentPath)! as unknown as vscode.TextDocument);
+
+        messageHandler!({ type: 'drillInto', label: 'CALM Hub API', path: 'calm-hub-detail.architecture.json', calmType: 'service' });
+        await vi.waitFor(() => expect(webviewPanel.title).toBe(`CALM Canvas — ${path.basename(childPath)}`));
+
+        messageHandler!({ type: 'drillUp', index: 0 });
+        await vi.waitFor(() => expect(webviewPanel.title).toBe(`CALM Canvas — ${path.basename(parentPath)}`));
+    });
+
     it('opens the child detailed-architecture in the editor and applies subsequent canvas edits to the child, not the parent', async () => {
         const parentDoc = docs.get(parentPath)!;
         panel.reveal(parentDoc as unknown as vscode.TextDocument);
@@ -213,6 +415,7 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
         messageHandler!({
             type: 'canvasChanged',
             json: updatedChildJson,
+            base: childContent,
         });
 
         expect(appliedEdits).toEqual([
@@ -266,6 +469,7 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
         messageHandler!({
             type: 'canvasChanged',
             json: updatedParentJson,
+            base: parentContent,
         });
 
         expect(appliedEdits).toEqual([
@@ -273,6 +477,52 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
         ]);
         expect(docs.get(parentPath)!.getText()).toBe(updatedParentJson);
         expect(docs.get(childPath)!.getText()).toBe(childContent);
+    });
+
+    it('applies canvas edits one at a time so quick successive changes leave valid JSON (#3972)', async () => {
+        const parentDoc = docs.get(parentPath)!;
+        panel.reveal(parentDoc as unknown as vscode.TextDocument);
+
+        // Like VS Code, apply each edit asynchronously and only to the range it was given.
+        // The canvas builds the range from two offsets, which the vscode mock Range stores
+        // in its first two fields.
+        const editRanges: Array<{ start: number; end: number }> = [];
+        vscode.workspace.applyEdit = async (edit: vscode.WorkspaceEdit) => {
+            await new Promise((r) => setTimeout(r, 5));
+            const { edits } = edit as unknown as {
+                edits: Array<{ uri: vscode.Uri; range: { startLine: number; startCharacter: number }; newText: string }>;
+            };
+            for (const entry of edits) {
+                const range = entry.range;
+                const start = range.startLine;
+                const end = range.startCharacter;
+                editRanges.push({ start, end });
+                const doc = docs.get(entry.uri.fsPath)!;
+                const text = doc.getText();
+                doc.setText(text.slice(0, start) + entry.newText + text.slice(end));
+            }
+            return true;
+        };
+
+        const base = JSON.parse(parentContent);
+        const longerJson = JSON.stringify(
+            { ...base, metadata: { _layout: { 'calm-hub': { x: 10, y: 20, w: 400, h: 200 } } } },
+            null,
+            2
+        );
+        const intermediateJson = JSON.stringify({ ...base, metadata: { step: 'intermediate' } });
+        const finalJson = JSON.stringify({ ...base, metadata: { step: 'final' } });
+
+        messageHandler!({ type: 'canvasChanged', json: longerJson, base: parentContent });
+        messageHandler!({ type: 'canvasChanged', json: intermediateJson, base: longerJson });
+        messageHandler!({ type: 'canvasChanged', json: finalJson, base: intermediateJson });
+
+        await vi.waitFor(() => {
+            expect(docs.get(parentPath)!.getText().trimEnd()).toBe(finalJson);
+        });
+        expect(() => JSON.parse(docs.get(parentPath)!.getText())).not.toThrow();
+        // The intermediate change is superseded by the final one while the first edit is in flight
+        expect(editRanges).toHaveLength(2);
     });
 
     it('keeps standard-node drill-in read-only and blocks canvasChanged writes', async () => {
@@ -303,6 +553,7 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
         messageHandler!({
             type: 'canvasChanged',
             json: standardNodeContent,
+            base: parentContent,
         });
 
         expect(appliedEdits).toEqual([]);
@@ -690,5 +941,42 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
                 'finos', 'standards', 'api', 'shared-sha', undefined
             );
         });
+    });
+});
+
+describe('CanvasPanel pattern $schema', () => {
+    const SCHEMA = 'https://calm.finos.org/release/1.2/meta/calm.json';
+    let dir: string;
+
+    beforeEach(() => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-pattern-'));
+        fs.mkdirSync(path.join(dir, 'drilled'));
+        fs.writeFileSync(path.join(dir, 'drilled', 'my.pattern.json'), JSON.stringify({ $schema: SCHEMA }));
+    });
+
+    afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+    async function request(currentReadonly: boolean) {
+        const harness = {
+            currentDocument: { uri: vscode.Uri.file(path.join(dir, 'root.calm.json')) },
+            currentReadonly,
+            readonlyPath: path.join(dir, 'drilled', 'child.calm.json'),
+            hubClient: undefined,
+            log: { appendLine: vi.fn() },
+            postMessage: vi.fn(),
+        };
+        await Reflect.apply(Reflect.get(CanvasPanel.prototype, 'handleSchemas'), harness, ['req-1', 'my.pattern.json']);
+        return harness;
+    }
+
+    it('resolves the pattern from the folder of a read-only drilled document', async () => {
+        const { postMessage } = await request(true);
+        expect(postMessage).toHaveBeenCalledWith({ type: 'schemasResult', requestId: 'req-1', patternSchema: SCHEMA, localSchemas: [] });
+    });
+
+    it('replies with no schema and logs why when the pattern cannot load', async () => {
+        const { postMessage, log } = await request(false);
+        expect(postMessage).toHaveBeenCalledWith({ type: 'schemasResult', requestId: 'req-1', patternSchema: undefined, localSchemas: [] });
+        expect(log.appendLine).toHaveBeenCalledWith(expect.stringContaining('my.pattern.json'));
     });
 });

@@ -62,6 +62,18 @@ describe('WorkspaceDocumentLoader', () => {
             expect(loader.resolvePath('workshop-pattern')).toBe(path.resolve(BUNDLE, 'files/workshop-pattern.json'));
         });
 
+        it('ignores a manifest entry that is a network path', () => {
+            vol.fromJSON({
+                '/ws/workspace-manifest.json': JSON.stringify({ remote: { path: '//share/remote.json', type: 'pattern' } }),
+                '/share/remote.json': JSON.stringify(patternDoc),
+            });
+
+            const loader = new WorkspaceDocumentLoader(BUNDLE);
+
+            expect(loader.resolvePath('remote')).toBeUndefined();
+            expect(loader.resolvePath(PATTERN_ID)).toBeUndefined();
+        });
+
         it('resolves a reference by its exact $id', () => {
             const loader = new WorkspaceDocumentLoader(BUNDLE);
             expect(loader.resolvePath(PATTERN_ID)).toBe(path.resolve(BUNDLE, 'files/workshop-pattern.json'));

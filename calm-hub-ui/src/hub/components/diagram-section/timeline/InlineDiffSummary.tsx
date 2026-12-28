@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { IoTriangleSharp } from 'react-icons/io5';
-import type { DiffResult } from '@finos/calm-models/diff';
+import type { DiffResult, ObligationChange, PresentationChanges } from '@finos/calm-models/diff';
 import type { CalmNodeSchema, CalmRelationshipSchema } from '@finos/calm-models/types';
 import { colors } from '../../../../theme/colors.js';
 
@@ -40,6 +40,27 @@ function relationshipType(e: CalmRelationshipSchema): string {
     return 'relationship';
 }
 
+type Identified = { 'unique-id'?: string };
+
+function obligationsById<T extends Identified>(changes: ObligationChange<T>[] | undefined): Map<string | undefined, ObligationChange<T>> {
+    return new Map((changes ?? []).map((c) => [c.item['unique-id'], c]));
+}
+
+/** An obligation change on a modified or renamed item shows on that item's pill, not on its own. */
+function obligationsOnly<T extends Identified>(
+    obligations: Map<string | undefined, ObligationChange<T>>,
+    modified: { updated: Identified }[],
+    renamed: { newId: string }[],
+): ObligationChange<T>[] {
+    const shown = new Set<string | undefined>([...modified.map((m) => m.updated['unique-id']), ...renamed.map((r) => r.newId)]);
+    return [...obligations.values()].filter((c) => !shown.has(c.item['unique-id']));
+}
+
+function withObligation(type: string | undefined, change: ObligationChange<Identified> | undefined): string {
+    const obligation = change ? `${change.from} → ${change.to}` : undefined;
+    return [type, obligation].filter(Boolean).join(' · ');
+}
+
 /**
  * Replaces the old right-side DiffPanel for compare mode. Lives inside the
  * expanded timeline panel: stat row + ADDED / MODIFIED / REMOVED grids for
@@ -61,15 +82,26 @@ export function InlineDiffSummary({ diffResult }: InlineDiffSummaryProps) {
     }
 
     const nodeAdds = diffResult.nodesAdded.length;
-    const nodeMods = diffResult.nodesModified.length + diffResult.nodesRenamed.length;
+    const nodeObligations = obligationsById<CalmNodeSchema>(diffResult.obligationChanged?.nodes);
+    const edgeObligations = obligationsById<CalmRelationshipSchema>(diffResult.obligationChanged?.relationships);
+    const nodeObligationsOnly = obligationsOnly(nodeObligations, diffResult.nodesModified, diffResult.nodesRenamed);
+    const edgeObligationsOnly = obligationsOnly(edgeObligations, diffResult.edgesModified, diffResult.edgesRenamed);
+    const nodeMods = diffResult.nodesModified.length + diffResult.nodesRenamed.length + nodeObligationsOnly.length;
     const nodeDels = diffResult.nodesRemoved.length;
     const edgeAdds = diffResult.edgesAdded.length;
-    const edgeMods = diffResult.edgesModified.length + diffResult.edgesRenamed.length;
+    const edgeMods = diffResult.edgesModified.length + diffResult.edgesRenamed.length + edgeObligationsOnly.length;
     const edgeDels = diffResult.edgesRemoved.length;
     const totalNodes = nodeAdds + nodeMods + nodeDels;
     const totalEdges = edgeAdds + edgeMods + edgeDels;
-    const total = totalNodes + totalEdges;
+    const minItems = (['nodes', 'relationships'] as const).flatMap((key) => {
+        const change = diffResult.minItemsChanged?.[key];
+        return change ? [{ key, change }] : [];
+    });
+    const total = totalNodes + totalEdges + minItems.length;
     const unchanged = diffResult.nodesSame.length + diffResult.edgesSame.length;
+    const presentation = 'presentationChanges' in diffResult ? diffResult.presentationChanges as PresentationChanges : undefined;
+    const styled = (presentation?.styles.nodes.length ?? 0) + (presentation?.styles.relationships.length ?? 0);
+    const presented = [presentation?.layout && 'Layout changed', styled > 0 && `Styles changed on ${styled} item(s)`].filter(Boolean);
 
     return (
         <div
@@ -78,7 +110,8 @@ export function InlineDiffSummary({ diffResult }: InlineDiffSummaryProps) {
             style={{ padding: '14px 22px 18px', gap: 14 }}
         >
             <div className="flex items-center" style={{ gap: 22 }}>
-                <Stat n={total} label="Total Changes" />
+                {/* A layout or style change is not in the counts, so they say what they count */}
+                <Stat n={total} label={presented.length > 0 ? 'Model Changes' : 'Total Changes'} />
                 <Stat n={totalNodes} label="Node Changes" />
                 <Stat n={totalEdges} label="Relationship Changes" />
             </div>
@@ -108,14 +141,14 @@ export function InlineDiffSummary({ diffResult }: InlineDiffSummaryProps) {
                         ))}
                     </Section>
                 )}
-                {diffResult.nodesModified.length + diffResult.nodesRenamed.length > 0 && (
-                    <Section label={`NODES MODIFIED (${diffResult.nodesModified.length + diffResult.nodesRenamed.length})`}>
+                {nodeMods > 0 && (
+                    <Section label={`NODES MODIFIED (${nodeMods})`}>
                         {diffResult.nodesModified.map((m) => (
                             <Pill
                                 key={m.original['unique-id']}
                                 kind="mod"
                                 name={nodeName(m.original)}
-                                type={nodeType(m.original)}
+                                type={withObligation(nodeType(m.original), nodeObligations.get(m.updated['unique-id']))}
                             />
                         ))}
                         {diffResult.nodesRenamed.map((r) => (
@@ -123,19 +156,27 @@ export function InlineDiffSummary({ diffResult }: InlineDiffSummaryProps) {
                                 key={`${r.oldId}->${r.newId}`}
                                 kind="mod"
                                 name={`${r.oldId} → ${r.newId}`}
-                                type="renamed"
+                                type={withObligation('renamed', nodeObligations.get(r.newId))}
+                            />
+                        ))}
+                        {nodeObligationsOnly.map((c) => (
+                            <Pill
+                                key={`obligation-${c.item['unique-id']}`}
+                                kind="mod"
+                                name={nodeName(c.item)}
+                                type={withObligation(undefined, c)}
                             />
                         ))}
                     </Section>
                 )}
-                {diffResult.edgesModified.length + diffResult.edgesRenamed.length > 0 && (
-                    <Section label={`RELATIONSHIPS MODIFIED (${diffResult.edgesModified.length + diffResult.edgesRenamed.length})`}>
+                {edgeMods > 0 && (
+                    <Section label={`RELATIONSHIPS MODIFIED (${edgeMods})`}>
                         {diffResult.edgesModified.map((m) => (
                             <Pill
                                 key={m.original['unique-id']}
                                 kind="mod"
                                 name={relationshipName(m.original)}
-                                type={relationshipType(m.original)}
+                                type={withObligation(relationshipType(m.original), edgeObligations.get(m.updated['unique-id']))}
                             />
                         ))}
                         {diffResult.edgesRenamed.map((r) => (
@@ -143,7 +184,15 @@ export function InlineDiffSummary({ diffResult }: InlineDiffSummaryProps) {
                                 key={`${r.oldId}->${r.newId}`}
                                 kind="mod"
                                 name={`${r.oldId} → ${r.newId}`}
-                                type="renamed"
+                                type={withObligation('renamed', edgeObligations.get(r.newId))}
+                            />
+                        ))}
+                        {edgeObligationsOnly.map((c) => (
+                            <Pill
+                                key={`obligation-${c.item['unique-id']}`}
+                                kind="mod"
+                                name={relationshipName(c.item)}
+                                type={withObligation(undefined, c)}
                             />
                         ))}
                     </Section>
@@ -172,7 +221,20 @@ export function InlineDiffSummary({ diffResult }: InlineDiffSummaryProps) {
                         ))}
                     </Section>
                 )}
+                {minItems.length > 0 && (
+                    <Section label={`MINITEMS CHANGED (${minItems.length})`}>
+                        {minItems.map(({ key, change }) => (
+                            <Pill key={`min-items-${key}`} kind="mod" name={key} type={`${change.from} → ${change.to}`} />
+                        ))}
+                    </Section>
+                )}
             </div>
+
+            {presented.length > 0 && (
+                <div data-testid="timeline-presentation-changes" style={{ fontSize: 12.5, color: colors.ink[500] }}>
+                    {presented.join('. ')}
+                </div>
+            )}
 
             {unchanged > 0 && (
                 <div>
@@ -198,7 +260,7 @@ export function InlineDiffSummary({ diffResult }: InlineDiffSummaryProps) {
                                 transition: 'transform 150ms ease',
                             }}
                         />
-                        Unchanged items ({unchanged})
+                        {presented.length > 0 ? 'Unchanged in the model' : 'Unchanged items'} ({unchanged})
                     </button>
                     {unchangedOpen && (
                         <ul

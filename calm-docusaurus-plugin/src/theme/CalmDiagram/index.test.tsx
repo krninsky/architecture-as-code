@@ -46,6 +46,22 @@ describe('clampScale', () => {
 });
 
 describe('InteractiveDiagram', () => {
+  it('starts a diagram wider than the page scaled to the page width, with a box as high as the scaled diagram', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(150);
+    render(<InteractiveDiagram svg={NODE_SVG} height={150} />);
+    expect(viewport().style.transform).toContain('scale(0.5)');
+    expect(screen.getByRole('application').style.height).toBe('75px');
+    vi.restoreAllMocks();
+  });
+
+  it('starts a diagram that fits the page at its own size', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    render(<InteractiveDiagram svg={NODE_SVG} height={150} />);
+    expect(viewport().style.transform).toContain('scale(1)');
+    expect(screen.getByRole('application').style.height).toBe('150px');
+    vi.restoreAllMocks();
+  });
+
   it('zooms in and out with the wheel', () => {
     render(<InteractiveDiagram svg={NODE_SVG} height={150} />);
     const host = screen.getByRole('application');
@@ -88,7 +104,7 @@ describe('InteractiveDiagram', () => {
 
     fireEvent.pointerDown(host, { button: 2, clientX: 10, clientY: 10 });
     fireEvent.pointerMove(host, { clientX: 40, clientY: 30 });
-    expect(viewport().style.transform).toBe('translate(0px, 0px) scale(1)');
+    expect(viewport().style.transform).toBe('translate(0px) scale(1)');
     expect(viewport().style.cursor).toBe('grab');
   });
 
@@ -99,13 +115,13 @@ describe('InteractiveDiagram', () => {
     fireEvent.pointerDown(host, { clientX: 10, clientY: 10 });
     fireEvent.pointerCancel(host);
     fireEvent.pointerMove(host, { clientX: 40, clientY: 30 });
-    expect(viewport().style.transform).toBe('translate(0px, 0px) scale(1)');
+    expect(viewport().style.transform).toBe('translate(0px) scale(1)');
     expect(viewport().style.cursor).toBe('grab');
 
     fireEvent.pointerDown(host, { clientX: 10, clientY: 10 });
     fireEvent.lostPointerCapture(host);
     fireEvent.pointerMove(host, { clientX: 40, clientY: 30 });
-    expect(viewport().style.transform).toBe('translate(0px, 0px) scale(1)');
+    expect(viewport().style.transform).toBe('translate(0px) scale(1)');
   });
 
   it('pans and zooms with the keyboard', () => {
@@ -121,13 +137,13 @@ describe('InteractiveDiagram', () => {
     fireEvent.keyDown(host, { key: '+' });
     fireEvent.keyDown(host, { key: '=' });
     fireEvent.keyDown(host, { key: '-' });
-    expect(viewport().style.transform).toBe('translate(0px, 0px) scale(1.1)');
+    expect(viewport().style.transform).toBe('translate(0px) scale(1.1)');
   });
 
   it('ignores other keys', () => {
     render(<InteractiveDiagram svg={NODE_SVG} height={150} />);
     fireEvent.keyDown(screen.getByRole('application'), { key: 'a' });
-    expect(viewport().style.transform).toBe('translate(0px, 0px) scale(1)');
+    expect(viewport().style.transform).toBe('translate(0px) scale(1)');
   });
 
   it('shows the description of a clicked node, and hides it on a second click', () => {

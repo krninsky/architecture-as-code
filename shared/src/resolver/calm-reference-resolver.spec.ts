@@ -1,8 +1,11 @@
 import fs from 'fs';
-import AxiosMockAdapter from 'axios-mock-adapter';
 import axios from 'axios';
+import { http, HttpResponse } from 'msw';
+import { useMswServer } from '../test/mocks/msw-server';
 import { DirectUrlDocumentLoader } from '../document-loader/direct-url-document-loader';
 import { vi } from 'vitest';
+import { Resolvable } from '@finos/calm-models/model';
+import { ModelWalker } from '../model-visitor/model-walker';
 import {
     CompositeReferenceResolver,
     FileReferenceResolver,
@@ -101,12 +104,11 @@ describe('InMemoryResolver', () => {
 
 describe('HttpReferenceResolver', () => {
     const ax = axios.create({});
-    const mock = new AxiosMockAdapter(ax);
+    const { server, requests } = useMswServer();
     let resolver: HttpReferenceResolver;
     let loggerInfoSpy: ReturnType<typeof vi.spyOn>;
 
     beforeEach(() => {
-        mock.reset();
         resolver = new HttpReferenceResolver(new DirectUrlDocumentLoader(false, ax, ['calm.finos.org', 'example.com']));
         loggerInfoSpy = vi.spyOn(HttpReferenceResolver['logger'], 'info');
     });
@@ -128,7 +130,7 @@ describe('HttpReferenceResolver', () => {
     });
 
     it('resolves data from an allowed host', async () => {
-        mock.onGet('/test.json').reply(200, { key: 'value' });
+        server.use(http.get('http://example.com/test.json', () => HttpResponse.json({ key: 'value' })));
         const result = await resolver.resolve('http://example.com/test.json');
         expect(result).toEqual({ key: 'value' });
     });
@@ -146,34 +148,41 @@ describe('HttpReferenceResolver', () => {
         ['credentials in the URL', 'https://user:pass@example.com/x.json', 'Credentials in URL'],
     ])('refuses %s without sending a request', async (_case, url, message) => {
         await expect(resolver.resolve(url)).rejects.toThrow(message);
-        expect(mock.history.get).toHaveLength(0);
+        expect(requests).toHaveLength(0);
     });
 
     it('does not follow a redirect', async () => {
-        await resolver.resolve('https://example.com/moved.json').catch(() => undefined);
-        expect(mock.history.get[0]?.maxRedirects).toBe(0);
+        server.use(
+            http.get('https://example.com/moved.json', () => new HttpResponse(null, {
+                status: 302,
+                headers: { Location: 'https://example.com/final.json' },
+            })),
+            http.get('https://example.com/final.json', () => HttpResponse.json({ key: 'value' })),
+        );
+        await expect(resolver.resolve('https://example.com/moved.json')).rejects.toThrow('status code 302');
+        expect(requests.map(r => r.url)).toEqual(['https://example.com/moved.json']);
     });
 
     it('refuses a response that is not a JSON object', async () => {
-        mock.onGet('/text').reply(200, 'plain text');
+        server.use(http.get('http://example.com/text', () => HttpResponse.text('plain text')));
         await expect(resolver.resolve('http://example.com/text')).rejects.toThrow('Expected a JSON object');
     });
 
     it('throws when the request fails', async () => {
-        mock.onGet('/test.json').networkError();
+        server.use(http.get('http://example.com/test.json', () => HttpResponse.error()));
         await expect(resolver.resolve('http://example.com/test.json'))
-            .rejects.toThrow('HTTP request failed for http://example.com/test.json: Failed to load document from URL: http://example.com/test.json: Network Error');
-        expect(mock.history.get).toHaveLength(1);
+            .rejects.toThrow('HTTP request failed for http://example.com/test.json: Failed to load document from URL: http://example.com/test.json');
+        expect(requests).toHaveLength(1);
     });
 
     it('gives the reason of a failed request', async () => {
-        mock.onGet('/missing.json').reply(404);
+        server.use(http.get('https://example.com/missing.json', () => new HttpResponse(null, { status: 404 })));
         await expect(resolver.resolve('https://example.com/missing.json'))
             .rejects.toThrow('Request failed with status code 404');
     });
 
     it('logs info when fetching a reference', async () => {
-        mock.onGet('/test.json').reply(200, { key: 'value' });
+        server.use(http.get('http://example.com/test.json', () => HttpResponse.json({ key: 'value' })));
         await resolver.resolve('http://example.com/test.json');
         expect(loggerInfoSpy).toHaveBeenCalledWith('Fetching reference via HTTP: http://example.com/test.json');
     });
@@ -328,6 +337,22 @@ describe('MappedReferenceResolver', () => {
     it('resolves original reference if not mapped', async () => {
         const result = await resolver.resolve('other');
         expect(result).toBe('other-value');
+    });
+
+    it('refuses a reference to a network path, but not a mapping to one', async () => {
+        const reference = '//host/share/a.json';
+        const networkFiles = new InMemoryResolver({ [reference]: 'from the network' });
+
+        const canResolve = vi.spyOn(networkFiles, 'canResolve');
+        const unmapped = new MappedReferenceResolver(new Map(), networkFiles);
+        const walker = new ModelWalker(unmapped);
+        await walker.walk(new Resolvable(reference));
+        expect(walker.errors).toMatchObject([{ reference, message: expect.stringContaining('network path') }]);
+        expect(canResolve).not.toHaveBeenCalled();
+
+        const mapped = new MappedReferenceResolver(new Map([['https://example.com/a.json', reference]]), networkFiles);
+        expect(mapped.canResolve('https://example.com/a.json')).toBe(true);
+        await expect(mapped.resolve('https://example.com/a.json')).resolves.toBe('from the network');
     });
 
     it('throws error if delegate cannot resolve mapped reference', async () => {

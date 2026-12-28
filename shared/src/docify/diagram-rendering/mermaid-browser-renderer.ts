@@ -129,8 +129,8 @@ const BOOTSTRAP_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8">
  * runs mermaid.render() in-page for each diagram.
  */
 export class MermaidBrowserRenderer {
-    private readonly mermaidDist = path.join(path.dirname(require.resolve('mermaid/package.json')), 'dist');
-    private readonly elkDist = path.join(path.dirname(require.resolve('@mermaid-js/layout-elk/package.json')), 'dist');
+    private readonly mermaidDist = path.resolve(path.dirname(require.resolve('mermaid/package.json')), 'dist');
+    private readonly elkDist = path.resolve(path.dirname(require.resolve('@mermaid-js/layout-elk/package.json')), 'dist');
 
     private server?: http.Server;
     private page?: Page;
@@ -256,10 +256,9 @@ export class MermaidBrowserRenderer {
             return;
         }
 
-        const root = path.resolve(rootDir);
-        const resolved = path.resolve(root, decoded);
-        const relative = path.relative(root, resolved);
-        if (relative.startsWith('..') || path.isAbsolute(relative)) {
+        const resolvedRoot = path.resolve(rootDir);
+        const resolved = path.resolve(resolvedRoot, decoded);
+        if (resolved !== resolvedRoot && !resolved.startsWith(resolvedRoot + path.sep)) {
             res.writeHead(403);
             res.end();
             return;

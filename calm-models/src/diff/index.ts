@@ -39,4 +39,10 @@ export type {
     RelationshipRenameMapping,
     InvalidDiffItems,
     UndiffableDiffItems,
+    ObligationChange,
+    ObligationChangedItems,
+    PatternObligation,
+    MinItemsChange,
+    MinItemsChanged,
+    PresentationChanges,
 } from './diff-types.js';

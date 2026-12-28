@@ -8,6 +8,11 @@ const identity = {
 };
 
 describe('parseRequirementSchema', () => {
+    it('keeps the requirement schema for config validation', () => {
+        const schema = { properties: { ...identity }, required: ['control-id'] };
+        expect(parseRequirementSchema(schema).parsed?.schema).toBe(schema);
+    });
+
     it('extracts identity constants and multiple typed properties', () => {
         const { parsed, warnings } = parseRequirementSchema({
             properties: {
@@ -55,6 +60,26 @@ describe('parseRequirementSchema', () => {
             required: false,
         });
         expect(parsed?.properties.retries.allowedValues).toEqual([1, 2, 3]);
+    });
+
+    it('treats allowedValues as enum metadata', () => {
+        const { parsed } = parseRequirementSchema({
+            properties: {
+                ...identity,
+                value: {
+                    allowedValues: ['Edge', 'Internal'],
+                    description: 'Select the appropriate gateway type for this platform',
+                },
+            },
+            required: ['value'],
+        });
+
+        expect(parsed?.properties.value).toEqual({
+            type: 'enum',
+            allowedValues: ['Edge', 'Internal'],
+            description: 'Select the appropriate gateway type for this platform',
+            required: true,
+        });
     });
 
     it('resolves a $ref to a local defs entry', () => {

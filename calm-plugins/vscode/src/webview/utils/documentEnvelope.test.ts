@@ -1,6 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import { initAllPacks } from '../../packs/index.js';
-import { resetRegistry } from '../../packs/registry.js';
+import { initAllPacks, resetRegistry } from '@finos/calm-diagram/packs';
 import {
 	CALM_12_BASE_SCHEMA,
 	buildSchemaForNodeType,

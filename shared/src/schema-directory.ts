@@ -2,6 +2,7 @@ import pointer from 'json-pointer';
 import { mergeSchemas, updateStringValuesRecursively } from './util.js';
 import { initLogger, type Logger } from './logger.js';
 import { DocumentLoadError, type DocumentLoader } from './document-loader/types.js';
+import { refuseNetworkPath } from './document-loader/request-guards.js';
 import type { CalmDocumentType } from '@finos/calm-models/types';
 
 /**
@@ -145,6 +146,7 @@ export class SchemaDirectory {
                     throw new Error(`Attempted to load standard JSON Schema with ID ${schemaId}. This is not supported.`);
                 }
 
+                refuseNetworkPath(schemaId);
                 const document = await this.documentLoader.loadMissingDocument(schemaId, 'schema');
                 this.storeDocument(schemaId, 'schema', document);
 
@@ -181,6 +183,7 @@ export class SchemaDirectory {
      * for recursive validation.
      */
     public async loadDocument(documentId: string, type: CalmDocumentType): Promise<object> {
+        refuseNetworkPath(documentId);
         return this.documentLoader.loadMissingDocument(documentId, type);
     }
 

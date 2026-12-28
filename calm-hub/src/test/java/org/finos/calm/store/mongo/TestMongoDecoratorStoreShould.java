@@ -30,6 +30,7 @@ import org.finos.calm.domain.exception.DecoratorNotFoundException;
 import org.finos.calm.domain.exception.DecoratorSupersededException;
 import org.finos.calm.domain.exception.NamespaceNotFoundException;
 import org.finos.calm.domain.exception.StorageWriteException;
+import org.finos.calm.store.util.FixedWriteStamper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -103,7 +104,7 @@ class TestMongoDecoratorStoreShould {
         when(decoratorCollection.deleteMany(any(Bson.class))).thenReturn(DeleteResult.acknowledged(1));
         when(decoratorCollection.insertOne(any(Document.class))).thenReturn(mock(InsertOneResult.class));
 
-        decoratorStore = new MongoDecoratorStore(database, namespaceStore, counterStore);
+        decoratorStore = new MongoDecoratorStore(database, namespaceStore, counterStore, FixedWriteStamper.STAMPER);
     }
 
     private static Document decorator(String uniqueId, String type) {
@@ -237,7 +238,7 @@ class TestMongoDecoratorStoreShould {
         assertThat(ids, contains(1));
         assertThat(bson(filter.getValue()), is(bson(Filters.and(List.of(
                 Filters.eq("namespace", NAMESPACE),
-                Filters.eq("target", TARGET),
+                Filters.in("target", List.of(TARGET, "/calm/namespaces/finos/architectures/1")),
                 Filters.eq("type", "deployment"),
                 NOT_SUPERSEDED)))));
     }

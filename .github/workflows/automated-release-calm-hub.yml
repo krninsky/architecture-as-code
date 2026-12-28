@@ -31,10 +31,14 @@ on:
     types:
       - closed
 
+env:
+    # Maven resolves Central from Google's mirror in CI only. See "Maven downloads in CI" in AGENTS.md.
+    MAVEN_ARGS: -gs ${{ github.workspace }}/.mvn/ci-settings.xml
+
 jobs:
   analyze:
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.repository == 'finos/architecture-as-code' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     permissions:
       # semantic-release checks that it can push, also with --dry-run.
       contents: write
@@ -50,11 +54,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: '.nvmrc'
 
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -115,14 +119,13 @@ jobs:
           else
             cd calm-hub
             # A failed analysis must not look like "no release needed".
-            if ! npx semantic-release --dry-run > analysis.txt 2>&1; then
+            if ! NEXT_VERSION=$(node ../scripts/next-release-version.mjs 2> analysis.txt); then
               cat analysis.txt
               echo "::error::semantic-release failed. See the output above."
               exit 1
             fi
             cat analysis.txt
 
-            NEXT_VERSION=$(sed -n 's/.*The next release version is \([^[:space:]]*\).*/\1/p' analysis.txt)
             if [ -z "$NEXT_VERSION" ]; then
               echo "should-release=false" >> "$GITHUB_OUTPUT"
               echo "ℹ️ No release needed" >> "$GITHUB_STEP_SUMMARY"
@@ -166,11 +169,11 @@ jobs:
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
 
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: '.nvmrc'
 
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -241,6 +244,7 @@ jobs:
   tag:
     runs-on: ubuntu-latest
     if: |
+      github.repository == 'finos/architecture-as-code' &&
       github.event.pull_request.merged == true &&
       contains(github.event.pull_request.labels.*.name, 'automated-release') &&
       startsWith(github.event.pull_request.head.ref, 'release/calm-hub-v')
@@ -252,7 +256,7 @@ jobs:
       sha: ${{ steps.version.outputs.sha }}
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2
         with:
           egress-policy: audit
 
@@ -263,7 +267,7 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.merge_commit_sha }}
 
-      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: 'temurin'
           java-version: '21'

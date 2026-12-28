@@ -4,21 +4,14 @@ import {
     Shield,
     AlertTriangle,
     AlertCircle,
-    User,
-    Globe,
-    Box,
-    Cog,
-    Database,
-    Network,
-    Users,
-    Globe2,
-    FileText,
     ZoomIn,
     ExternalLink,
     Info,
 } from 'lucide-react';
 import { extractId, extractNodeType, isNavigableArch, resolveDetailedArchitecture } from './utils/calmHelpers.js';
-import { THEME, getNodeTypeColor, getRiskLevelColor } from './theme.js';
+import { nodeStyle } from './utils/styleMetadata.js';
+import { nodeTypeStyle } from '@finos/calm-diagram/packs';
+import { THEME, getRiskLevelColor } from './theme.js';
 import type { RiskItem, MitigationItem, ControlItem } from '../../contracts/contracts.js';
 import { useDiagramActions } from '../../context/DiagramActionsContext.js';
 import { useElementEvaluation, useElementOverlays } from '../../context/DecoratorOverlayContext.js';
@@ -30,6 +23,8 @@ import { OverlayBadge } from './overlay/OverlayBadge.js';
 import { overlayOutline } from './overlay/overlayStyle.js';
 import { viewKey, worstStatus } from '../../overlay/overlayEngine.js';
 import { useDecisionOverlay } from '../../context/DecisionOverlayContext.js';
+import { useDecorators } from '../../context/DecoratorsContext.js';
+import { appliesToEveryVersion } from '../../../decorator-renderer/index.js';
 import { decisionSummary } from './utils/decisionSummary.js';
 import { DecisionCallout } from './DecisionCallout.js';
 
@@ -90,7 +85,7 @@ interface CustomNodeProps extends NodeProps {
   textScaleStore?: DiagramTextScaleStore;
 }
 
-function CustomNodeComponent({ id, data, presentationStore, textScaleStore }: CustomNodeProps) {
+function CustomNodeComponent({ id, data, selected, presentationStore, textScaleStore }: CustomNodeProps) {
   const [isHovered, setIsHovered] = useState(false);
   const { onNavigateToDetailedArch } = useDiagramActions();
 
@@ -113,11 +108,10 @@ function CustomNodeComponent({ id, data, presentationStore, textScaleStore }: Cu
   const isUnknownArch = !!detailedArchitecture && archResolution.type === 'unknown';
   const archPath = isSameOriginArch ? archResolution.path : undefined;
 
-    // Extract standard-node-style colors from metadata (if present)
     // Only a non-empty string is a usable CSS colour; anything else is ignored.
-    const rawBlockStyle = data.metadata?.['standard-node-style'] as { background?: unknown; text?: unknown } | undefined;
-    const blockBackground = usableColor(rawBlockStyle?.background);
-    const blockText = usableColor(rawBlockStyle?.text);
+    const style = nodeStyle(data.metadata);
+    const blockBackground = usableColor(style.background);
+    const blockText = usableColor(style.text);
 
     // Extract AIGF data (if present in node metadata)
     const aigf = data.metadata?.aigf;
@@ -137,11 +131,12 @@ function CustomNodeComponent({ id, data, presentationStore, textScaleStore }: Cu
     const { presenting } = usePresentationMode(presentationStore);
     const { scale } = useDiagramTextScale(textScaleStore);
     const base = presenting
-        ? { width: '320px', padding: '20px', text: 24, icon: 24, zoomIcon: 26, badgeText: 18, badgeIcon: 18, badgePadding: '3px 8px' }
-        : { width: '220px', padding: '16px', text: 14, icon: 16, zoomIcon: 20, badgeText: 12, badgeIcon: 12, badgePadding: '2px 6px' };
+        ? { width: '320px', padding: '20px', text: 24, typeText: 18, icon: 24, zoomIcon: 26, badgeText: 18, badgeIcon: 18, badgePadding: '3px 8px' }
+        : { width: '220px', padding: '16px', text: 14, typeText: 12, icon: 16, zoomIcon: 20, badgeText: 12, badgeIcon: 12, badgePadding: '2px 6px' };
     const size = {
         ...base,
         text: scalePx(base.text, scale),
+        typeText: scalePx(base.typeText, scale),
         icon: scalePx(base.icon, scale),
         zoomIcon: scalePx(base.zoomIcon, scale),
         badgeText: scalePx(base.badgeText, scale),
@@ -151,56 +146,27 @@ function CustomNodeComponent({ id, data, presentationStore, textScaleStore }: Cu
     const overlays = useElementOverlays(data['unique-id']);
     const outline = overlayOutline(worstStatus(overlays.map(({ overlay }) => overlay.status)));
     const evaluation = useElementEvaluation(data['unique-id']);
+    const { architectureTarget } = useDecorators();
     const { showDecisions, subjectLabels } = useDecisionOverlay();
     const summary = showDecisions && evaluation
         ? decisionSummary(evaluation, { elementId: data['unique-id'], subjectLabel: (id) => subjectLabels.get(id) })
         : undefined;
 
-  // Get icon and color for node type
-  const getNodeTypeStyle = () => {
-    const color = getNodeTypeColor(nodeType);
-    switch (nodeType.toLowerCase()) {
-      case 'actor':
-        return { icon: User, color, label: 'Actor' };
-      case 'ecosystem':
-        return { icon: Globe, color, label: 'Ecosystem' };
-      case 'system':
-        return { icon: Box, color, label: 'System' };
-      case 'service':
-        return { icon: Cog, color, label: 'Service' };
-      case 'database':
-      case 'datastore':
-      case 'data-store':
-        return { icon: Database, color, label: 'Database' };
-      case 'network':
-        return { icon: Network, color, label: 'Network' };
-      case 'ldap':
-        return { icon: Users, color, label: 'LDAP' };
-      case 'webclient':
-        return { icon: Globe2, color, label: 'Web Client' };
-      case 'data-asset':
-        return { icon: FileText, color, label: 'Data Asset' };
-      case 'interface':
-        return { icon: Network, color, label: 'Interface' };
-      case 'external-service':
-        return { icon: Globe2, color, label: 'External Service' };
-      default:
-        return { icon: Box, color: THEME.colors.muted, label: nodeType };
-    }
-  };
-
-  const nodeTypeStyle = getNodeTypeStyle();
-  const NodeIcon = nodeTypeStyle.icon;
+  // The node packs give the icon and colour of the node type, as in the docs diagrams.
+  const typeStyle = nodeTypeStyle(nodeType);
+  const typeName = typeof data['node-type'] === 'string' ? data['node-type'] : undefined;
 
   // Determine border color based on risk level (or node type if no risk)
   const getBorderColor = () => {
     if (riskLevel) {
       return getRiskLevelColor(riskLevel);
     }
-    return nodeTypeStyle.color;
+    return typeStyle.color;
   };
 
   const borderColor = getBorderColor();
+  // The AIGF risk colour outranks the block style so a risky node stays flagged
+  const lineColor = outline ?? (riskLevel ? borderColor : (blockBackground ?? borderColor));
 
   return (
     <div
@@ -217,17 +183,15 @@ function CustomNodeComponent({ id, data, presentationStore, textScaleStore }: Cu
       <div
         style={{
           background: blockBackground ?? THEME.colors.card,
-          // The AIGF risk colour outranks the block style so a risky node stays flagged
-          border: outline
-            ? `3px solid ${outline}`
-            : `2px solid ${riskLevel ? borderColor : (blockBackground ?? borderColor)}`,
+          border: `${outline ? 3 : 2}px solid ${lineColor}`,
           borderRadius: '12px',
           padding: size.padding,
           width: '100%',
           color: blockText ?? THEME.colors.foreground,
           fontSize: size.text,
           fontWeight: 500,
-          boxShadow: isHovered ? THEME.shadows.lg : THEME.shadows.sm,
+          // A ring, not a thicker border, so that selecting a card does not change its size and the layout.
+          boxShadow: [selected && `0 0 0 3px ${lineColor}`, isHovered ? THEME.shadows.lg : THEME.shadows.sm].filter(Boolean).join(', '),
           transition: 'box-shadow 0.3s ease-in-out',
         }}
       >
@@ -237,10 +201,28 @@ function CustomNodeComponent({ id, data, presentationStore, textScaleStore }: Cu
 
       {/* Larger text puts the badges below the label: it leaves no space next to it. */}
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px', flexWrap: badgesBelow ? 'wrap' : undefined }}>
-        <div style={{ fontWeight: 600, marginBottom: '4px', flex: badgesBelow ? '1 0 100%' : 1, display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <NodeIcon style={{ width: size.icon, height: size.icon, flexShrink: 0, color: nodeTypeStyle.color }} />
-          {/* The node width is fixed, so a long word at a larger size must break. */}
-          <span style={{ overflowWrap: scale > 1 ? 'anywhere' : undefined }}>{data.label}</span>
+        <div style={{ fontWeight: 600, marginBottom: '4px', flex: badgesBelow ? '1 0 100%' : 1, minWidth: 0, display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+          {/* The pack icons are SVG strings from the calm-diagram build, not user content. */}
+          <span
+            data-testid="node-type-icon"
+            aria-hidden="true"
+            style={{ width: size.icon, height: size.icon, flexShrink: 0, marginTop: ((1.5 * base.text - base.icon) * scale) / 2, display: 'flex', color: typeStyle.color }}
+            dangerouslySetInnerHTML={{ __html: typeStyle.icon.replace(/width="\d+" height="\d+"/, 'width="100%" height="100%"') }}
+          />
+          <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
+            {/* The node width is fixed, so a long word must break, as cardSize() expects. */}
+            <span style={{ overflowWrap: 'anywhere' }}>{data.label}</span>
+            {/* One line, as cardSize() expects. A long type ends in an ellipsis and shows in full on hover. */}
+            {typeName && (
+              <span
+                data-testid="node-type"
+                title={typeName}
+                style={{ fontSize: size.typeText, fontWeight: 400, lineHeight: 1.5, color: blockText ?? THEME.colors.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+              >
+                {typeName}
+              </span>
+            )}
+          </div>
           {detailedArchitecture && !isUnknownArch && (
             <div title="Has detailed architecture">
               <ZoomIn style={{ width: size.zoomIcon, height: size.zoomIcon, flexShrink: 0, color: THEME.colors.accentText }} />
@@ -427,6 +409,9 @@ function CustomNodeComponent({ id, data, presentationStore, textScaleStore }: Cu
                       <span style={controlId ? { color: THEME.colors.muted } : { fontWeight: 600, color: THEME.colors.foreground }}>
                         {d.data.control['unique-id']}
                       </span>
+                      {appliesToEveryVersion(d, architectureTarget) && (
+                        <span style={{ color: THEME.colors.muted }}> · All versions</span>
+                      )}
                     </div>
                     {finding && (
                       <div data-testid="evaluation-finding" style={{ color: THEME.colors.foreground, marginLeft: '14px' }}>

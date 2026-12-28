@@ -24,11 +24,6 @@ import calm12 from '$calm-release/1.2/meta/calm.json';
 import iface12 from '$calm-release/1.2/meta/interface.json';
 import control12 from '$calm-release/1.2/meta/control.json';
 import flow12 from '$calm-release/1.2/meta/flow.json';
-import draftCore from '$calm-draft/2025-03/meta/core.json';
-import draftCalm from '$calm-draft/2025-03/meta/calm.json';
-import draftIface from '$calm-draft/2025-03/meta/interface.json';
-import draftControl from '$calm-draft/2025-03/meta/control.json';
-import draftFlow from '$calm-draft/2025-03/meta/flow.json';
 /** Official JSON Schema 2020-12 meta-schemas — vendored so Studio does not fetch json-schema.org. */
 import jsonSchema202012 from './json-schema-2020-12/schema.json';
 import jsonSchema202012Core from './json-schema-2020-12/meta/core.json';
@@ -39,8 +34,6 @@ import jsonSchema202012MetaData from './json-schema-2020-12/meta/meta-data.json'
 import jsonSchema202012Format from './json-schema-2020-12/meta/format-annotation.json';
 import jsonSchema202012Content from './json-schema-2020-12/meta/content.json';
 
-const PUBLISHED_2025_03 = 'https://calm.finos.org/calm/schemas/2025-03/meta/';
-const DRAFT_2025_03 = 'https://calm.finos.org/draft/2025-03/meta/';
 const JSON_SCHEMA_ORG_HTTPS = 'https://json-schema.org/';
 const JSON_SCHEMA_ORG_HTTP = 'http://json-schema.org/';
 
@@ -49,17 +42,10 @@ function schemaId(doc: object): string | undefined {
 	return typeof id === 'string' ? id : undefined;
 }
 
-/** Hub seed patterns use /calm/schemas/2025-03; draft files use /draft/2025-03. */
 export function schemaIdAliases(id: string): string[] {
 	const ids = [id];
 	const noHash = id.replace(/#$/, '');
 	if (noHash !== id) ids.push(noHash);
-	if (id.startsWith(PUBLISHED_2025_03)) {
-		ids.push(DRAFT_2025_03 + id.slice(PUBLISHED_2025_03.length));
-	}
-	if (id.startsWith(DRAFT_2025_03)) {
-		ids.push(PUBLISHED_2025_03 + id.slice(DRAFT_2025_03.length));
-	}
 	if (noHash.startsWith(JSON_SCHEMA_ORG_HTTPS)) {
 		ids.push(JSON_SCHEMA_ORG_HTTP + noHash.slice(JSON_SCHEMA_ORG_HTTPS.length));
 	}
@@ -83,7 +69,6 @@ export function bundledCalmSchemas(): Map<string, object> {
 		core10, calm10, iface10, control10, flow10,
 		core11, calm11, iface11, control11, flow11,
 		core12, calm12, iface12, control12, flow12,
-		draftCore, draftCalm, draftIface, draftControl, draftFlow,
 		jsonSchema202012,
 		jsonSchema202012Core,
 		jsonSchema202012Applicator,

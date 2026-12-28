@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { Node } from '@xyflow/react';
 import {
+    clearFolds,
+    loadFolds,
+    saveFolds,
     applyPositions,
     applyStoredPositions,
     buildViewportKey,
@@ -139,15 +142,30 @@ describe('node-position-service', () => {
             expect(result.find((n) => n.id === 'node-2')!.position).toEqual({ x: 300, y: 400 });
         });
 
-        it('leaves nodes without a stored position untouched', () => {
-            saveNodePositions(key, [{ id: 'node-1', position: { x: 50, y: 60 }, data: {} }], storage);
+        it('places top-level nodes without a stored position in a column right of the stored nodes, in model order', () => {
+            saveNodePositions(key, [
+                { id: 'node-1', position: { x: 50, y: 60 }, data: {} },
+                { id: 'node-2', position: { x: 400, y: -20 }, width: 300, height: 100, data: {} },
+            ], storage);
+            // The auto-layout puts node-new on top of node-1; the column must not depend on that place.
             const parsed: Node[] = [
                 { id: 'node-1', position: { x: 0, y: 0 }, data: {} },
-                { id: 'node-new', position: { x: 7, y: 8 }, data: {} },
+                { id: 'node-new', position: { x: 50, y: 60 }, data: {} },
+                { id: 'node-2', position: { x: 0, y: 0 }, width: 300, height: 100, data: {} },
+                { id: 'node-later', position: { x: 999, y: 999 }, height: 40, data: {} },
             ];
             const result = applyStoredPositions(key, parsed, storage);
             expect(result.find((n) => n.id === 'node-1')!.position).toEqual({ x: 50, y: 60 });
-            expect(result.find((n) => n.id === 'node-new')!.position).toEqual({ x: 7, y: 8 });
+            // Right of node-2 (400 + 300) by half the rank separation, from the top of the stored nodes, then one node
+            // height (100 by default) and the node separation (80) lower.
+            expect(result.find((n) => n.id === 'node-new')!.position).toEqual({ x: 800, y: -20 });
+            expect(result.find((n) => n.id === 'node-later')!.position).toEqual({ x: 800, y: 160 });
+        });
+
+        it('keeps the auto-layout when no top-level node has a stored position', () => {
+            saveNodePositions(key, [{ id: 'gone', position: { x: 50, y: 60 }, data: {} }], storage);
+            const parsed: Node[] = [{ id: 'node-new', position: { x: 7, y: 8 }, data: {} }];
+            expect(applyStoredPositions(key, parsed, storage)[0].position).toEqual({ x: 7, y: 8 });
         });
 
         it('resizes containers to enclose restored children', () => {
@@ -169,6 +187,11 @@ describe('node-position-service', () => {
     describe('toStoredPositions', () => {
         it('reduces nodes to id and position only', () => {
             expect(toStoredPositions(nodes)).toEqual(storedPositions);
+        });
+
+        it('keeps no size for a folded container, so that it opens at the size of its nodes', () => {
+            const folded: Node = { id: 'sys', type: 'group', position: { x: 5, y: 6 }, width: 240, height: 96, data: { folded: { hidden: 3 } } };
+            expect(toStoredPositions([folded])).toEqual([{ id: 'sys', position: { x: 5, y: 6 } }]);
         });
 
         it('serialises the same shape saveNodePositions persists', () => {
@@ -206,6 +229,13 @@ describe('node-position-service', () => {
         it('returns the input nodes unchanged when positions is empty', () => {
             const parsed: Node[] = [{ id: 'node-1', position: { x: 0, y: 0 }, data: {} }];
             expect(applyPositions(parsed, [])).toBe(parsed);
+        });
+
+        it('keeps the folded size of a folded container that a layout stores open', () => {
+            const folded: Node = { id: 'sys', type: 'group', position: { x: 0, y: 0 }, width: 240, height: 96, data: { folded: { hidden: 3 } } };
+            const [placed] = applyPositions([folded], [{ id: 'sys', position: { x: 40, y: 50 }, width: 900, height: 600 }]);
+            expect(placed.position).toEqual({ x: 40, y: 50 });
+            expect({ width: placed.width, height: placed.height }).toEqual({ width: 240, height: 96 });
         });
 
         it('merges the given positions by id', () => {
@@ -309,7 +339,7 @@ describe('node-position-service', () => {
     });
 
     describe('applyPositions with a new copy below a tall stored card', () => {
-        const padding = GRAPH_LAYOUT.SYSTEM_NODE_PADDING;
+        const side = GRAPH_LAYOUT.SYSTEM_NODE_SIDE_PADDING;
         const parsed: Node[] = [
             { id: 'group', type: 'group', position: { x: 0, y: 0 }, data: {} },
             { id: 'child', type: 'custom', position: { x: 0, y: 0 }, data: {}, parentId: 'group' } as Node,
@@ -323,13 +353,13 @@ describe('node-position-service', () => {
         const byId = (id: string) => result.find((n) => n.id === id)!;
 
         it('places the new copy below the tall stored card, not inside it', () => {
-            // Stored card at y=80 with height 300; padding is 80, so the copy goes to y=460.
-            expect(byId('copy').position).toEqual({ x: padding, y: 80 + 300 + padding });
+            // Stored card at y=80 with height 300; the gap below a sibling is the side padding, 24, so the copy goes to y=404.
+            expect(byId('copy').position).toEqual({ x: side, y: 80 + 300 + side });
         });
 
         it('grows the container to hold the copy', () => {
             expect(byId('group').height).toBeGreaterThanOrEqual(
-                byId('copy').position.y + GRAPH_LAYOUT.NODE_HEIGHT + padding
+                byId('copy').position.y + GRAPH_LAYOUT.NODE_HEIGHT + side
             );
         });
     });
@@ -420,5 +450,33 @@ describe('node-position-service', () => {
             expect(result[0]).not.toHaveProperty('width');
             expect(result[0]).not.toHaveProperty('height');
         });
+    });
+});
+
+describe('folds', () => {
+    it('keeps the folds of each diagram, and forgets them on clear', () => {
+        const storage = createMemoryStorage();
+        saveFolds('ns/Architectures/1', new Set(['sys']), storage);
+        expect(loadFolds('ns/Architectures/1', storage)).toEqual(new Set(['sys']));
+        expect(loadFolds('ns/Architectures/2', storage)).toBeNull();
+        clearFolds('ns/Architectures/1', storage);
+        expect(loadFolds('ns/Architectures/1', storage)).toBeNull();
+    });
+
+    it('survives the localStorage global throwing when site data is blocked', () => {
+        const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+        Object.defineProperty(globalThis, 'localStorage', {
+            configurable: true,
+            get() {
+                throw new DOMException('denied', 'SecurityError');
+            },
+        });
+        try {
+            expect(() => saveFolds('ns/Architectures/1', new Set(['sys']))).not.toThrow();
+            expect(loadFolds('ns/Architectures/1')).toBeNull();
+            expect(() => clearFolds('ns/Architectures/1')).not.toThrow();
+        } finally {
+            if (descriptor) Object.defineProperty(globalThis, 'localStorage', descriptor);
+        }
     });
 });

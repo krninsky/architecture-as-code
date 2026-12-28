@@ -1,16 +1,22 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useMemo } from 'react';
 import type { Edge } from 'reactflow';
 import type { EdgeDirection, EdgeLineStyle, EdgeRouting } from '../canvas/edges/TooltipEdge';
 import { CustomMetadata } from './CustomMetadata';
+import { RESERVED_EDGE_KEYS } from '../transforms/edge-metadata';
+import { ProtocolField } from './ProtocolField';
+import { COMPLEX_HINT, fileValue, isComplex, valueText } from '../transforms/value-text';
+import { useCanvasStore } from '../stores/canvas-store';
+import { SyncedTextarea } from './SyncedField';
 
-const RELATIONSHIP_TYPES = ['connects', 'interacts', 'deployed-in', 'composed-of', 'options'] as const;
-const KNOWN_RELATIONSHIP_SET = new Set<string>(RELATIONSHIP_TYPES);
+/**
+ * The types that are drawn as a line. The canvas draws `deployed-in` and `composed-of` as one node
+ * inside another, and drops a line of those types. It cannot edit the decisions of `options`.
+ */
+const RELATIONSHIP_TYPES: string[] = ['connects', 'interacts'];
 const PROTOCOL_TYPES = ['connects', 'interacts'];
-const COMMON_PROTOCOLS = ['HTTPS', 'HTTP', 'gRPC', 'GraphQL', 'WebSocket', 'AMQP', 'MQTT', 'Kafka', 'TCP', 'UDP', 'JDBC', 'ODBC', 'SFTP', 'SSH'];
-
 const DIRECTION_OPTIONS: { value: EdgeDirection; label: string }[] = [
     { value: 'source-to-target', label: 'Source → Target' },
-    { value: 'bidirectional', label: 'Bidirectional ↔' },
+    { value: 'target-to-source', label: 'Target → Source' },
     { value: 'none', label: 'No Arrows' },
 ];
 
@@ -26,51 +32,39 @@ const ROUTING_OPTIONS: { value: EdgeRouting; label: string }[] = [
     { value: 'straight', label: 'Straight' },
 ];
 
-/** A connects edge whose reverse is drawn as an edge of its own cannot also be bidirectional. */
-export function hasSeparateReverseEdge(edge: Edge, edges: Edge[]): boolean {
-    const isConnects = (e: Edge) => ((e.data?.calmVariant as string | undefined) ?? 'connects') === 'connects';
-    return isConnects(edge) && edges.some((e) => e.id !== edge.id && isConnects(e)
-        && e.source === edge.target && e.target === edge.source);
-}
-
 interface EdgePropertiesProps {
     edge: Edge;
-    hasReverseEdge?: boolean;
     readonlyMode?: boolean;
     onEdgeUpdate?: (edgeId: string, field: string, value: unknown) => void;
+    sourceIsActor?: boolean;
+    /** Both ends are one node, which cannot interact with itself. */
+    selfLine?: boolean;
+    /** The two ends of a `connects`. */
+    ends?: EdgeEnd[];
 }
 
-export function EdgeProperties({ edge, hasReverseEdge = false, readonlyMode = false, onEdgeUpdate }: EdgePropertiesProps) {
-    const data = (edge.data ?? {}) as Record<string, unknown>;
-    const relType = (data.calmVariant as string) ?? 'connects';
-    const isCustomRelType = !KNOWN_RELATIONSHIP_SET.has(relType);
-    const showProtocol = PROTOCOL_TYPES.includes(relType);
+export interface EdgeEnd {
+    end: 'source' | 'destination';
+    node: string;
+    /** The interfaces of the node. */
+    available: string[];
+    used: string[];
+}
 
-    const [localDesc, setLocalDesc] = useState(String(data.description ?? ''));
-    const [localProtocol, setLocalProtocol] = useState(String(data.protocol ?? ''));
-    const [showCustomProtocol, setShowCustomProtocol] = useState(false);
-    const [showCustomRelType, setShowCustomRelType] = useState(isCustomRelType);
-    const [localRelType, setLocalRelType] = useState(isCustomRelType ? relType : '');
-    const descTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-    const protocolTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-    const lastEdgeId = useRef<string | null>(null);
+export function EdgeProperties({ edge, readonlyMode = false, onEdgeUpdate, sourceIsActor = false, ends = [], selfLine = false }: EdgePropertiesProps) {
+    const data = useMemo(() => (edge.data ?? {}) as Record<string, unknown>, [edge.data]);
+    const relType = (data.calmVariant as string) ?? 'connects';
+    // An existing value of another type stays selected.
+    const relTypes = RELATIONSHIP_TYPES.includes(relType) ? RELATIONSHIP_TYPES : [...RELATIONSHIP_TYPES, relType];
+    const showProtocol = PROTOCOL_TYPES.includes(relType);
+    const protocols = useCanvasStore((state) => state.protocols);
 
     const direction = (data.direction as EdgeDirection) ?? 'source-to-target';
     const lineStyle = (data.lineStyle as EdgeLineStyle) ?? 'solid';
     const routing = (data.routing as EdgeRouting) ?? 'bezier';
-    const directionOptions = DIRECTION_OPTIONS.filter((o) => o.value !== 'bidirectional' || !hasReverseEdge || direction === 'bidirectional' || !!data.calmReverseRelId);
 
-    useEffect(() => {
-        if (edge.id !== lastEdgeId.current) {
-            lastEdgeId.current = edge.id;
-            setLocalDesc(String(data.description ?? ''));
-            setLocalProtocol(String(data.protocol ?? ''));
-            setShowCustomProtocol(!!data.protocol && !COMMON_PROTOCOLS.includes(data.protocol as string));
-            const custom = !KNOWN_RELATIONSHIP_SET.has(relType);
-            setShowCustomRelType(custom);
-            setLocalRelType(custom ? relType : '');
-        }
-    }, [edge.id, data, relType]);
+    const descriptionValue = fileValue(data, 'description') ?? '';
+    const description = valueText(descriptionValue);
 
     return (
         <div style={{ padding: '12px' }}>
@@ -78,34 +72,27 @@ export function EdgeProperties({ edge, hasReverseEdge = false, readonlyMode = fa
             <Field label="Source → Target"><span style={{ fontSize: '11px', color: 'var(--calm-fg)' }}>{edge.source} → {edge.target}</span></Field>
 
             <Field label="Relationship Type">
-                {readonlyMode ? <span style={{ fontSize: '12px' }}>{relType}</span> : showCustomRelType ? (
-                    <div style={{ display: 'flex', gap: '4px' }}>
-                        <input
-                            type="text"
-                            value={localRelType}
-                            onChange={(e) => setLocalRelType(e.target.value)}
-                            onBlur={() => { if (localRelType.trim()) onEdgeUpdate?.(edge.id, 'calmVariant', localRelType.trim()); }}
-                            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-                            placeholder="Custom type name"
-                            style={inputStyle}
-                        />
-                        <button type="button" onClick={() => { setShowCustomRelType(false); setLocalRelType(''); onEdgeUpdate?.(edge.id, 'calmVariant', 'connects'); }} style={{ border: 'none', background: 'transparent', color: 'var(--calm-fg-muted)', cursor: 'pointer', fontSize: '14px', flexShrink: 0 }} title="Switch back to standard types">&times;</button>
-                    </div>
-                ) : (
-                    <select value={relType} onChange={(e) => {
-                        if (e.target.value === '__custom__') { setShowCustomRelType(true); setLocalRelType(''); return; }
-                        onEdgeUpdate?.(edge.id, 'calmVariant', e.target.value);
-                    }} style={selectStyle}>
-                        {RELATIONSHIP_TYPES.map((t) => <option key={t} value={t}>{t.split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ')}</option>)}
-                        <option value="__custom__">Custom...</option>
+                {readonlyMode ? <span style={{ fontSize: '12px' }}>{relType}</span> : (
+                    <select value={relType} onChange={(e) => onEdgeUpdate?.(edge.id, 'calmVariant', e.target.value)} style={selectStyle}>
+                        {relTypes.map((t) => <option key={t} value={t} disabled={t === 'interacts' && selfLine && relType !== t}>{t.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')}{t === 'interacts' && sourceIsActor && !selfLine ? ' (recommended)' : ''}</option>)}
                     </select>
                 )}
             </Field>
 
+            {relType === 'connects' && ends.map((end) => (
+                <InterfacePicker
+                    key={end.end}
+                    {...end}
+                    readonly={readonlyMode}
+                    onChange={(interfaces) => onEdgeUpdate?.(edge.id, `${end.end}End`,
+                        interfaces.length > 0 ? { node: end.node, interfaces } : undefined)}
+                />
+            ))}
+
             <Field label="Direction">
                 {readonlyMode ? <span style={{ fontSize: '12px' }}>{DIRECTION_OPTIONS.find(o => o.value === direction)?.label}</span> : (
                     <select value={direction} onChange={(e) => onEdgeUpdate?.(edge.id, 'direction', e.target.value)} style={selectStyle}>
-                        {directionOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                        {DIRECTION_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                     </select>
                 )}
             </Field>
@@ -128,46 +115,64 @@ export function EdgeProperties({ edge, hasReverseEdge = false, readonlyMode = fa
 
             {showProtocol && (
                 <Field label="Protocol">
-                    {readonlyMode ? <span style={{ fontSize: '12px' }}>{localProtocol || '—'}</span> : (
-                        <>
-                            {!showCustomProtocol ? (
-                                <select value={localProtocol} onChange={(e) => {
-                                    if (e.target.value === '__custom__') { setShowCustomProtocol(true); setLocalProtocol(''); return; }
-                                    setLocalProtocol(e.target.value);
-                                    onEdgeUpdate?.(edge.id, 'protocol', e.target.value);
-                                }} style={selectStyle}>
-                                    <option value="">— None —</option>
-                                    {COMMON_PROTOCOLS.map((p) => <option key={p} value={p}>{p}</option>)}
-                                    <option value="__custom__">Custom...</option>
-                                </select>
-                            ) : (
-                                <input type="text" value={localProtocol} onChange={(e) => {
-                                    setLocalProtocol(e.target.value);
-                                    clearTimeout(protocolTimer.current);
-                                    protocolTimer.current = setTimeout(() => onEdgeUpdate?.(edge.id, 'protocol', e.target.value), 300);
-                                }} placeholder="Custom protocol" style={inputStyle} />
-                            )}
-                        </>
-                    )}
+                    {isComplex(data.protocol) ? <span title={COMPLEX_HINT} style={{ fontSize: '12px' }}>{valueText(data.protocol)}</span> : <ProtocolField
+                        value={valueText(data.protocol)}
+                        values={protocols.values}
+                        release={protocols.release}
+                        relationshipType={relType}
+                        readonly={readonlyMode}
+                        onChange={(value) => onEdgeUpdate?.(edge.id, 'protocol', value)}
+                        style={selectStyle}
+                    />}
                 </Field>
             )}
 
             <Field label="Description">
-                {readonlyMode ? <span style={{ fontSize: '12px' }}>{localDesc || '—'}</span> : (
-                    <textarea value={localDesc} onChange={(e) => {
-                        setLocalDesc(e.target.value);
-                        clearTimeout(descTimer.current);
-                        descTimer.current = setTimeout(() => onEdgeUpdate?.(edge.id, 'description', e.target.value), 300);
-                    }} rows={2} placeholder="Edge description" style={{ ...inputStyle, resize: 'vertical', minHeight: '44px' }} />
+                {readonlyMode ? <span style={{ fontSize: '12px' }}>{description || '—'}</span> : (
+                    <SyncedTextarea key={edge.id} value={descriptionValue}
+                        onChange={(e) => onEdgeUpdate?.(edge.id, 'description', e.target.value)}
+                        rows={2} placeholder="Edge description" style={{ ...inputStyle, resize: 'vertical', minHeight: '44px' }} />
                 )}
             </Field>
 
-            <CustomMetadata
-                metadata={(data.edgeMetadata as Record<string, string>) ?? {}}
-                onUpdate={(meta) => onEdgeUpdate?.(edge.id, 'edgeMetadata', meta)}
-                readonly={readonlyMode}
-            />
+            {/* The section has its own side padding */}
+            <div style={{ margin: '0 -12px' }}>
+                <CustomMetadata
+                    // The row order of one element is not that of another
+                    key={edge.id}
+                    metadata={data.edgeMetadata}
+                    onUpdate={(meta) => onEdgeUpdate?.(edge.id, 'edgeMetadata', meta)}
+                    readonly={readonlyMode}
+                    reserved={RESERVED_EDGE_KEYS}
+                />
+            </div>
         </div>
+    );
+}
+
+function InterfacePicker({ end, available, used, readonly, onChange }: EdgeEnd & { readonly: boolean; onChange: (interfaces: string[]) => void }) {
+    const label = `${end === 'source' ? 'Source' : 'Destination'} interfaces`;
+    // An ID that the node does not have stays in the list, so that it can be removed
+    const ids = [...new Set([...available, ...used])];
+    return (
+        <Field label={label}>
+            {ids.length === 0 ? <span style={hintStyle}>The node has no interfaces</span> : (
+                <div role="group" aria-label={label}>
+                    {ids.map((id) => (
+                        <label key={id} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
+                            <input
+                                type="checkbox"
+                                checked={used.includes(id)}
+                                disabled={readonly}
+                                onChange={(e) => onChange(e.target.checked ? [...used, id] : used.filter((u) => u !== id))}
+                            />
+                            <span style={monoStyle}>{id}</span>
+                            {!available.includes(id) && <span style={hintStyle}>(missing)</span>}
+                        </label>
+                    ))}
+                </div>
+            )}
+        </Field>
     );
 }
 
@@ -175,6 +180,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     return <div style={{ marginBottom: '12px' }}><div style={{ fontSize: '10px', fontWeight: 600, textTransform: 'uppercase', color: 'var(--calm-fg-muted)', marginBottom: '4px' }}>{label}</div>{children}</div>;
 }
 
+const hintStyle: React.CSSProperties = { fontSize: '11px', color: 'var(--calm-fg-muted)', fontStyle: 'italic' };
 const monoStyle: React.CSSProperties = { fontFamily: 'monospace', fontSize: '11px', opacity: 0.8 };
-const inputStyle: React.CSSProperties = { width: '100%', padding: '5px 8px', fontSize: '12px', color: 'var(--calm-fg)', background: 'var(--calm-bg-input)', border: '1px solid var(--calm-border-input)', borderRadius: '3px', outline: 'none' };
+const inputStyle: React.CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '5px 8px', fontSize: '12px', color: 'var(--calm-fg)', background: 'var(--calm-bg-input)', border: '1px solid var(--calm-border-input)', borderRadius: '3px', outline: 'none' };
 const selectStyle: React.CSSProperties = { ...inputStyle, cursor: 'pointer' };

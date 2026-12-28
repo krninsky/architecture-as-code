@@ -5,6 +5,63 @@ All notable changes to the CALM Server will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.2](https://github.com/finos/architecture-as-code/compare/calm-server-v0.13.1...calm-server-v0.13.2) (2026-12-27)
+
+### 🐛 Bug Fixes
+
+* refuse requests for unknown host names ([f6707f2](https://github.com/finos/architecture-as-code/commit/f6707f275b71884f84975b055494d59683481b5e))
+* stop docify sites from publishing local files ([6e81b3e](https://github.com/finos/architecture-as-code/commit/6e81b3eca08258897e3df5ba5860206d52f269ca))
+
+### 📚 Documentation
+
+* describe the host name check ([f6707f2](https://github.com/finos/architecture-as-code/commit/f6707f275b71884f84975b055494d59683481b5e))
+
+## [0.13.1](https://github.com/finos/architecture-as-code/compare/calm-server-v0.13.0...calm-server-v0.13.1) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* keep Mermaid diagram text on one line ([c544970](https://github.com/finos/architecture-as-code/commit/c54497031927d8eb75c7a6defe217d32135cc3b3))
+* render docify website pages as plain Markdown ([ab2f1f5](https://github.com/finos/architecture-as-code/commit/ab2f1f587f206dca0ce47fb7d6456bb2aa849fe8))
+* restrict item ids and ADR link schemes in docify ([c544970](https://github.com/finos/architecture-as-code/commit/c54497031927d8eb75c7a6defe217d32135cc3b3))
+* stop docify copying files from outside the website ([c544970](https://github.com/finos/architecture-as-code/commit/c54497031927d8eb75c7a6defe217d32135cc3b3))
+* stop validation requests at a time limit ([d2ba11e](https://github.com/finos/architecture-as-code/commit/d2ba11e9d13a9a8482a0f60720aae24f08c688fd))
+
+## [0.13.0](https://github.com/finos/architecture-as-code/compare/calm-server-v0.12.0...calm-server-v0.13.0) (2026-12-22)
+
+### 🚀 Features
+
+* reject an actor as the container of a composed-of or deployed-in relationship ([#4174](https://github.com/finos/architecture-as-code/issues/4174)) ([5b31359](https://github.com/finos/architecture-as-code/commit/5b313591f4d3ecf147af3994d2db131aeb5fb9c3))
+
+### 🐛 Bug Fixes
+
+* ignore a relationship protocol that is not a string in C4 and EA layers ([0d145f9](https://github.com/finos/architecture-as-code/commit/0d145f910a67dc87dc85f7c0eb5172a719835e5d))
+
+## [0.12.0](https://github.com/finos/architecture-as-code/compare/calm-server-v0.11.2...calm-server-v0.12.0) (2026-12-15)
+
+### 🚀 Features
+
+* accept any relationship protocol for schema 1.4 ([#4099](https://github.com/finos/architecture-as-code/issues/4099)) ([f68c8a3](https://github.com/finos/architecture-as-code/commit/f68c8a3ea7a74ba68d48a08707344021f054374b))
+* move the tools to CALM schema 1.4 ([#4072](https://github.com/finos/architecture-as-code/issues/4072)) ([314388f](https://github.com/finos/architecture-as-code/commit/314388f7af5481142c95b79f0dce87ed9dcdf990))
+
+### 🐛 Bug Fixes
+
+* allow parallel flow transitions to share a sequence number ([#4089](https://github.com/finos/architecture-as-code/issues/4089)) ([92a19ba](https://github.com/finos/architecture-as-code/commit/92a19ba6236dbbf67a714b95459e2b76f3f04739))
+* order flow-sequence transitions by sequence-number ([#3753](https://github.com/finos/architecture-as-code/issues/3753)) ([6c5ed78](https://github.com/finos/architecture-as-code/commit/6c5ed784a2f5a31997a4c28900b264d3871a3032))
+* render parallel flow transitions in flow-sequence ([#4090](https://github.com/finos/architecture-as-code/issues/4090)) ([f6bd93d](https://github.com/finos/architecture-as-code/commit/f6bd93d33a91667e918893e8017e87fb69a79140))
+* report a pattern item whose obligation changed ([#3788](https://github.com/finos/architecture-as-code/issues/3788)) ([44fce40](https://github.com/finos/architecture-as-code/commit/44fce40c52ba4025d254953a413d1bede88a744c)), closes [#3111](https://github.com/finos/architecture-as-code/issues/3111)
+* stop HTML-escaping flow-sequence participant names ([#4036](https://github.com/finos/architecture-as-code/issues/4036)) ([e6cd0ef](https://github.com/finos/architecture-as-code/commit/e6cd0eff0dfe40056ce4b70c1f6ae800f51ce029))
+
+## [0.11.2](https://github.com/finos/architecture-as-code/compare/calm-server-v0.11.1...calm-server-v0.11.2) (2026-12-01)
+
+### 🐛 Bug Fixes
+
+* normalize static asset root paths in MermaidBrowserRenderer on Windows ([#3884](https://github.com/finos/architecture-as-code/issues/3884)) ([8d065a0](https://github.com/finos/architecture-as-code/commit/8d065a0fc961c6f9193a1c7a7132f579a2571cd2))
+* prevent --clear-output-directory from deleting parent or unsafe directories ([#3882](https://github.com/finos/architecture-as-code/issues/3882)) ([a9bc4f7](https://github.com/finos/architecture-as-code/commit/a9bc4f7063195a0ea91219a28d326a7ea4e4786e)), closes [#3881](https://github.com/finos/architecture-as-code/issues/3881)
+
+### ⚡ Performance Improvements
+
+* load the schema directory once per generation ([#3847](https://github.com/finos/architecture-as-code/issues/3847)) ([6729bf8](https://github.com/finos/architecture-as-code/commit/6729bf887fd3f43b7e6af2e069f1ca6d93992eec))
+
 ## [0.11.1](https://github.com/finos/architecture-as-code/compare/calm-server-v0.11.0...calm-server-v0.11.1) (2026-11-24)
 
 ### 🐛 Bug Fixes

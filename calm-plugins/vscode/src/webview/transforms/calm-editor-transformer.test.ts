@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { Node, Edge } from 'reactflow';
-import { flowToCalm, relayoutByPath, setLastParsedArch, type CalmArchitecture } from './calm-editor-transformer';
+import { applyLayoutFromMetadata, flowToCalm, setLastParsedArch, type CalmArchitecture } from './calm-editor-transformer';
+import { relayoutByPath } from './calm-editor-transformer';
 import { parseCALMData } from './calm-parser';
 
 describe('flowToCalm - definition-id handling', () => {
@@ -56,7 +57,7 @@ describe('flowToCalm - definition-id handling', () => {
                     description: 'A locally defined service',
                     interfaces: [],
                     controls: { 'app-id': { description: 'App ID' } },
-                    metadata: { team: 'payments' },
+                    metadata: { 'source-standard-node': 'microservice' },
                 },
             },
         ];
@@ -71,7 +72,7 @@ describe('flowToCalm - definition-id handling', () => {
             'app-id': { description: 'App ID' },
         });
         expect(calmNode.metadata).toEqual({
-            team: 'payments',
+            'source-standard-node': 'microservice',
         });
     });
 
@@ -99,7 +100,7 @@ describe('flowToCalm - definition-id handling', () => {
                     label: 'Local DB',
                     description: '',
                     controls: { encryption: { description: 'AES256' } },
-                    metadata: { engine: 'postgres' },
+                    metadata: { 'source-standard-node': 'rds' },
                 },
             },
         ];
@@ -126,7 +127,7 @@ describe('flowToCalm - definition-id handling', () => {
             encryption: { description: 'AES256' },
         });
         expect(localCalm.metadata).toEqual({
-            engine: 'postgres',
+            'source-standard-node': 'rds',
         });
     });
 
@@ -207,8 +208,113 @@ describe('flowToCalm - definition-id handling', () => {
         const arch = flowToCalm(nodes, []);
         expect(arch.nodes![0].metadata).toEqual({ 'standard-node-style': { background: '#1c4587' } });
     });
+
+    it('drops metadata.validation from local node and architecture controls, keeping other metadata', () => {
+        const withCopy = (extra?: Record<string, unknown>) => ({
+            requirements: [{ 'requirement-url': './controls/tls.json', config: { 'control-id': 'tls' } }],
+            metadata: { validation: { identity: { controlId: 'tls' }, properties: {} }, ...extra },
+        });
+        const nodes: Node[] = [{
+            id: 'svc-local',
+            type: 'service',
+            position: { x: 0, y: 0 },
+            data: {
+                calmId: 'svc-local',
+                calmType: 'service',
+                label: 'Local Service',
+                description: '',
+                controls: { tls: withCopy(), audit: withCopy({ owner: 'payments' }) },
+            },
+        }];
+
+        const arch = flowToCalm(nodes, [], { 'doc-tls': withCopy({ owner: 'platform' }) });
+        const ctrl = arch.nodes![0].controls as Record<string, any>;
+        expect(ctrl.tls.metadata).toBeUndefined();
+        expect(ctrl.tls.requirements[0].config).toEqual({ 'control-id': 'tls' });
+        expect(ctrl.audit.metadata).toEqual({ owner: 'payments' });
+        expect((arch.controls as Record<string, any>)['doc-tls'].metadata).toEqual({ owner: 'platform' });
+    });
 });
 
+describe('node layout dimensions', () => {
+    beforeEach(() => setLastParsedArch(null));
+
+    it('persists and restores resized regular node dimensions', () => {
+        const resizedNode: Node = {
+            id: 'service-1',
+            type: 'service',
+            position: { x: 25, y: 40 },
+            width: 40,
+            height: 40,
+            style: { width: 40, height: 40 },
+            data: { calmId: 'service-1', calmType: 'service', label: 'API' },
+        };
+
+        const architecture = flowToCalm([resizedNode], []);
+        const metadata = architecture.metadata as Record<string, unknown>;
+        expect((metadata._layout as Record<string, unknown>)['service-1']).toEqual({ x: 25, y: 40, w: 40, h: 40 });
+
+        const restored = applyLayoutFromMetadata([{
+            ...resizedNode,
+            width: 200,
+            height: 80,
+            style: { width: 200, height: 80 },
+        }], metadata);
+        expect(restored[0]).toMatchObject({
+            position: { x: 25, y: 40 },
+            width: 40,
+            height: 40,
+            style: { width: 40, height: 40 },
+        });
+    });
+
+    it('does not save the measured size of a node that the user did not resize, so its label shows after a reload', () => {
+        const measured: Node = {
+            id: 'service-1',
+            type: 'service',
+            position: { x: 25, y: 40 },
+            width: 40,
+            height: 40,
+            data: { calmId: 'service-1', calmType: 'service', label: 'API' },
+        };
+
+        const metadata = flowToCalm([measured], []).metadata as Record<string, unknown>;
+        const restored = applyLayoutFromMetadata([{ ...measured, width: undefined, height: undefined }], metadata);
+
+        expect((metadata._layout as Record<string, unknown>)['service-1']).toEqual({ x: 25, y: 40 });
+        expect(restored[0].style).toBeUndefined();
+    });
+
+    it('saves the size of a resized node that has a size in pixels', () => {
+        const node: Node = {
+            id: 'service-1', type: 'service', position: { x: 0, y: 0 }, width: 150, height: 90,
+            style: { width: '150px', height: '90px' }, data: { calmId: 'service-1', calmType: 'service', label: 'API' },
+        };
+
+        expect((flowToCalm([node], []).metadata as any)._layout['service-1']).toMatchObject({ w: 150, h: 90 });
+    });
+
+    it('saves the size of a container that has no style', () => {
+        const container: Node = {
+            id: 'c-1', type: 'container', position: { x: 0, y: 0 }, width: 400, height: 300,
+            data: { calmId: 'c-1', calmType: 'system', label: 'C', containerRole: 'default', containmentType: 'deployed-in' },
+        };
+
+        expect((flowToCalm([container], []).metadata as any)._layout['c-1']).toMatchObject({ w: 400, h: 300 });
+    });
+
+    it('keeps parser defaults for older layout entries without dimensions', () => {
+        const restored = applyLayoutFromMetadata([{
+            id: 'service-1',
+            type: 'service',
+            position: { x: 0, y: 0 },
+            width: 200,
+            height: 80,
+        }], { _layout: { 'service-1': { x: 10, y: 20 } } });
+
+        expect(restored[0]).toMatchObject({ position: { x: 10, y: 20 }, width: 200, height: 80 });
+    });
+});
 
 describe('flowToCalm - round trip', () => {
     const fullArchitecture = (): CalmArchitecture => ({
@@ -325,7 +431,12 @@ describe('flowToCalm - round trip', () => {
                 'relationship-type': { observes: { source: { node: 'api', interfaces: ['api-http'] }, destination: { node: 'db' } } },
             },
         ],
-        flows: ['https://example.com/flow/1'],
+        flows: [{
+            'unique-id': 'read-data',
+            name: 'Read data',
+            description: 'Read data from the database',
+            transitions: [{ 'relationship-unique-id': 'api-db', 'sequence-number': 1, description: 'API reads from DB' }],
+        }],
         controls: { governance: { description: 'Doc control', requirements: [{ 'requirement-url': 'https://example.com/gov' }] } },
         metadata: { version: '1.0.0' },
     });
@@ -373,7 +484,7 @@ describe('flowToCalm - round trip', () => {
         const workerDb = edges.find((e) => e.id === 'worker-db')!;
         workerDb.data = { ...workerDb.data, lineStyle: 'dotted' };
 
-        expect(relationship(flowToCalm(nodes, edges), 'worker-db').metadata).toEqual({ 'line-style': 'dotted' });
+        expect(relationship(flowToCalm(nodes, edges), 'worker-db').metadata).toEqual({ _style: { 'line-style': 'dotted' } });
     });
 
     it('keeps array metadata an array when the line style changes', () => {
@@ -382,7 +493,7 @@ describe('flowToCalm - round trip', () => {
 
         const result = flowToCalm(nodes, edges);
 
-        expect(relationship(result, 'user-api').metadata).toEqual([{ channel: 'web' }, { 'line-style': 'dotted' }]);
+        expect(relationship(result, 'user-api').metadata).toEqual([{ channel: 'web', _style: { 'line-style': 'dotted' } }]);
         expect(openCanvas(result).edges.find((e) => e.data.calmRelId === 'user-api')!.data.lineStyle).toBe('dotted');
     });
 
@@ -485,27 +596,7 @@ describe('flowToCalm - round trip', () => {
         expect(relationship(result, 'api-db')).toBeUndefined();
     });
 
-    it('keeps the fields of the reverse relationship of a bidirectional edge', () => {
-        const arch = fullArchitecture();
-        const { 'unique-id': _id, 'relationship-type': _type, authentication: _auth, ...editedFields } = arch.relationships![0];
-        arch.relationships!.push({
-            'unique-id': 'db-api',
-            authentication: 'mTLS',
-            'relationship-type': {
-                connects: { source: { node: 'db', interfaces: ['db-sql'] }, destination: { node: 'api' } },
-            },
-            ...editedFields,
-        });
-        const { nodes, edges } = openCanvas(arch);
-        expect(edges.find((e) => e.id === 'api-db')!.data.calmReverseRelId).toBe('db-api');
-
-        const reverse = relationship(flowToCalm(nodes, edges), 'db-api');
-
-        expect(reverse.authentication).toBe('mTLS');
-        expect(reverse['relationship-type'].connects.source).toEqual({ node: 'db', interfaces: ['db-sql'] });
-    });
-
-    it('keeps the metadata of each relationship of a bidirectional edge', () => {
+    it('keeps both relationships of an A→B and B→A pair that are the same', () => {
         const arch = fullArchitecture();
         arch.relationships!.push({
             'unique-id': 'db-worker',
@@ -513,14 +604,13 @@ describe('flowToCalm - round trip', () => {
         });
         const original = JSON.parse(JSON.stringify(arch));
         const { nodes, edges } = openCanvas(arch);
-        expect(edges.find((e) => e.id === 'worker-db')!.data.calmReverseRelId).toBe('db-worker');
 
         const result = flowToCalm(nodes, edges, original.controls);
 
         expect(JSON.stringify(withoutLayout(result), null, 2)).toBe(JSON.stringify(original, null, 2));
     });
 
-    it('keeps the data of each relationship of an A→B and B→A pair that differ', () => {
+    it('keeps the data of each relationship of a pair that differ', () => {
         const arch = fullArchitecture();
         arch.relationships!.push({
             'unique-id': 'db-api',
@@ -537,33 +627,20 @@ describe('flowToCalm - round trip', () => {
         expect(JSON.stringify(withoutLayout(result), null, 2)).toBe(JSON.stringify(original, null, 2));
     });
 
-    it('keeps array metadata an array in a new reverse relationship', () => {
+    it('writes an edit of one relationship of a pair to that one only', () => {
         const arch = fullArchitecture();
-        relationship(arch, 'worker-api').metadata = [{ owner: 'team' }];
-        const { nodes, edges } = openCanvas(arch);
-        const workerApi = edges.find((e) => e.id === 'worker-api')!;
-        workerApi.data = { ...workerApi.data, direction: 'bidirectional' };
-
-        expect(relationship(flowToCalm(nodes, edges), 'worker-api-reverse').metadata).toEqual([{ owner: 'team' }]);
-    });
-
-    it('writes an edit of a bidirectional edge to both relationships', () => {
-        const arch = fullArchitecture();
-        const { 'unique-id': _id, 'relationship-type': _type, authentication: _auth, ...editedFields } = arch.relationships![0];
         arch.relationships!.push({
-            'unique-id': 'db-api',
-            'relationship-type': { connects: { source: { node: 'db' }, destination: { node: 'api' } } },
-            ...editedFields,
+            'unique-id': 'db-worker',
+            'relationship-type': { connects: { source: { node: 'db' }, destination: { node: 'worker' } } },
         });
         const { nodes, edges } = openCanvas(arch);
-        const controls = { audit: { description: 'Edited', requirements: [{ 'requirement-url': 'https://example.com/audit' }] } };
-        const apiDb = edges.find((e) => e.id === 'api-db')!;
-        apiDb.data = { ...apiDb.data, controls };
+        const line = edges.find((e) => e.id === 'db-worker')!;
+        line.data = { ...line.data, description: 'Edited' };
 
         const result = flowToCalm(nodes, edges);
 
-        expect(relationship(result, 'api-db').controls).toEqual(controls);
-        expect(relationship(result, 'db-api').controls).toEqual(controls);
+        expect(relationship(result, 'db-worker').description).toBe('Edited');
+        expect(relationship(result, 'worker-db').description).toEqual(relationship(arch, 'worker-db').description);
     });
 
     it('keeps the containment fields when a child moves out', () => {
@@ -832,28 +909,21 @@ describe('flowToCalm - nodes with several parents', () => {
         expect(containment(flowToCalm(nodes, parsed.edges))).toEqual([['r1', { container: 'c1', nodes: ['a', 'x'] }]]);
     });
 
-    it('keeps one empty relationship when an edit empties every relationship of a drawn container', () => {
+    it('writes no relationship when an edit empties every relationship of a container', () => {
         const { parsed } = roundTrip({
             nodes: [node('c1'), node('a'), node('b')],
             relationships: [deployedIn('r1', 'c1', ['a']), deployedIn('r2', 'c1', ['b'])],
         });
         const out = flowToCalm(parsed.nodes.filter((n) => n.id === 'c1'), parsed.edges);
-        expect(containment(out)).toEqual([['r1', { container: 'c1', nodes: [] }]]);
+        expect(containment(out)).toEqual([]);
     });
 
-    it('writes a new empty container with the variant it was drawn as', () => {
+    it('records a new empty container and its variant in the layout', () => {
         const { parsed } = roundTrip({ nodes: [node('a')], relationships: [] });
         const box: Node = { id: 'box', type: 'container', position: { x: 0, y: 0 }, data: { calmId: 'box', containmentType: 'composed-of' } };
         const out = flowToCalm([...parsed.nodes, box], parsed.edges);
-        expect(out.relationships).toEqual([
-            { 'unique-id': 'containment-box', 'relationship-type': { 'composed-of': { container: 'box', nodes: [] } } },
-        ]);
-    });
-
-    it('keeps the place in the file of a node with no unique-id', () => {
-        const nameless = { 'node-type': 'system', name: 'x', description: '' };
-        const { out } = roundTrip({ nodes: [nameless, node('c')], relationships: [deployedIn('r1', 'c', ['node-0'])] });
-        expect(out.nodes!.map((n) => n['unique-id'])).toEqual(['node-0', 'c']);
+        expect(out.relationships).toEqual([]);
+        expect((out.metadata as { _layout: Record<string, object> })._layout.box).toMatchObject({ container: 'composed-of' });
     });
 
     it('carries positions over for a reload in the order of the file', () => {
@@ -867,10 +937,18 @@ describe('flowToCalm - nodes with several parents', () => {
         const nodes = parsed.nodes.filter((n) => !n.id.endsWith('__in__cluster-a'));
         const out = flowToCalm(nodes, parsed.edges);
         expect(containment(out)).toEqual([
-            ['r1', { container: 'cluster-a', nodes: [] }],
             ['r2', { container: 'cluster-b', nodes: ['ns'] }],
             ['r3', { container: 'ns', nodes: ['svc'] }],
         ]);
     });
 });
 
+describe('applyLayoutFromMetadata: an entry without two coordinates', () => {
+    const drawn = [{ id: 'a', position: { x: 1, y: 2 }, data: {} }] as Node[];
+
+    it.each([null, { x: 5 }, { y: 5 }, { x: '5', y: 5 }])('leaves the node where it is for %j', (entry) => {
+        for (const metadata of [{ _layout: { a: entry } }, [{ _layout: { a: entry } }]]) {
+            expect(applyLayoutFromMetadata(drawn, metadata)).toEqual(drawn);
+        }
+    });
+});

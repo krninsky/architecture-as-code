@@ -16,6 +16,8 @@ import org.finos.calm.domain.exception.NamespaceNotFoundException;
 import org.finos.calm.store.DocumentStore;
 import org.finos.calm.store.PageRequest;
 import org.finos.calm.store.util.NitriteVersionDocumentStore;
+import org.finos.calm.store.util.StampedFamily;
+import org.finos.calm.store.util.WriteStamper;
 
 import java.util.List;
 import java.util.Map;
@@ -26,13 +28,14 @@ import java.util.concurrent.ConcurrentHashMap;
 @Typed(NitriteDocumentStore.class)
 public class NitriteDocumentStore implements DocumentStore {
 
-    private static final String HEADER_COLLECTION = "documents";
-    private static final String VERSION_COLLECTION = "documentVersions";
-    private static final String ID_FIELD = "documentId";
-    private static final String TYPE_FIELD = "documentType";
+    private static final String HEADER_COLLECTION = StampedFamily.DOCUMENT.headerCollection();
+    private static final String VERSION_COLLECTION = StampedFamily.DOCUMENT.versionCollection();
+    private static final String ID_FIELD = StampedFamily.DOCUMENT.idField();
+    private static final String TYPE_FIELD = StampedFamily.DOCUMENT.discriminatorField();
     private static final String MARKDOWN_FIELD = "documentMarkdown";
 
     private final Nitrite database;
+    private final WriteStamper stamper;
     private final NitriteNamespaceStore namespaceStore;
     private final NitriteCounterStore counterStore;
     private final Map<String, NitriteVersionDocumentStore> stores = new ConcurrentHashMap<>();
@@ -41,7 +44,9 @@ public class NitriteDocumentStore implements DocumentStore {
     public NitriteDocumentStore(
             @StandaloneQualifier Nitrite database,
             NitriteNamespaceStore namespaceStore,
-            NitriteCounterStore counterStore) {
+            NitriteCounterStore counterStore,
+            WriteStamper stamper) {
+        this.stamper = stamper;
         this.database = database;
         this.namespaceStore = namespaceStore;
         this.counterStore = counterStore;
@@ -102,7 +107,7 @@ public class NitriteDocumentStore implements DocumentStore {
     private NitriteVersionDocumentStore store(String documentType) {
         return stores.computeIfAbsent(documentType, type -> new NitriteVersionDocumentStore(
                 database.getCollection(HEADER_COLLECTION), database.getCollection(VERSION_COLLECTION), ID_FIELD,
-                "Document", TYPE_FIELD, type));
+                "Document", TYPE_FIELD, type, stamper));
     }
 
     private NitriteVersionDocumentStore requireDocument(String namespace, String documentType, Integer documentId)

@@ -1,6 +1,8 @@
 package org.finos.calm.resources;
 
 import org.finos.calm.domain.ResourceId;
+import org.finos.calm.domain.timeline.NamespaceTimelineSummary;
+import org.finos.calm.domain.WriteStamps;
 import org.finos.calm.resources.params.TimelineIdParam;
 import org.finos.calm.services.ResourceIdResolver;
 
@@ -33,6 +35,9 @@ import org.slf4j.LoggerFactory;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import org.finos.calm.store.ResourceMetadataStore;
+import org.finos.calm.store.WriteStampStore;
+import org.finos.calm.store.util.StampedFamily;
 
 import static org.finos.calm.resources.ResourceValidationConstants.*;
 
@@ -45,6 +50,12 @@ public class TimelineResource {
 
     @Inject
     ResourceIdResolver resourceIdResolver;
+
+    @Inject
+    WriteStampStore writeStamps;
+
+    @Inject
+    ResourceMetadataStore resourceMetadata;
 
     private final TimelineStore store;
     private final CustomIdEnrichmentService customIds;
@@ -68,14 +79,17 @@ public class TimelineResource {
     @Operation(
             summary = "Retrieve timelines in a given namespace",
             description = "Timelines stored in a given namespace"
+                    + ArchivedItems.DESCRIPTION
     )
     @PermissionsAllowed(CalmHubScopes.READ)
     public Response getTimelinesForNamespace(
-            @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace
+            @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
+            @QueryParam("includeArchived") boolean includeArchived
     ) {
         try {
             return Response.ok(new ValueWrapper<>(customIds.enrich(namespace, ResourceType.TIMELINE,
-                    store.getTimelinesForNamespace(namespace)))).build();
+                    ArchivedItems.visible(store.getTimelinesForNamespace(namespace), NamespaceTimelineSummary::getId, includeArchived,
+                    () -> resourceMetadata.archivedDocumentIds(StampedFamily.TIMELINE, null, namespace))))).build();
         } catch (NamespaceNotFoundException e) {
             logger.error("Invalid namespace [{}] when retrieving timelines", namespace, e);
             return CalmResourceErrorResponses.invalidNamespaceResponse(namespace);
@@ -113,11 +127,14 @@ public class TimelineResource {
     @Operation(
             summary = "Retrieve a list of versions for a given timeline",
             description = "Timeline versions are not opinionated, outside of the first version created"
+                    + ArchivedItems.DESCRIPTION
     )
     @PermissionsAllowed(CalmHubScopes.READ)
     public Response getTimelineVersions(
             @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
-            @Valid @BeanParam TimelineIdParam timelineIdParam
+            @Valid @BeanParam TimelineIdParam timelineIdParam,
+            @QueryParam("detail") boolean detail,
+            @QueryParam("includeArchived") boolean includeArchived
     ) {
         ResourceId resourceId = timelineIdParam.toResourceId(resourceIdResolver);
         int timelineId = resourceIdResolver.numericForWrite(resourceId);
@@ -127,7 +144,10 @@ public class TimelineResource {
                 .build();
 
         try {
-            return Response.ok(new ValueWrapper<>(store.getTimelineVersions(namespace, resourceId))).build();
+            return Response.ok(WriteStampResponses.versions(ArchivedItems.visibleVersions(
+                    store.getTimelineVersions(namespace, resourceId), includeArchived,
+                    () -> resourceMetadata.hiddenVersions(StampedFamily.TIMELINE, null, namespace, resourceId)), detail,
+                    () -> writeStamps.getVersionStamps(StampedFamily.TIMELINE, null, namespace, resourceId))).build();
         } catch (NamespaceNotFoundException e) {
             logger.error("Invalid namespace [{}] when getting versions of timeline", timeline, e);
             return CalmResourceErrorResponses.invalidNamespaceResponse(namespace);
@@ -159,7 +179,8 @@ public class TimelineResource {
                 .build();
 
         try {
-            return Response.ok(store.getTimelineForVersion(namespace, resourceId, version)).build();
+            return WriteStampResponses.withLastModified(Response.ok(store.getTimelineForVersion(namespace, resourceId, version)),
+                    writeStamps.getCachedVersionStamps(StampedFamily.TIMELINE, null, namespace, resourceId, version)).build();
         } catch (NamespaceNotFoundException e) {
             logger.error("Invalid namespace [{}] when getting a timeline", timeline, e);
             return CalmResourceErrorResponses.invalidNamespaceResponse(namespace);
@@ -170,6 +191,90 @@ public class TimelineResource {
             logger.error("Invalid version [{}] when getting a timeline", timeline, e);
             return invalidVersionResponse(version);
         }
+    }
+
+    @GET
+    @Path("{namespace}/timelines/{timelineId}/versions/{version}/metadata")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Retrieve the Hub metadata of a timeline version", description = WriteStampResponses.METADATA_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.READ)
+    public Response getTimelineMetadata(
+            @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
+            @Valid @BeanParam TimelineIdParam timelineIdParam,
+            @PathParam("version") @Pattern(regexp = SNAPSHOT_VERSION_OR_SHA_REGEX, message = SNAPSHOT_VERSION_OR_SHA_MESSAGE) String version
+    ) {
+        Response versionResponse = getTimeline(namespace, timelineIdParam, version);
+        if (!WriteStampResponses.found(versionResponse)) {
+            return versionResponse;
+        }
+        ResourceId resourceId = timelineIdParam.toResourceId(resourceIdResolver);
+        return MetadataResponses.metadata(
+                resourceMetadata.getVersionMetadata(StampedFamily.TIMELINE, null, namespace, resourceId, version),
+                writeStamps.getVersionStamps(StampedFamily.TIMELINE, null, namespace, resourceId, version));
+    }
+
+    @GET
+    @Path("{namespace}/timelines/{timelineId}/metadata")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Retrieve the metadata of a timeline", description = MetadataResponses.METADATA_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.READ)
+    public Response getTimelineDocumentMetadata(
+            @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
+            @Valid @BeanParam TimelineIdParam timelineIdParam
+    ) {
+        Response exists = getTimelineVersions(namespace, timelineIdParam, false, true);
+        if (!WriteStampResponses.found(exists)) {
+            return exists;
+        }
+        return MetadataResponses.metadata(resourceMetadata.getDocumentMetadata(StampedFamily.TIMELINE, null, namespace,
+                timelineIdParam.toResourceId(resourceIdResolver)), WriteStamps.NONE);
+    }
+
+    @PATCH
+    @Path("{namespace}/timelines/{timelineId}/metadata")
+    @Consumes(MetadataResponses.MERGE_PATCH)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Patch the metadata of a timeline", description = MetadataResponses.PATCH_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.WRITE)
+    public Response patchTimelineDocumentMetadata(
+            @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
+            @Valid @BeanParam TimelineIdParam timelineIdParam,
+            String body
+    ) {
+        Response exists = getTimelineVersions(namespace, timelineIdParam, false, true);
+        if (!WriteStampResponses.found(exists)) {
+            return exists;
+        }
+        ResourceId resourceId = timelineIdParam.toResourceId(resourceIdResolver);
+        return MetadataResponses.patch(body,
+                patch -> resourceMetadata.patchDocumentMetadata(StampedFamily.TIMELINE, null, namespace, resourceId, patch),
+                () -> MetadataResponses.metadata(
+                        resourceMetadata.getDocumentMetadata(StampedFamily.TIMELINE, null, namespace, resourceId),
+                        WriteStamps.NONE));
+    }
+
+    @PATCH
+    @Path("{namespace}/timelines/{timelineId}/versions/{version}/metadata")
+    @Consumes(MetadataResponses.MERGE_PATCH)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Patch the metadata of a timeline version", description = MetadataResponses.PATCH_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.WRITE)
+    public Response patchTimelineMetadata(
+            @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
+            @Valid @BeanParam TimelineIdParam timelineIdParam,
+            @PathParam("version") @Pattern(regexp = VERSION_REGEX, message = VERSION_MESSAGE) String version,
+            String body
+    ) {
+        Response versionResponse = getTimeline(namespace, timelineIdParam, version);
+        if (!WriteStampResponses.found(versionResponse)) {
+            return versionResponse;
+        }
+        ResourceId resourceId = timelineIdParam.toResourceId(resourceIdResolver);
+        return MetadataResponses.patch(body,
+                patch -> resourceMetadata.patchVersionMetadata(StampedFamily.TIMELINE, null, namespace, resourceId, version, patch),
+                () -> MetadataResponses.metadata(
+                        resourceMetadata.getVersionMetadata(StampedFamily.TIMELINE, null, namespace, resourceId, version),
+                        writeStamps.getVersionStamps(StampedFamily.TIMELINE, null, namespace, resourceId, version)));
     }
 
     @POST

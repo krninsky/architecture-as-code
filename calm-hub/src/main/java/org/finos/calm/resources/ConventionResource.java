@@ -8,6 +8,8 @@ import jakarta.validation.Valid;
 import org.finos.calm.resources.params.IdParam;
 import org.finos.calm.services.ResourceIdResolver;
 import org.finos.calm.domain.ResourceId;
+import org.finos.calm.domain.namespaces.NamespaceResourceSummary;
+import org.finos.calm.domain.WriteStamps;
 
 import io.quarkus.security.PermissionsAllowed;
 import jakarta.validation.constraints.Min;
@@ -15,10 +17,12 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.PATCH;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
@@ -37,6 +41,9 @@ import org.finos.calm.domain.exception.ConventionVersionNotFoundException;
 import org.finos.calm.domain.exception.NamespaceNotFoundException;
 import org.finos.calm.security.CalmHubScopes;
 import org.finos.calm.services.ConventionService;
+import org.finos.calm.store.ResourceMetadataStore;
+import org.finos.calm.store.WriteStampStore;
+import org.finos.calm.store.util.StampedFamily;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -62,6 +69,12 @@ public class ConventionResource {
     @Inject
     ResourceIdResolver resourceIdResolver;
 
+    @Inject
+    WriteStampStore writeStamps;
+
+    @Inject
+    ResourceMetadataStore resourceMetadata;
+
     private static final Logger LOG = LoggerFactory.getLogger(ConventionResource.class);
 
     private final ConventionService conventionService;
@@ -73,7 +86,8 @@ public class ConventionResource {
     @GET
     @Path("{namespace}/conventions/{conventionType}")
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(summary = "List the conventions of one type in a namespace")
+    @Operation(summary = "List the conventions of one type in a namespace"
+                    + ArchivedItems.DESCRIPTION)
     @APIResponses({
             @APIResponse(responseCode = "200", description = "Conventions returned"),
             @APIResponse(responseCode = "400", description = "Unknown convention type"),
@@ -82,13 +96,17 @@ public class ConventionResource {
     @PermissionsAllowed(CalmHubScopes.READ)
     public Response getConventionsForNamespace(
             @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
-            @PathParam("conventionType") String conventionType) {
+            @PathParam("conventionType") String conventionType,
+            @QueryParam("includeArchived") boolean includeArchived) {
         Optional<ConventionType> type = ConventionType.fromName(conventionType);
         if (type.isEmpty()) {
             return CalmResourceErrorResponses.unknownConventionTypeResponse();
         }
         try {
-            return Response.ok(new ValueWrapper<>(conventionService.getConventionsForNamespace(namespace, type.get()))).build();
+            return Response.ok(new ValueWrapper<>(ArchivedItems.visible(
+                    conventionService.getConventionsForNamespace(namespace, type.get()),
+                    NamespaceResourceSummary::getId, includeArchived, () -> resourceMetadata.archivedDocumentIds(
+                            StampedFamily.CONVENTION, type.get().getName(), namespace)))).build();
         } catch (NamespaceNotFoundException e) {
             LOG.error("Invalid namespace [{}] when listing conventions", STRICT_SANITIZATION_POLICY.sanitize(namespace), e);
             return CalmResourceErrorResponses.invalidNamespaceResponse(namespace);
@@ -129,7 +147,8 @@ public class ConventionResource {
     @GET
     @Path("{namespace}/conventions/{conventionType}/{id}/versions")
     @Produces(MediaType.APPLICATION_JSON)
-    @Operation(summary = "List the versions of a convention")
+    @Operation(summary = "List the versions of a convention"
+                    + ArchivedItems.DESCRIPTION)
     @APIResponses({
             @APIResponse(responseCode = "200", description = "Versions returned"),
             @APIResponse(responseCode = "400", description = "Unknown convention type"),
@@ -139,14 +158,21 @@ public class ConventionResource {
     public Response getConventionVersions(
             @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
             @PathParam("conventionType") String conventionType,
-            @Valid @BeanParam IdParam idParam) {
+            @Valid @BeanParam IdParam idParam,
+            @QueryParam("detail") boolean detail,
+            @QueryParam("includeArchived") boolean includeArchived) {
         ResourceId resourceId = idParam.toResourceId(resourceIdResolver);
         Optional<ConventionType> type = ConventionType.fromName(conventionType);
         if (type.isEmpty()) {
             return CalmResourceErrorResponses.unknownConventionTypeResponse();
         }
         try {
-            return Response.ok(new ValueWrapper<>(conventionService.getConventionVersions(namespace, type.get(), resourceId))).build();
+            return Response.ok(WriteStampResponses.versions(
+                    ArchivedItems.visibleVersions(conventionService.getConventionVersions(namespace, type.get(), resourceId),
+                            includeArchived, () -> resourceMetadata.hiddenVersions(StampedFamily.CONVENTION,
+                                    type.get().getName(), namespace, resourceId)), detail,
+                    () -> writeStamps.getVersionStamps(StampedFamily.CONVENTION, type.get().getName(), namespace, resourceId)))
+                    .build();
         } catch (NamespaceNotFoundException e) {
             LOG.error("Invalid namespace [{}] when listing convention versions", STRICT_SANITIZATION_POLICY.sanitize(namespace), e);
             return CalmResourceErrorResponses.invalidNamespaceResponse(namespace);
@@ -177,7 +203,10 @@ public class ConventionResource {
             return CalmResourceErrorResponses.unknownConventionTypeResponse();
         }
         try {
-            return Response.ok(conventionService.getConventionForVersion(namespace, type.get(), resourceId, version)).build();
+            return WriteStampResponses.withLastModified(
+                    Response.ok(conventionService.getConventionForVersion(namespace, type.get(), resourceId, version)),
+                    writeStamps.getCachedVersionStamps(StampedFamily.CONVENTION, type.get().getName(), namespace, resourceId,
+                            version)).build();
         } catch (NamespaceNotFoundException e) {
             LOG.error("Invalid namespace [{}] when reading a convention", STRICT_SANITIZATION_POLICY.sanitize(namespace), e);
             return CalmResourceErrorResponses.invalidNamespaceResponse(namespace);
@@ -189,6 +218,98 @@ public class ConventionResource {
                     STRICT_SANITIZATION_POLICY.sanitize(idParam.rawId()), e);
             return CalmResourceErrorResponses.conventionVersionNotFoundResponse(idParam.rawId(), version);
         }
+    }
+
+    @GET
+    @Path("{namespace}/conventions/{conventionType}/{id}/versions/{version}/metadata")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Get the Hub metadata of a convention version", description = WriteStampResponses.METADATA_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.READ)
+    public Response getConventionMetadata(
+            @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
+            @PathParam("conventionType") String conventionType,
+            @Valid @BeanParam IdParam idParam,
+            @PathParam("version") @Pattern(regexp = VERSION_OR_SHA_REGEX, message = VERSION_OR_SHA_MESSAGE) String version) {
+        Response versionResponse = getConventionForVersion(namespace, conventionType, idParam, version);
+        if (!WriteStampResponses.found(versionResponse)) {
+            return versionResponse;
+        }
+        String typeName = ConventionType.fromName(conventionType).orElseThrow().getName();
+        ResourceId resourceId = idParam.toResourceId(resourceIdResolver);
+        return MetadataResponses.metadata(
+                resourceMetadata.getVersionMetadata(StampedFamily.CONVENTION, typeName, namespace, resourceId, version),
+                writeStamps.getVersionStamps(StampedFamily.CONVENTION, typeName, namespace, resourceId, version));
+    }
+
+    @GET
+    @Path("{namespace}/conventions/{conventionType}/{id}/metadata")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Retrieve the metadata of a convention", description = MetadataResponses.METADATA_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.READ)
+    public Response getConventionDocumentMetadata(
+            @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
+            @PathParam("conventionType") String conventionType,
+            @Valid @BeanParam IdParam idParam
+    ) {
+        Response exists = getConventionVersions(namespace, conventionType, idParam, false, true);
+        if (!WriteStampResponses.found(exists)) {
+            return exists;
+        }
+        String typeName = ConventionType.fromName(conventionType).orElseThrow().getName();
+        return MetadataResponses.metadata(resourceMetadata.getDocumentMetadata(StampedFamily.CONVENTION, typeName, namespace,
+                idParam.toResourceId(resourceIdResolver)), WriteStamps.NONE);
+    }
+
+    @PATCH
+    @Path("{namespace}/conventions/{conventionType}/{id}/metadata")
+    @Consumes(MetadataResponses.MERGE_PATCH)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Patch the metadata of a convention", description = MetadataResponses.PATCH_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.WRITE)
+    public Response patchConventionDocumentMetadata(
+            @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
+            @PathParam("conventionType") String conventionType,
+            @Valid @BeanParam IdParam idParam,
+            String body
+    ) {
+        Response exists = getConventionVersions(namespace, conventionType, idParam, false, true);
+        if (!WriteStampResponses.found(exists)) {
+            return exists;
+        }
+        String typeName = ConventionType.fromName(conventionType).orElseThrow().getName();
+        ResourceId resourceId = idParam.toResourceId(resourceIdResolver);
+        return MetadataResponses.patch(body,
+                patch -> resourceMetadata.patchDocumentMetadata(StampedFamily.CONVENTION, typeName, namespace, resourceId, patch),
+                () -> MetadataResponses.metadata(
+                        resourceMetadata.getDocumentMetadata(StampedFamily.CONVENTION, typeName, namespace, resourceId),
+                        WriteStamps.NONE));
+    }
+
+    @PATCH
+    @Path("{namespace}/conventions/{conventionType}/{id}/versions/{version}/metadata")
+    @Consumes(MetadataResponses.MERGE_PATCH)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Patch the metadata of a convention version", description = MetadataResponses.PATCH_DESCRIPTION)
+    @PermissionsAllowed(CalmHubScopes.WRITE)
+    public Response patchConventionMetadata(
+            @PathParam("namespace") @Pattern(regexp = NAMESPACE_REGEX, message = NAMESPACE_MESSAGE) String namespace,
+            @PathParam("conventionType") String conventionType,
+            @Valid @BeanParam IdParam idParam,
+            @PathParam("version") @Pattern(regexp = VERSION_REGEX, message = VERSION_MESSAGE) String version,
+            String body
+    ) {
+        Response versionResponse = getConventionForVersion(namespace, conventionType, idParam, version);
+        if (!WriteStampResponses.found(versionResponse)) {
+            return versionResponse;
+        }
+        String typeName = ConventionType.fromName(conventionType).orElseThrow().getName();
+        ResourceId resourceId = idParam.toResourceId(resourceIdResolver);
+        String versionKey = version;
+        return MetadataResponses.patch(body,
+                patch -> resourceMetadata.patchVersionMetadata(StampedFamily.CONVENTION, typeName, namespace, resourceId, versionKey, patch),
+                () -> MetadataResponses.metadata(
+                        resourceMetadata.getVersionMetadata(StampedFamily.CONVENTION, typeName, namespace, resourceId, versionKey),
+                        writeStamps.getVersionStamps(StampedFamily.CONVENTION, typeName, namespace, resourceId, versionKey)));
     }
 
     @POST

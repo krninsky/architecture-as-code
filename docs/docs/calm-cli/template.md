@@ -68,6 +68,8 @@ A template bundle is a directory that has an `index.json` file, the templates, a
 | `templates[].id-key` | Optional. The property that holds each item's ID for `repeated`. The default is `unique-id` |
 | `templates[].front-matter` | Optional. Front matter for the generated files. It has `inject` (the default is `true` for `.md` and `.mdx`), `variables` and `widgetOptions` |
 
+For `repeated`, an item ID must not contain quotes, backslashes, brackets, braces, angle brackets or control characters. Generation stops with an error if one does.
+
 ### Transformers
 
 A transformer changes the CALM model into the data that the templates use. It exports a class with two methods:
@@ -86,6 +88,13 @@ module.exports = class MyTransformer {
 
 - `getTransformedModel` receives the parsed architecture and returns the data for the `from` paths.
 - `registerTemplateHelpers` returns Handlebars helpers to add to the templates.
+
+A transformer can also be a `.ts` file. Node.js loads it without a compiler, so these rules apply:
+
+- It needs Node.js 22.18 or later.
+- It can use only erasable TypeScript syntax: no `enum`, `namespace` or constructor parameter properties.
+- It must use `import type` for an import that has only types, such as `import type { CalmTemplateTransformer } from '@finos/calm-shared'`.
+- Node.js does not load a `.ts` file under `node_modules`. A bundle that you install as an npm package must use a `.js` transformer.
 
 ## Example
 

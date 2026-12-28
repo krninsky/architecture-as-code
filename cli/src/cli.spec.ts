@@ -130,6 +130,20 @@ describe('CLI Commands', () => {
             expect(validateModule.runValidate).toHaveBeenCalledWith(expect.objectContaining({
                 patternPath: 'pattern.json',
                 architecturePath: 'arch.json',
+                schemaDirectory: undefined,
+            }));
+        });
+
+        it('should forward --schema-directory to runValidate', async () => {
+            await program.parseAsync([
+                'node', 'cli.js', 'validate',
+                '-a', 'arch.json',
+                '-s', 'custom-schemas',
+            ]);
+
+            expect(validateModule.runValidate).toHaveBeenCalledWith(expect.objectContaining({
+                architecturePath: 'arch.json',
+                schemaDirectory: 'custom-schemas',
             }));
         });
     });
@@ -149,6 +163,14 @@ describe('CLI Commands', () => {
                 documentBPath: 'after.json',
                 outputFormat: 'summary',
             }));
+        });
+
+        it('should pass --include-layout through', async () => {
+            await program.parseAsync([
+                'node', 'cli.js', 'diff', '-a', 'before.json', '-b', 'after.json', '--include-layout',
+            ]);
+
+            expect(diffModule.runDiffCommand).toHaveBeenCalledWith(expect.objectContaining({ includeLayout: true }));
         });
 
         it('should pass the document type through when --type is set', async () => {

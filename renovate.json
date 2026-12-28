@@ -133,6 +133,12 @@
       "minimumReleaseAge": "14 days"
     },
     {
+      "description": "Raise React majors in one PR: react-dom must have the same major as react, or npm refuses the peer (ERESOLVE). Must stay after the major updates rule",
+      "matchUpdateTypes": ["major"],
+      "matchPackageNames": ["react", "react-dom", "@types/react", "@types/react-dom"],
+      "groupName": "react"
+    },
+    {
       "description": "Pin GitHub Actions by digest",
       "matchManagers": ["github-actions"],
       "pinDigests": true
@@ -154,7 +160,7 @@
       "allowedVersions": "<10"
     },
     {
-      "description": "Keep the minimatch overrides on v3: eslint, Spectral and serve-handler call require('minimatch') as a function, which v4+ removed",
+      "description": "Keep the minimatch overrides on v3: Spectral and serve-handler call require('minimatch') as a function, which v4+ removed",
       "matchManagers": ["npm"],
       "matchPackageNames": ["minimatch"],
       "allowedVersions": "<4"

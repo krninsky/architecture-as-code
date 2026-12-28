@@ -165,7 +165,7 @@ export function createTopLevelLayout(
 }
 
 /**
- * Resizes every container node to hug its children with equal padding on all
+ * Resizes every container node to hug its children with room for its label on top and the side padding on the other
  * sides, growing or shrinking in any direction as the children move.
  *
  * A ReactFlow child's position is relative to its parent's top-left origin, and
@@ -175,13 +175,15 @@ export function createTopLevelLayout(
  * on-screen positions unchanged — a positive shift follows children dragged
  * past the top/left edge, a negative shift reclaims slack when they move away.
  * Containers are processed deepest-first so a shifted/resized inner container is
- * reflected when its parent is reflowed (the shift can cascade outward).
+ * reflected when its parent is reflowed (the shift can cascade outward). A container
+ * with a child that is being dragged keeps its origin and only grows.
  *
  * Used by both ArchitectureGraph and PatternGraph to reflow groups during and
  * after a drag. Returns a new array; the input nodes are not mutated.
  */
 export function reflowContainersToFitChildren(nodes: Node[]): Node[] {
-    const padding = GRAPH_LAYOUT.SYSTEM_NODE_PADDING;
+    const top = GRAPH_LAYOUT.SYSTEM_NODE_PADDING;
+    const side = GRAPH_LAYOUT.SYSTEM_NODE_SIDE_PADDING;
 
     // Shallow-clone nodes (and the fields we mutate) so callers' state is untouched.
     const working = nodes.map((n) => ({
@@ -219,11 +221,16 @@ export function reflowContainersToFitChildren(nodes: Node[]): Node[] {
             maxY = Math.max(maxY, child.position.y + getNodeHeight(child));
         });
 
-        // Offset that puts the top/left-most child exactly `padding` from the
+        // Offset that puts the top/left-most child exactly the padding from the
         // container origin. Positive grows up/left, negative shrinks (reclaims
-        // slack) — so the box hugs its children with equal padding on all sides.
-        const shiftX = padding - minX;
-        const shiftY = padding - minY;
+        // slack) — so the box hugs its children, with room for the label on top.
+        // While a child is dragged its container keeps its origin. React Flow sends a drag position only when it
+        // differs from the last one it sent, relative to the parent, so a moved origin would drop the next step.
+        // It also does not shrink, so a child dragged left or up does not collapse it. The container fits its
+        // children again when the drag ends.
+        const held = children.some((child) => child.dragging);
+        const shiftX = held ? 0 : side - minX;
+        const shiftY = held ? 0 : top - minY;
 
         if (shiftX !== 0 || shiftY !== 0) {
             children.forEach((child) => {
@@ -234,8 +241,8 @@ export function reflowContainersToFitChildren(nodes: Node[]): Node[] {
             container.position.y -= shiftY;
         }
 
-        const width = maxX + shiftX + padding;
-        const height = maxY + shiftY + padding;
+        const width = Math.max(maxX + shiftX + side, held ? getNodeWidth(container) : 0);
+        const height = Math.max(maxY + shiftY + side, held ? getNodeHeight(container) : 0);
         container.width = width;
         container.height = height;
         container.style = { ...container.style, width, height };

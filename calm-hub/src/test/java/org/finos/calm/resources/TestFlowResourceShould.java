@@ -23,6 +23,10 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
+import org.finos.calm.domain.WriteStamps;
+import org.finos.calm.store.ResourceMetadataStore;
+import org.finos.calm.store.WriteStampStore;
+import org.junit.jupiter.api.BeforeEach;
 
 import static io.restassured.RestAssured.given;
 import static org.finos.calm.resources.ResourceValidationConstants.NAMESPACE_MESSAGE;
@@ -37,6 +41,20 @@ import static org.mockito.Mockito.*;
 @TestSecurity(authorizationEnabled = false)
 @QuarkusTest
 public class TestFlowResourceShould {
+
+    @InjectMock
+    WriteStampStore mockWriteStamps;
+    @InjectMock
+    ResourceMetadataStore mockResourceMetadata;
+
+    // A real reader gives no stamps rather than null.
+    @BeforeEach
+    void stubNoWriteStamps() {
+        when(mockWriteStamps.getVersionStamps(any(), any(), any(), any(ResourceId.class), any()))
+                .thenReturn(WriteStamps.NONE);
+        when(mockWriteStamps.getCachedVersionStamps(any(), any(), any(), any(ResourceId.class), any()))
+                .thenReturn(WriteStamps.NONE);
+    }
 
     @InjectMock
     FlowStore mockFlowStore;
@@ -475,5 +493,18 @@ public class TestFlowResourceShould {
                 .statusCode(404);
 
         verifyNoInteractions(mockResourceMappingStore);
+    }
+
+    @Test
+    void pass_over_an_archived_version_when_the_latest_flow_is_asked_for() throws Exception {
+        when(mockFlowStore.getFlowVersions(anyString(), any(ResourceId.class))).thenReturn(Arrays.asList("v1", "v2", "v3"));
+        when(mockFlowStore.getFlowForVersion(anyString(), any(ResourceId.class), anyString())).thenReturn("{}");
+        when(mockResourceMetadata.hiddenVersions(org.mockito.ArgumentMatchers.eq(org.finos.calm.store.util.StampedFamily.FLOW),
+                org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.eq("finos"), any(ResourceId.class)))
+                .thenReturn(java.util.Set.of("v3"));
+
+        given().when().get("/api/calm/namespaces/finos/flows/1").then().statusCode(200);
+
+        verify(mockFlowStore).getFlowForVersion(anyString(), any(ResourceId.class), org.mockito.ArgumentMatchers.eq("v2"));
     }
 }
