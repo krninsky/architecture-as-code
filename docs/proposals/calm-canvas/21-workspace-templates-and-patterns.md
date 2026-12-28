@@ -25,10 +25,12 @@ Studio's bundled FluxNova and OpenGRIS template tabs are hidden when a project s
 | Item | Location |
 | --- | --- |
 | Apply pattern, new from pattern | `src/webview/features/patterns/` (`merge-pattern.ts`, `PatternPicker`) |
+| Pattern instantiation fills open ids and `[[PLACEHOLDER]]` references. It does not ask the user for a choice | `src/webview/panels/pattern-instantiation.ts` (`instantiateFromPattern`), called from `PatternPicker.tsx` |
 | Workspace patterns | `WorkspaceAssetService` scans `patterns/**/*.pattern.json` |
 | Export as pattern | `src/webview/features/export-pattern/` |
 | Template picker, unmounted | `src/webview/panels/TemplatePicker.tsx` (drops a `_template` key; nothing imports the component) |
-| Pattern `$schema` read by the host | `src/extension/services/pattern-schema.ts` |
+| Pattern `$schema` read by the host so an architecture that names a pattern can be validated | `src/extension/services/pattern-schema.ts` |
+| The canvas does not open a `.pattern.json` file as an editable diagram | no `patternSchemaToArchitecture` in the extension |
 
 ## Proposed behavior
 
@@ -44,7 +46,7 @@ Demo UI from V13 is not part of this proposal.
 
 1. Add the two folder settings in `package.json`. Extend `WorkspaceAssetService` (patterns) and a small template walker (architectures) to scan them. Send templates with a new message `templatesLoaded`, parallel to `patternsLoaded`.
 2. Mount a template entry point from feature `patterns` or a new feature `templates` that reuses `TemplatePicker.tsx`. Applying a template posts `requestNewFromTemplate` `{ text }`. The host writes an untitled document or shows a save dialog, then opens the canvas on it. Do not replace the user's current dirty document without the existing unsaved-changes behavior VS Code already applies when opening a file.
-3. Pattern choices: extend `PatternPicker` to read the pattern's choice list and show a dialog (OK, Cancel, Escape; backdrop does not confirm). Pass the answers into `applyPatternTo`. If the shared package `@finos/calm-shared` already instantiates patterns for the CLI, call that API from the host rather than reimplementing choice substitution. The webview sends the chosen values; the host returns the architecture JSON.
+3. Keep `instantiateFromPattern` for open ids and `[[PLACEHOLDER]]` references. Add a choice dialog only for a pattern that declares choices (OK, Cancel, Escape; backdrop does not confirm). Pass the answers into that existing instantiator, then into `applyPatternTo`. If `@finos/calm-shared` already instantiates patterns for the CLI, call that API from the host rather than writing a second choice substitution. The webview sends the chosen values; the host returns the architecture JSON.
 4. Port `patternSchemaToArchitecture` and `architectureToPatternSchema` into `src/webview/transforms/pattern-graph.ts`. On `modelUpdated`, if the file name ends with `.pattern.json` or the JSON has the pattern schema shape `pattern-schema.ts` already detects, load the graph form. On save, `editedDocument` uses the pattern writer. Keep `export-pattern` for writing a pattern from a normal architecture.
 5. Tests use fixture pattern JSON from the repo examples where the license allows, or small inline fixtures.
 

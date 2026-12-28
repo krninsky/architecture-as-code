@@ -10,6 +10,8 @@ Source of the fork behavior:
 - Behavior checked against `calm-studio/apps/studio/src/lib/` on this branch.
 - Canvas behavior checked against `calm-plugins/vscode/` (extension host, React webview, Zustand, typed messages).
 
+An audit of `calm-plugins/vscode/` on this branch found that none of the 22 proposals is fully implemented. The proposals that already had a partial Canvas behavior keep that behavior in their "CALM Canvas" section. The audit corrected documents 02, 06, 07, 19, and 21 where the existing code was understated.
+
 A later implementation follows `calm-plugins/vscode/AGENTS.md`: optional UI goes in `src/webview/features/<id>/feature.ts`, host I/O goes through `src/extension/types/messages.ts` and `src/extension/webview/canvas-panel.ts`, and a document write goes through `changeDocument` so the schema guard and one undo step apply. A dialog closes on OK, Cancel, Close, or Escape. A click on the backdrop does not close it. That is the CalmStudio rule from `2bd93446b`.
 
 ## Recommended order

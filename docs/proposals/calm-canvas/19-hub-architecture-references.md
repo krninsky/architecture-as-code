@@ -24,7 +24,7 @@ Hub origin comes from `.calmrj` `hub.url` in Studio. Canvas already has `calm.hu
 
 ### CALM Canvas
 
-Commands `calm.connectToHub`, `calm.disconnectFromHub`, and `calm.refreshFromHub`. Services `hub-client.ts`, `hub-auth-service.ts`, and `hub-asset-service.ts` load standards and patterns. Messages for controls and patterns are listed in `calm-plugins/vscode/AGENTS.md`. The webview does not talk to Hub itself. Read-only mode exists for standard-node drill (`readonlyMode` on the store).
+Commands `calm.connectToHub`, `calm.disconnectFromHub`, and `calm.refreshFromHub`. Services `hub-client.ts`, `hub-auth-service.ts`, and `hub-asset-service.ts` load standards and patterns. `HubClient` already has `getNamespaces`, `getResources(namespace, type)`, `getVersions`, and `getResourceAtVersion`. `hub-asset-service.ts` calls `getResources` for `standards` and `patterns` only. The tests in `hub-client.test.ts` call the same methods with type `architectures`. No canvas surface lists architectures, versions, or nodes. Messages for controls and patterns are listed in `calm-plugins/vscode/AGENTS.md`. The webview does not talk to Hub itself. Read-only mode exists for standard-node drill (`readonlyMode` on the store). `drillIntoFile` replaces `currentDocument` for a normal architecture. A Hub open must not do that.
 
 ## Proposed behavior
 
@@ -44,7 +44,7 @@ If Hub is disconnected, the section says to run **CALM: Connect to Hub**.
 
 ## Implementation plan
 
-1. Add host messages: `requestHubNamespaces`, `requestHubArchitectures` `{ namespace }`, `requestHubVersions` `{ namespace, id }`, `requestHubArchitecture` `{ namespace, id, version }`. Results are the JSON the Hub client already returns. Add the client methods next to `getAdrs` if they are missing; do not give the webview a Hub token or a base URL.
+1. Add host messages: `requestHubNamespaces`, `requestHubArchitectures` `{ namespace }`, `requestHubVersions` `{ namespace, id }`, `requestHubArchitecture` `{ namespace, id, version }`. Implement them with the existing `HubClient.getNamespaces`, `getResources(namespace, 'architectures')`, `getVersions`, and `getResourceAtVersion`. Do not add a second HTTP client, and do not give the webview a Hub token or a base URL.
 2. Handle them in `canvas-panel.ts` after `afterCanvasWrite` when a result would replace the document (`requestHubArchitecture` for open). A list request does not wait for a canvas write.
 3. Feature `src/webview/features/hub-browser/feature.ts` palette surface holds the tree and the refresh button. Expansion state is view state.
 4. Drag uses `DataTransfer` the same way `buildPaletteDragPayload` does, with a distinct type `application/calm-hub-node`. `onDrop` on the feature claims that type before the core node drop (`CanvasFeatureDefinition.onDrop`). The drop calls `changeDocument` to add the reference node. Position comes from `screenToFlowPosition`.
