@@ -228,6 +228,69 @@ describe('Widget Helpers', () => {
         });
     });
 
+    // A line break lets text close the ``` fence around a diagram and add raw HTML to the page.
+    describe.each(['mermaidText', 'mermaidQuotedText', 'mermaidSequenceText'])('%s line breaks', (name) => {
+        it('puts the text on one line', () => {
+            expect(helpers[name]('a\nb\r\nc\rd\n\ne')).toBe('a b c d e');
+        });
+    });
+
+    describe('markdownLink helper', () => {
+        it.each(['https://example.com/adr/1', 'HTTP://example.com', 'docs/adr/0001.md', '../adr.md#a:b', '//example.com/a'])(
+            'links %s',
+            (url) => {
+                expect(helpers.markdownLink(url)).toMatch(/^\[.*\]\(.*\)$/);
+            }
+        );
+
+        it.each(['javascript:alert`1`', 'JavaScript:x', 'data:text/html,x', 'file:///etc/hosts', 'java\nscript:x', ' javascript:x'])(
+            'shows %j as text',
+            (url) => {
+                expect(helpers.markdownLink(url)).not.toMatch(/(?<!\\)\]\(/);
+            }
+        );
+
+        it('does not let an entity or a bracket change the destination', () => {
+            expect(helpers.markdownLink('javascript&#58;x')).toContain('](javascript&amp;#58;x)');
+            expect(helpers.markdownLink('https://a/(b)')).toContain('](https://a/%28b%29)');
+            expect(helpers.markdownLink('data:x](y)')).toBe('data:x\\]\\(y\\)');
+        });
+
+        it('returns an empty string for a value that is not a string', () => {
+            expect(helpers.markdownLink({})).toBe('');
+        });
+    });
+
+    describe('mermaidSequenceText helper', () => {
+        it('escapes hash and semicolon without double-escaping', () => {
+            expect(helpers.mermaidSequenceText('#tag')).toBe('#35;tag');
+            expect(helpers.mermaidSequenceText('a; b')).toBe('a#59; b');
+            expect(helpers.mermaidSequenceText('#tag; next')).toBe('#35;tag#59; next');
+        });
+
+        it('escapes colons, commas, and angle brackets', () => {
+            expect(helpers.mermaidSequenceText('Svc: v2')).toBe('Svc#58; v2');
+            expect(helpers.mermaidSequenceText('Payments, EU')).toBe('Payments#44; EU');
+            expect(helpers.mermaidSequenceText('A < B > C')).toBe('A #60; B #62; C');
+        });
+
+        it('replaces newlines with spaces', () => {
+            expect(helpers.mermaidSequenceText('Line 1\nLine 2\r\nLine 3')).toBe('Line 1 Line 2 Line 3');
+        });
+
+        it('preserves readable characters valid in sequence diagrams', () => {
+            expect(helpers.mermaidSequenceText('Customer\'s Browser')).toBe('Customer\'s Browser');
+            expect(helpers.mermaidSequenceText('Identity & Access (v2)')).toBe('Identity & Access (v2)');
+            expect(helpers.mermaidSequenceText('Ledger [EU] {prod} | "v1"')).toBe('Ledger [EU] {prod} | "v1"');
+        });
+
+        it('returns empty string for non-string input', () => {
+            expect(helpers.mermaidSequenceText(null)).toBe('');
+            expect(helpers.mermaidSequenceText(undefined)).toBe('');
+            expect(helpers.mermaidSequenceText(123)).toBe('');
+        });
+    });
+
     describe('mermaidText helper', () => {
         it('escapes parentheses', () => {
             expect(helpers.mermaidText('(RabbitMQ)')).toBe('#40;RabbitMQ#41;');

@@ -10,6 +10,7 @@ This section will guide you through the practical aspects of using CALM to defin
 
 Explore the topics below to get hands-on experience with CALM:
 
+- [How the CALM Tools Fit Together](how-the-tools-fit): See how the tools connect, and which tool to use for each task.
 - [CALM AI Tools](calm-ai-tools): Expands the support of additional AI Assistants in CALM architecture modeling.
 - [CALM Hub](calm-hub): Explore and inspect the visual registry of architectures, patterns, and compliance controls.
 - [CALM Studio](calm-studio): Design architecture diagrams visually and generate validated CALM as you draw.

@@ -6,6 +6,96 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Odd minor versions (e.g. 0.9.x) are published as pre-releases.
 
+## [0.9.14](https://github.com/finos/architecture-as-code/compare/vscode-v0.9.13...vscode-v0.9.14) (2026-12-28)
+
+### 🐛 Bug Fixes
+
+* **shared:** refuse a network path as a reference in a document ([2143e44](https://github.com/finos/architecture-as-code/commit/2143e446d9251f0041c3233827d11656f6446441))
+* **vscode:** let only the user settings choose the CALM Hub ([bc6c4d6](https://github.com/finos/architecture-as-code/commit/bc6c4d66d57728ed030056f7a5b7af0a6de8f111))
+* **vscode:** open a CALM file with missing or duplicate unique-ids as read-only ([#4315](https://github.com/finos/architecture-as-code/issues/4315)) ([6fec9f6](https://github.com/finos/architecture-as-code/commit/6fec9f6d43d90f8f21790cb3729df9e6217f600e)), closes [#4314](https://github.com/finos/architecture-as-code/issues/4314) [#4300](https://github.com/finos/architecture-as-code/issues/4300) [#4311](https://github.com/finos/architecture-as-code/issues/4311)
+* **vscode:** refuse a network path as a pattern reference ([2143e44](https://github.com/finos/architecture-as-code/commit/2143e446d9251f0041c3233827d11656f6446441))
+
+### 📚 Documentation
+
+* **vscode:** say that only the user settings hold the CALM Hub URL ([bc6c4d6](https://github.com/finos/architecture-as-code/commit/bc6c4d66d57728ed030056f7a5b7af0a6de8f111))
+
+## [0.9.13](https://github.com/finos/architecture-as-code/compare/vscode-v0.9.12...vscode-v0.9.13) (2026-12-28)
+
+### 🚀 Features
+
+* **vscode:** make connects and interacts edits consistent on the canvas ([#4312](https://github.com/finos/architecture-as-code/issues/4312)) ([f0b9ea2](https://github.com/finos/architecture-as-code/commit/f0b9ea2e2109b176735c43096c8078cbf86513eb)), closes [#4272](https://github.com/finos/architecture-as-code/issues/4272)
+
+### 🐛 Bug Fixes
+
+* **vscode:** do not lose or misplace a CALM Canvas edit ([#4313](https://github.com/finos/architecture-as-code/issues/4313)) ([47bc0a6](https://github.com/finos/architecture-as-code/commit/47bc0a600a00dd279a7e0357facfc3f6720e450c)), closes [#4273](https://github.com/finos/architecture-as-code/issues/4273) [#4275](https://github.com/finos/architecture-as-code/issues/4275) [#4276](https://github.com/finos/architecture-as-code/issues/4276) [#4279](https://github.com/finos/architecture-as-code/issues/4279) [#4280](https://github.com/finos/architecture-as-code/issues/4280) [#4290](https://github.com/finos/architecture-as-code/issues/4290)
+* **vscode:** give an item with no unique-id an ID that the file does not use ([1bebb8c](https://github.com/finos/architecture-as-code/commit/1bebb8c8ee00f4ca43faba2b5ef98d840fc74ba7))
+* **vscode:** import a CALM bundle only into a new folder ([75794cf](https://github.com/finos/architecture-as-code/commit/75794cfce02efaeebd67af856546812c64ba525a))
+* **vscode:** keep list metadata when custom metadata is edited ([9d1e172](https://github.com/finos/architecture-as-code/commit/9d1e172c99dc10d36d822ce67a03e73ed184376d))
+* **vscode:** save a drawn line in the direction it was dragged ([#4271](https://github.com/finos/architecture-as-code/issues/4271)) ([a867c49](https://github.com/finos/architecture-as-code/commit/a867c49589b386eda038357d1132e3118716f039))
+
+### 📚 Documentation
+
+* **vscode:** say that a bundle import always makes a new folder ([75794cf](https://github.com/finos/architecture-as-code/commit/75794cfce02efaeebd67af856546812c64ba525a))
+
+## [0.9.12](https://github.com/finos/architecture-as-code/compare/vscode-v0.9.11...vscode-v0.9.12) (2026-12-27)
+
+### 🚀 Features
+
+* **vscode:** add a model tree with search and selection sync to CALM Canvas ([#4209](https://github.com/finos/architecture-as-code/issues/4209)) ([568ac9c](https://github.com/finos/architecture-as-code/commit/568ac9c844321945e378a15f0c1592e75aa3ad51)), closes [#3671](https://github.com/finos/architecture-as-code/issues/3671)
+* **vscode:** keep the layout in array-form metadata ([e142591](https://github.com/finos/architecture-as-code/commit/e1425917e589f5f819ac8524ce80c1b6b4241ab6))
+* **vscode:** write styles under metadata._style ([07a64d7](https://github.com/finos/architecture-as-code/commit/07a64d781f7ed3e783c59e7d34dd0b1fb1d9511d))
+
+### 🐛 Bug Fixes
+
+* **vscode:** keep links to Git data out of an exported bundle ([8ab166f](https://github.com/finos/architecture-as-code/commit/8ab166faf423cf205bfc1bd474534c135dd52477))
+* **vscode:** keep list metadata on a relationship with no unique-id ([ba91773](https://github.com/finos/architecture-as-code/commit/ba91773c4ec1f10bf1fae27323cb2c5148f9b752))
+* **vscode:** open a components pack on the first click ([#4261](https://github.com/finos/architecture-as-code/issues/4261)) ([6bbc59c](https://github.com/finos/architecture-as-code/commit/6bbc59c4c8851ff43e3bca7e9076ad3757e1bdfa)), closes [#4252](https://github.com/finos/architecture-as-code/issues/4252)
+* **vscode:** open the canvas again after it is closed with no file tab ([#4225](https://github.com/finos/architecture-as-code/issues/4225)) ([5f61729](https://github.com/finos/architecture-as-code/commit/5f61729c26882aa192ae50b3a0a2652912056dfc))
+* **vscode:** refuse a CALM bundle that contains a Git repository ([8ab166f](https://github.com/finos/architecture-as-code/commit/8ab166faf423cf205bfc1bd474534c135dd52477))
+* **vscode:** save the file with Ctrl+S in CALM Canvas ([#4226](https://github.com/finos/architecture-as-code/issues/4226)) ([fd85ffd](https://github.com/finos/architecture-as-code/commit/fd85ffdec63ae27caceaca25c0500914ad1f06f2))
+* **vscode:** select a line that crosses a container ([#4227](https://github.com/finos/architecture-as-code/issues/4227)) ([56a4b14](https://github.com/finos/architecture-as-code/commit/56a4b14fdeaf70fdb9008b0df3d432a4ee0aba8e))
+* **vscode:** send the CALM Hub token only to the configured CALM Hub ([7c7374c](https://github.com/finos/architecture-as-code/commit/7c7374c107eb25af98b605a63bba745878fd5c61))
+
+## [0.9.11](https://github.com/finos/architecture-as-code/compare/vscode-v0.9.10...vscode-v0.9.11) (2026-12-24)
+
+### 🚀 Features
+
+* **calm-diagram:** draw each node type with the same card, icon and colour in the docs and CALM Hub ([#4138](https://github.com/finos/architecture-as-code/issues/4138)) ([687b520](https://github.com/finos/architecture-as-code/commit/687b5205db716d11559db5c885df30c47a0e0267))
+* **vscode:** choose whether a node is part of its container or deployed in it ([7b95b9d](https://github.com/finos/architecture-as-code/commit/7b95b9d0b2769ab5069978201558c32632c6dcbd))
+* **vscode:** find CALM files by content or glob, and restore the id hover ([#4188](https://github.com/finos/architecture-as-code/issues/4188)) ([5e0323b](https://github.com/finos/architecture-as-code/commit/5e0323be5d798b5ad945ed72ea97242e3ee08b30)), closes [#3678](https://github.com/finos/architecture-as-code/issues/3678) [#3677](https://github.com/finos/architecture-as-code/issues/3677)
+* **vscode:** make a node a container when another node is dropped on it ([da71fd2](https://github.com/finos/architecture-as-code/commit/da71fd2f4017e3ae507e27aa893a36db0294403b))
+* **vscode:** report CALM validation in the Problems panel ([#4191](https://github.com/finos/architecture-as-code/issues/4191)) ([31bbf33](https://github.com/finos/architecture-as-code/commit/31bbf33c1f4b4759bcaefb2bf39c60a0941002ef)), closes [#3670](https://github.com/finos/architecture-as-code/issues/3670)
+* **vscode:** show where a dragged node will go, and the membership type ([ab92c32](https://github.com/finos/architecture-as-code/commit/ab92c32837f144acd3f4d1e9cc4cb51a87903078))
+* **vscode:** take the schema release from the pattern a document names ([074ff01](https://github.com/finos/architecture-as-code/commit/074ff01ee5ca57b8be5efb82930a6feaf4fc1872))
+* **vscode:** validate against local CALM schema folders ([#4154](https://github.com/finos/architecture-as-code/issues/4154)) ([f635b4d](https://github.com/finos/architecture-as-code/commit/f635b4de789cc14aee1f98014f482d7105a37176)), closes [#3675](https://github.com/finos/architecture-as-code/issues/3675)
+* **vscode:** validate against the schema release a document declares ([d8ba288](https://github.com/finos/architecture-as-code/commit/d8ba2881b072b279089d3dc0eb18c1ffad60e303))
+
+### 🐛 Bug Fixes
+
+* **vscode:** do not offer a relationship type that deletes the relationship ([29d3673](https://github.com/finos/architecture-as-code/commit/29d36737b9ba4cde9c2d9998f54cf309cfb85805))
+* **vscode:** draw architectures that have a container ([8003021](https://github.com/finos/architecture-as-code/commit/80030212986a927fdf5a115ed0c46dbb40c48b48))
+* **vscode:** fix visual and editing glitches in CALM Canvas ([#4202](https://github.com/finos/architecture-as-code/issues/4202)) ([1c3d37b](https://github.com/finos/architecture-as-code/commit/1c3d37b743007998134159d023a35156a8cc82c2)), closes [#4190](https://github.com/finos/architecture-as-code/issues/4190)
+* **vscode:** offer relationship protocols for the document's schema release ([bfcad37](https://github.com/finos/architecture-as-code/commit/bfcad37b4ceebf46849411cd2f19d51a5aa33160))
+* **vscode:** refuse a canvas edit that makes a valid document fail the schema ([be155d3](https://github.com/finos/architecture-as-code/commit/be155d3827ae86741bbe0f5adc792da989a72cf3)), closes [#3549](https://github.com/finos/architecture-as-code/issues/3549)
+* **vscode:** regenerate interface unique-ids when pasting a node ([#4187](https://github.com/finos/architecture-as-code/issues/4187)) ([57b0959](https://github.com/finos/architecture-as-code/commit/57b0959f002ac00ea9676a99e6ab173f78dfec62))
+* **vscode:** show the label of a node that fits its label, and hide it only for a size the user set ([#4172](https://github.com/finos/architecture-as-code/issues/4172)) ([7197b23](https://github.com/finos/architecture-as-code/commit/7197b23845d1b5acee36926392948bb13c9752fa))
+* **vscode:** stop the canvas writing architectures that fail the schema ([b10657a](https://github.com/finos/architecture-as-code/commit/b10657aaf64cee400c110d7b28b7a1ee39e556ea))
+
+## [0.9.10](https://github.com/finos/architecture-as-code/compare/vscode-v0.9.9...vscode-v0.9.10) (2026-12-17)
+
+### 🚀 Features
+
+* move the tools to CALM schema 1.4 ([#4072](https://github.com/finos/architecture-as-code/issues/4072)) ([314388f](https://github.com/finos/architecture-as-code/commit/314388f7af5481142c95b79f0dce87ed9dcdf990))
+* **vscode:** compose canvas capabilities from optional feature modules ([#4118](https://github.com/finos/architecture-as-code/issues/4118)) ([b1c237f](https://github.com/finos/architecture-as-code/commit/b1c237f9dad943862b024b42ab156cc040d4d4fc))
+* **vscode:** validate control config against the requirement schema ([#4000](https://github.com/finos/architecture-as-code/issues/4000)) ([12b0670](https://github.com/finos/architecture-as-code/commit/12b067026c988718507cd1efbb4d71fb18ba0376)), closes [#3548](https://github.com/finos/architecture-as-code/issues/3548)
+
+## [0.9.9](https://github.com/finos/architecture-as-code/compare/vscode-v0.9.8...vscode-v0.9.9) (2026-12-10)
+
+### 🐛 Bug Fixes
+
+* **vscode:** apply canvas edits one at a time ([#4038](https://github.com/finos/architecture-as-code/issues/4038)) ([f991327](https://github.com/finos/architecture-as-code/commit/f991327e557831e2443ee87bbf30220d4e8157ac))
+* **vscode:** keep a resized container large enough for its children ([#4039](https://github.com/finos/architecture-as-code/issues/4039)) ([8edb43f](https://github.com/finos/architecture-as-code/commit/8edb43f161eccc1ee7680bf0d24f147316c72b56)), closes [#3623](https://github.com/finos/architecture-as-code/issues/3623)
+
 ## [0.9.8](https://github.com/finos/architecture-as-code/compare/vscode-v0.9.7...vscode-v0.9.8) (2026-12-03)
 
 ### 🚀 Features

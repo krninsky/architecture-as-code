@@ -1,5 +1,6 @@
 import { FiExternalLink } from 'react-icons/fi';
 import { THEME } from '../theme.js';
+import { documentHref } from '../../../../navigation/document-href.js';
 import type { ControlRequirementItemProps, ConfigSectionProps, AppliesToSectionProps } from '../../../contracts/contracts.js';
 
 export function ControlRequirementItem({ requirement, onNodeClick }: ControlRequirementItemProps) {
@@ -30,7 +31,7 @@ export function ControlRequirementItem({ requirement, onNodeClick }: ControlRequ
 function RequirementLink({ url }: { url: string }) {
     return (
         <a
-            href={url}
+            href={documentHref(url)}
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
@@ -59,7 +60,7 @@ function RequirementLink({ url }: { url: string }) {
 function ConfigLink({ url }: { url: string }) {
     return (
         <a
-            href={url}
+            href={documentHref(url)}
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
@@ -143,13 +144,15 @@ function AppliesToSection({ appliesTo, onNodeClick }: AppliesToSectionProps) {
 
 function NodeTag({ nodeId, onClick }: { nodeId: string; onClick?: (nodeId: string) => void }) {
     return (
-        <span
+        <button
+            type="button"
             onClick={(e) => {
                 e.stopPropagation();
                 onClick?.(nodeId);
             }}
             style={{
                 display: 'inline-block',
+                font: 'inherit',
                 padding: '2px 6px',
                 borderRadius: '4px',
                 background: THEME.colors.card,
@@ -166,7 +169,7 @@ function NodeTag({ nodeId, onClick }: { nodeId: string; onClick?: (nodeId: strin
             }}
         >
             {nodeId}
-        </span>
+        </button>
     );
 }
 

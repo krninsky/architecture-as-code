@@ -88,4 +88,47 @@ class TestNitriteVersionMetadataRoundTripShould {
         assertThat(store.countHeaders(NAMESPACE, true), is(1));
         assertThat(store.getVersionMetadata(NAMESPACE, ID, "1.0.0").archivedVia(), is(ItemMetadata.VIA_DOCUMENT));
     }
+
+    @Test
+    void record_a_proposal_with_the_version_and_drop_it_when_a_later_write_replaces_the_content() {
+        ProposalWrites.Proposal proposal = new ProposalWrites.Proposal("importer", true);
+        ProposalWrites.run(proposal, () -> store.createVersion(NAMESPACE, ID, "3.0.0-SNAPSHOT", "{\"title\":\"v3\"}"));
+        store.patchVersionMetadata(NAMESPACE, ID, "3.0.0-SNAPSHOT", patch("user", Map.of("owner", "team")));
+
+        assertThat(store.getVersionMetadata(NAMESPACE, ID, "3.0.0-SNAPSHOT").proposal(), is(proposal.asMap()));
+        assertThat(store.getVersionMetadata(NAMESPACE, ID, "2.0.0").proposal(), is(nullValue()));
+
+        store.upsertVersion(NAMESPACE, ID, "3.0.0-SNAPSHOT", "{\"title\":\"v3 by hand\"}");
+
+        ItemMetadata after = store.getVersionMetadata(NAMESPACE, ID, "3.0.0-SNAPSHOT");
+        assertThat(after.proposal(), is(nullValue()));
+        assertThat(after.user(), is(Map.of("owner", "team")));
+    }
+
+    @Test
+    void record_a_later_proposal_on_a_snapshot_that_was_written_by_hand() {
+        store.createVersion(NAMESPACE, ID, "3.0.0-SNAPSHOT", "{\"title\":\"v3\"}");
+        ProposalWrites.Proposal proposal = new ProposalWrites.Proposal("importer", false);
+
+        ProposalWrites.run(proposal, () -> {
+            store.upsertVersion(NAMESPACE, ID, "3.0.0-SNAPSHOT", "{\"title\":\"v3 proposed\"}");
+            return null;
+        });
+
+        assertThat(store.getVersionMetadata(NAMESPACE, ID, "3.0.0-SNAPSHOT").proposal(), is(proposal.asMap()));
+    }
+
+    @Test
+    void drop_the_conversation_of_an_applied_change_when_a_reviewed_proposal_saves_over_it() {
+        ProposalWrites.run(new ProposalWrites.Proposal("assistant", false, "c1"),
+                () -> store.createVersion(NAMESPACE, ID, "3.0.0-SNAPSHOT", "{\"title\":\"v3\"}"));
+        ProposalWrites.Proposal reviewed = new ProposalWrites.Proposal("assistant", true);
+
+        ProposalWrites.run(reviewed, () -> {
+            store.upsertVersion(NAMESPACE, ID, "3.0.0-SNAPSHOT", "{\"title\":\"v3 reviewed\"}");
+            return null;
+        });
+
+        assertThat(store.getVersionMetadata(NAMESPACE, ID, "3.0.0-SNAPSHOT").proposal(), is(reviewed.asMap()));
+    }
 }

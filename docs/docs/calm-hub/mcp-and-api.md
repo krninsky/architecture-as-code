@@ -136,13 +136,20 @@ A document and each of its versions have metadata that CALM Hub keeps outside th
 |:----|:-----------|:--------|
 | `status` | User | `ACTIVE` or `ARCHIVED`. `null` removes it, and a missing `status` is `ACTIVE` |
 | `user` | User | Free data. Keys of 1 to 64 letters, digits, `_` or `-`. At most 5 levels, 50 keys at one level and 16 KiB |
-| `calm` | CALM Hub | The fields of [Who Wrote a Version](#who-wrote-a-version) and, for an archived item, `archivedDateTime`, `archivedBy` and, for a version, `archivedVia` |
+| `calm` | CALM Hub | The fields of [Who Wrote a Version](#who-wrote-a-version) and, for an archived item, `archivedDateTime`, `archivedBy` and, for a version, `archivedVia`. For a version that a user saved from an [extension proposal](extension-points.md#proposals), `proposal` |
 
 | Request | Effect |
 |:--------|:-------|
 | `GET .../{id}/metadata` | The metadata of the document. The path of an ADR is `.../adrs/{id}/metadata`, of a control requirement `.../controls/{id}/requirement/metadata`, and of a control configuration `.../configurations/{id}/metadata`. A named resource uses `/calm/namespaces/{namespace}/{type}/{name}/metadata` |
 | `GET .../versions/{version}/metadata` | The metadata of a version (`.../revisions/{revision}/metadata` for an ADR) |
 | `PATCH` on either path | Changes the metadata and returns the result. The scope is `WRITE` on the namespace (`DOMAIN_WRITE` for a control) |
+
+`calm.proposal` is `{"extension": "<extension id>", "targetChanged": true}`. `targetChanged` is
+`true` when the user saved the proposal somewhere other than the target that the extension
+proposed. A proposal that CALM Hub [applied without a review](extension-points.md#apply-without-a-review)
+also has `"conversation": "<chat conversation id>"` and `"applied": true`. The key describes the write
+that set the content of the version: a later write of a snapshot that is not a proposal removes it. A
+metadata `PATCH` does not change it.
 
 A `PATCH` is a JSON merge patch ([RFC 7396](https://datatracker.ietf.org/doc/html/rfc7396)) with `Content-Type: application/merge-patch+json`. Any other content type gets `415`. A key other than `status` and `user`, a bad value or a limit that is exceeded gets `400`. A `null` removes a key.
 
@@ -159,6 +166,8 @@ Archive rules:
 - An archived item can still be read by its id. A `PATCH` does not change `updateDateTime` or `updatedBy`, and it is recorded in the audit log.
 - Lists leave out archived items unless you add `?includeArchived=true`: the list of the documents of a type (for example `GET .../architectures`, `GET /calm/namespaces/{namespace}/{type}` and the lists of controls and configurations) and the list of the versions of a document, with or without `detail=true`. A list of versions is empty for an archived document. A document stays in its list when all its versions are archived. The `versionCount` of a document stays the total of its versions, so it can be higher than the length of its list of versions. A paged list (`limit` and `offset`) pages the documents that it shows. `GET /calm/search` and the counts (`GET .../namespaces/counts` and `GET .../domains/counts`) leave out archived documents too, and `GET /calm/search` takes `?includeArchived=true`. A namespace that holds only archived documents still counts as having content, so it cannot be deleted. The MCP list and list-versions tools and the MCP search tool leave out archived items too, and take an optional `includeArchived` argument. The MCP tools that read one item by its id still return it, archived or not.
 - With `includeArchived=true`, an archived entry has `"archived": true`, and an entry that is not archived has no `archived` key. This holds for the summaries of the documents of a type (architectures, patterns, flows, standards, interfaces, timelines and ADRs), for the entries of a version list with `detail=true` (a version archived through its document is `true` too), and for `GET /calm/search` results. The name-based `/calm/...` lists and the lists of controls and configurations do not have the flag. The MCP tools do not return it.
+- In CALM Hub UI, a document and a version show an Archived badge, with who archived it and when. A user who can write the namespace also gets Archive and Unarchive actions in a small "⋯" menu in the title bar, when `GET /api/calm/ui/config` has `capabilities.archive`. The namespace page and the search results have a "Show archived" toggle, off by default, that sends `includeArchived=true`.
+- An archived version is not part of the present state of its document. The generated timeline of an architecture leaves it out, unless you add `?includeArchived=true`, and its `current-moment` is a version that is not archived. "Latest" (`GET .../flows/{flowId}` and `GET /calm/namespaces/{namespace}/{type}/{name}`) passes over it. When a document has no other version, as for an archived document, its timeline and "latest" use all its versions. The same applies to a timeline that you wrote: an archived timeline is not used as the timeline of an architecture, and its archived versions are passed over. Its moments are returned as written. You can always read an archived version by its number.
 - A `PATCH` returns `405` on a read-only Hub and `501` in GitHub mode. If other patches of the same item win every attempt, it returns `409` and you can send it again.
 
 ### Snapshot Versions
@@ -174,6 +183,12 @@ A version ending in `-SNAPSHOT` (e.g. `1.0.0-SNAPSHOT`) is mutable — it can be
 A snapshot cannot be created if its release version is already published — CALM Hub returns `409 Conflict`.
 
 Snapshots are written through the name-based `/calm/...` API only. The numeric `/api/calm/...` write endpoints reject a `-SNAPSHOT` version; their `GET` endpoints can read one.
+
+### Decorator Targets
+
+A decorator `target` names an architecture version, such as `/api/calm/namespaces/finos/architectures/1/versions/1-0-0`, or an architecture with no version, such as `/api/calm/namespaces/finos/architectures/1`. Use this form: the numeric architecture id, and the version with `-` in place of `.`. A read matches the target string exactly, and CALM Hub UI reads this form, so a decorator with another form of target does not show in the UI. A target with no version applies to every version of the architecture. Use it for facts that do not change with each version, such as a link to a record in another system.
+
+A read with `target=<version>` (`GET .../decorators`, `GET .../decorators/values` and the MCP decorator tools) returns the decorators of that version and the decorators of its architecture with no version. A read with `target=<architecture>` returns only the decorators with no version.
 
 ### Decorator Write Rules
 
@@ -217,7 +232,7 @@ A reserved type is also append-only. An update of a reserved-type decorator does
 
 The MCP tool `getDecoratorHistory` returns the same history.
 
-An update grows a history only when the old or new type is reserved. Then Hub adds a full copy of the decorator, and it does not remove old entries. Other updates change the decorator in place. In MongoDB, all decorators of a namespace are in one document, and MongoDB limits a document to 16 MB. At the limit, each write that makes that document larger fails with `413`, for all decorators in the namespace. To recover, a global admin deletes histories that are no longer necessary with `DELETE .../decorators/{id}`. This deletes the whole history, current decorator included, so the writer must then create the current result again. NitriteDB has no such limit, but its storage also grows.
+An update grows a history only when the old or new type is reserved. Then Hub adds a full copy of the decorator, and it does not remove old entries. Other updates change the decorator in place. Storage grows with each superseded decorator. To remove a history that is no longer necessary, a global admin uses `DELETE .../decorators/{id}`. This deletes the whole history, current decorator included.
 
 Hub records when it writes each decorator, and who wrote it. Every read returns these fields: `GET .../decorators/{id}`, `.../decorators/values`, each `decorator` in a history, and the MCP decorator tools.
 
@@ -273,15 +288,22 @@ Endpoints are protected by **per-namespace permissions**. Access is granted via 
 |:-----------|:------|:---------------|
 | `read` | namespace | Read artefacts in a namespace |
 | `write` | namespace | Read + write artefacts (implies `read`) |
-| `admin` | namespace | Read + write + manage access grants (implies `write`) |
+| `admin` | namespace | Read + write + manage access grants (implies `read` and `write`) |
 | `domain_read` | control domain | Read controls in a domain |
 | `domain_write` | control domain | Write controls in a domain |
 | `domain_admin` | control domain | Manage the access grants of a domain |
 | `global_admin` | all namespaces | Bypasses all namespace permission checks (`admin` on the reserved `GLOBAL` namespace) |
 
-Namespace permissions follow a hierarchical model using `.` as a separator (`org`, `org.team`, `org.team.project`). `read` is AND-ed across the ancestor chain (every level must have a matching grant); `write` and `admin` cascade from any ancestor via OR. See [`calm-hub/PERMISSIONS.md`](https://github.com/finos/architecture-as-code/blob/main/calm-hub/PERMISSIONS.md) and the [entitlements guide](../working-with-calm/calm-hub-entitlements.md) for the full model.
+Namespace permissions follow a hierarchical model using `.` as a separator (`org`, `org.team`, `org.team.project`). You can read a namespace if you can write to it, or if you have a grant on it and on each of its parent namespaces. A `write` or `admin` grant also applies to all child namespaces. See [`calm-hub/PERMISSIONS.md`](https://github.com/finos/architecture-as-code/blob/main/calm-hub/PERMISSIONS.md) and the [entitlements guide](../working-with-calm/calm-hub-entitlements.md) for the full model.
 
-When running without the `secure` Quarkus profile, authentication is disabled and all endpoints are accessible without a token.
+Authentication is on by default, but the default profile has no way to sign a caller in. Thus it rejects protected API requests with `401`. To sign callers in, use the `secure`, `oidc` or `proxy-auth` Quarkus profile. The `no-auth` and `standalone` profiles turn authentication off, and each caller then has full access without a token. Use them only for local testing. The read-only images also use `standalone`, but they reject writes. Use those images only for data that can be public.
+
+With the `secure` and `oidc` profiles, CALM Hub checks the certificate of the identity provider. If Java does not trust it, for example because a private CA signed it, configure a truststore. Without one, every request that needs a token fails. See [Secure profile](https://github.com/finos/architecture-as-code/blob/main/calm-hub/README.md#secure-profile).
+
+When authentication is off, CALM Hub refuses a request with `403` unless its `Host` header is `localhost`, an IP address, the host of `calm.hub.base-url` or a name in `calm.hub.allowed-hosts`. This stops a web page that uses DNS rebinding to reach a CALM Hub on your machine or network. Two Quarkus settings change this:
+
+- When CALM Hub listens only on localhost (`quarkus.http.host`, the default in dev mode), Quarkus first returns `400` for every name except `localhost`, `127.0.0.1` and `[::1]`. To accept others, also list them in `quarkus.http.host-validation.allowed-hosts`, together with `localhost`.
+- When CALM Hub takes the host name from forwarded headers (`quarkus.http.proxy.enable-forwarded-host` or `quarkus.http.proxy.allow-forwarded`), it checks that name. Also set `quarkus.http.proxy.trusted-proxies`. Without it, any caller can choose the name.
 
 ---
 
@@ -323,16 +345,17 @@ CALM Hub uses the **HTTP Streamable** MCP transport (Quarkiverse `quarkus-mcp-se
 
 | Tool provider | Example tools |
 |:--------------|:-------------|
-| `ArchitectureTools` | `list_architectures`, `get_architecture` |
-| `PatternTools` | `list_patterns`, `get_pattern` |
-| `ControlTools` | `list_controls`, `get_control` |
-| `DomainTools` | `list_domains`, `create_domain` |
-| `InterfaceTools` | `list_interfaces`, `get_interface` |
-| `NamespaceTools` | `list_namespaces`, `create_namespace` |
-| `SearchTools` | `search_architectures` |
-| `StandardTools` | `list_standards` |
-| `TimelineTools` | `get_timeline` |
-| `AdrTools` | `list_adrs`, `get_adr` |
+| `ArchitectureTools` | `listArchitectures`, `getArchitecture` |
+| `PatternTools` | `listPatterns`, `getPattern` |
+| `ControlTools` | `listControls`, `getControl` |
+| `DomainTools` | `listDomains`, `createDomain` |
+| `InterfaceTools` | `listInterfaces`, `getInterface` |
+| `NamespaceTools` | `listNamespaces`, `createNamespace` |
+| `SearchTools` | `searchHub` |
+| `StandardTools` | `listStandards` |
+| `TimelineTools` | `getTimeline` |
+| `AdrTools` | `listAdrs`, `getAdr` |
+| `DecoratorTools` | `listDecorators`, `getDecorator` |
 | `ConventionTools` | `listConventions`, `getConvention`, `getNamespaceDefaultConvention` |
 
 The tools in `ArchitectureTools`, `PatternTools`, `TimelineTools`, `StandardTools`, `InterfaceTools` and `ControlTools` take string `id` arguments in every storage mode. In GitHub mode, `id` is the filename stem and the optional `path` and `variant` arguments identify one file when several share that stem: an omitted argument prefers the file with no value for it, while an empty string means "none". Listings show the tags of each resource, so pass them back on a read.
@@ -385,7 +408,7 @@ CALM Hub makes one tool for each command of an enabled [extension](index.md#exte
 ### Example Tool Call
 
 ```bash
-# List all namespaces via MCP
+# List the namespaces that you can read via MCP
 curl -s -X POST http://localhost:8080/mcp \
   -H 'Content-Type: application/json' \
   -d '{
@@ -393,7 +416,7 @@ curl -s -X POST http://localhost:8080/mcp \
     "id": 2,
     "method": "tools/call",
     "params": {
-      "name": "list_namespaces",
+      "name": "listNamespaces",
       "arguments": {}
     }
   }'

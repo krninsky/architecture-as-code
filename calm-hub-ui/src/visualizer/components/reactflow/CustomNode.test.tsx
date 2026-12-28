@@ -1,6 +1,7 @@
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { CustomNode } from './CustomNode.js';
+import { nodeTypeStyle } from '@finos/calm-diagram/packs';
 import { DiagramActionsContext } from '../../context/DiagramActionsContext.js';
 import { restoreLocation, setHostname } from '../../../test-support/window-location.js';
 import { createPresentationModeStore } from '../../../theme/usePresentationMode.js';
@@ -11,6 +12,7 @@ import { THEME, getRiskLevelColor, getNodeTypeColor } from './theme.js';
 import { EvaluationOverlayProvider } from '../../../test-support/evaluation-overlay.js';
 import { DecisionOverlayContext } from '../../context/DecisionOverlayContext.js';
 import { DecoratorOverlayContext } from '../../context/DecoratorOverlayContext.js';
+import { DecoratorsContext } from '../../context/DecoratorsContext.js';
 import { fakeElement, fakeView } from '../../../test-support/fake-overlays.js';
 import type { ElementEvaluation, ControlEvaluationDecorator } from '../../contracts/contracts.js';
 
@@ -230,10 +232,29 @@ describe('CustomNode — external URL support', () => {
             expect(nodeDiv.style.color).toBe(normalisedColor('#ffffff'));
         });
 
+        it('applies the colours under _style', () => {
+            const nodeDiv = renderStyled({ _style: { background: BLOCK_BLUE } });
+
+            expect(nodeDiv.style.background).toBe(normalisedColor(BLOCK_BLUE));
+        });
+
         it('uses the block background as the border when the node has no risk level', () => {
             const nodeDiv = renderStyled({ 'standard-node-style': { background: BLOCK_BLUE } });
 
             expect(nodeDiv.style.borderColor).toBe(normalisedColor(BLOCK_BLUE));
+        });
+
+        it('draws a selected node with a ring of its border colour, and keeps its border, so its size does not change', () => {
+            const card = (selected: boolean) => {
+                const { container } = renderNode({ ...makeNodeProps(undefined, { metadata: { 'standard-node-style': { background: BLOCK_BLUE } } }), selected });
+                return container.querySelector('[data-testid="custom-node"] > div') as HTMLElement;
+            };
+            const plain = card(false);
+            const selected = card(true);
+
+            expect(selected.style.border).toBe(plain.style.border);
+            expect(plain.style.boxShadow).not.toContain('0px 0px 0px 3px');
+            expect(selected.style.boxShadow).toContain(`${normalisedColor(BLOCK_BLUE)} 0px 0px 0px 3px`);
         });
 
         it('keeps the AIGF risk colour as the border when a block style is also set', () => {
@@ -280,7 +301,7 @@ describe('presentation mode', () => {
         'client-ledger-human-approval': { description: 'A human approves changes', requirements: [] },
         'encryption-at-rest': { description: 'Data is encrypted at rest', requirements: [] },
     };
-    const textSize = () => screen.getByText('Test Node').parentElement!.parentElement!.parentElement!.style.fontSize;
+    const textSize = () => screen.getByText('Test Node').parentElement!.parentElement!.parentElement!.parentElement!.style.fontSize;
     const controlBadge = () => screen.getByText('2').parentElement!;
     const renderNode = (presenting: boolean) => {
         const store = createPresentationModeStore(createMemoryStorage());
@@ -305,7 +326,7 @@ describe('presentation mode', () => {
 
 describe('diagram text size', () => {
     const controls = { 'encryption-at-rest': { description: 'Data is encrypted at rest', requirements: [] } };
-    const textSize = () => screen.getByText('Test Node').parentElement!.parentElement!.parentElement!.style.fontSize;
+    const textSize = () => screen.getByText('Test Node').parentElement!.parentElement!.parentElement!.parentElement!.style.fontSize;
     const controlBadge = () => screen.getByText('1').parentElement!;
     const scaleStore = (stored?: string) => {
         const storage = createMemoryStorage();
@@ -340,15 +361,16 @@ describe('diagram text size', () => {
     it('puts the badges below the label and breaks long names when the text is larger', () => {
         renderNode(scaleStore('1.15'));
         const label = screen.getByText('Test Node');
-        expect(label.parentElement!.parentElement!.style.flexWrap).toBe('wrap');
+        expect(label.parentElement!.parentElement!.parentElement!.style.flexWrap).toBe('wrap');
         expect(label.style.overflowWrap).toBe('anywhere');
     });
 
     it('keeps the default layout at the default size', () => {
         renderNode(scaleStore());
         const label = screen.getByText('Test Node');
-        expect(label.parentElement!.parentElement!.style.flexWrap).toBe('');
-        expect(label.style.overflowWrap).toBe('');
+        expect(label.parentElement!.parentElement!.parentElement!.style.flexWrap).toBe('');
+        // A long word breaks at every size, as cardSize() wraps it.
+        expect(label.style.overflowWrap).toBe('anywhere');
     });
 
     it('follows a change of the setting without a remount', () => {
@@ -461,6 +483,27 @@ describe('control evaluations', () => {
         expect(screen.getByTestId('overlay-badge').textContent).toContain('Met');
         fireEvent.mouseEnter(screen.getByTestId('custom-node'));
         expect(screen.getByText(/approved by alice/)).toBeTruthy();
+    });
+
+    it('marks on hover an evaluation that applies to every version of the architecture on display', () => {
+        const architectureTarget = '/api/calm/namespaces/finos/architectures/42';
+        const [latest] = evaluation('met').latest;
+        const withControl = (id: string, target: string) => ({ ...latest, uniqueId: id, target: [target], data: { ...latest.data, control: { ...latest.data.control, 'unique-id': id } } });
+        const map = new Map<string, ElementEvaluation>([['node-1', { status: 'met', latest: [
+            withControl('every-version-control', architectureTarget),
+            withControl('one-version-control', `${architectureTarget}/versions/1-0-0`),
+        ] }]]);
+        render(
+            <DecoratorsContext.Provider value={{ decorators: [], drawnAs: new Map(), architectureTarget }}>
+                <EvaluationOverlayProvider value={map}>
+                    <CustomNode {...makeNodeProps(undefined, { 'unique-id': 'node-1' })} />
+                </EvaluationOverlayProvider>
+            </DecoratorsContext.Provider>
+        );
+        fireEvent.mouseEnter(screen.getByTestId('custom-node'));
+        const marks = screen.getAllByText(/All versions/);
+        expect(marks).toHaveLength(1);
+        expect(marks[0].parentElement?.textContent).toContain('every-version-control');
     });
 });
 
@@ -646,5 +689,45 @@ describe('an operator view with the built-in control-evaluation id', () => {
     it('shows the control-evaluation details for the built-in view', () => {
         renderWith(true);
         expect(screen.getByText('Latest control evaluations:')).toBeTruthy();
+    });
+});
+
+describe('node type', () => {
+    const renderType = (nodeType: string) => {
+        const { container } = render(<CustomNode {...makeNodeProps(undefined, { 'node-type': nodeType })} />);
+        const border = (container.querySelector('[data-testid="custom-node"] > div') as HTMLElement).style.border;
+        return { border, icon: screen.getByTestId('node-type-icon') };
+    };
+
+    it('shows the node type under the name', () => {
+        render(<CustomNode {...makeNodeProps()} />);
+        expect(screen.getByTestId('node-type').textContent).toBe('service');
+    });
+
+    it('draws a pack type with the icon and colour of its pack, as the docs do', () => {
+        const { border, icon } = renderType('aws:lambda');
+        expect(border).toBe(`2px solid ${toRgb(nodeTypeStyle('aws:lambda').color)}`);
+        const path = nodeTypeStyle('aws:lambda').icon.match(/<path d="([^"]+)"/)![1];
+        expect(icon.querySelector('path')?.getAttribute('d')).toBe(path);
+        expect(icon.querySelector('svg')?.getAttribute('width')).toBe('100%');
+    });
+
+    it('draws a core type with its icon from the core pack', () => {
+        const { icon } = renderType('database');
+        expect(icon.querySelector('ellipse')).not.toBeNull();
+        expect(icon.style.color).toBe(toRgb(nodeTypeStyle('database').color));
+    });
+
+    it('keeps a long node type to one line, in full on hover', () => {
+        render(<CustomNode {...makeNodeProps(undefined, { 'node-type': 'messaging:notification-service' })} />);
+        const type = screen.getByTestId('node-type');
+        expect(type.style.whiteSpace).toBe('nowrap');
+        expect(type.style.textOverflow).toBe('ellipsis');
+        expect(type.title).toBe('messaging:notification-service');
+    });
+
+    it('writes the node type in the text colour of the node style, as the name', () => {
+        render(<CustomNode {...makeNodeProps(undefined, { metadata: { 'standard-node-style': { background: '#1C4587', text: '#ffffff' } } })} />);
+        expect(screen.getByTestId('node-type').style.color).toBe(toRgb('#ffffff'));
     });
 });

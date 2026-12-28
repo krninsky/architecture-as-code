@@ -5,6 +5,78 @@ All notable changes to the CALM CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.78.1](https://github.com/finos/architecture-as-code/compare/cli-v1.78.0...cli-v1.78.1) (2026-12-28)
+
+### 🐛 Bug Fixes
+
+* keep workspace commands inside the workspace ([e5432bb](https://github.com/finos/architecture-as-code/commit/e5432bb31ac8032bcec558da9daa4892f516a295))
+* refuse a network path as a reference in a document ([2143e44](https://github.com/finos/architecture-as-code/commit/2143e446d9251f0041c3233827d11656f6446441))
+* refuse a workspace folder that is a link ([e5432bb](https://github.com/finos/architecture-as-code/commit/e5432bb31ac8032bcec558da9daa4892f516a295))
+
+## [1.78.0](https://github.com/finos/architecture-as-code/compare/cli-v1.77.2...cli-v1.78.0) (2026-12-27)
+
+### 🚀 Features
+
+* report layout and style changes apart from model changes ([c1b87ba](https://github.com/finos/architecture-as-code/commit/c1b87ba06d2a6d314a5794808c2c3e7042494209))
+
+### 🐛 Bug Fixes
+
+* stop docify sites from publishing local files ([6e81b3e](https://github.com/finos/architecture-as-code/commit/6e81b3eca08258897e3df5ba5860206d52f269ca))
+
+## [1.77.2](https://github.com/finos/architecture-as-code/compare/cli-v1.77.1...cli-v1.77.2) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* keep Mermaid diagram text on one line ([c544970](https://github.com/finos/architecture-as-code/commit/c54497031927d8eb75c7a6defe217d32135cc3b3))
+* restrict item ids and ADR link schemes in docify ([c544970](https://github.com/finos/architecture-as-code/commit/c54497031927d8eb75c7a6defe217d32135cc3b3))
+* stop docify copying files from outside the website ([c544970](https://github.com/finos/architecture-as-code/commit/c54497031927d8eb75c7a6defe217d32135cc3b3))
+
+## [1.77.1](https://github.com/finos/architecture-as-code/compare/cli-v1.77.0...cli-v1.77.1) (2026-12-26)
+
+### 🐛 Bug Fixes
+
+* render docify website pages as plain Markdown ([ab2f1f5](https://github.com/finos/architecture-as-code/commit/ab2f1f587f206dca0ce47fb7d6456bb2aa849fe8))
+
+## [1.77.0](https://github.com/finos/architecture-as-code/compare/cli-v1.76.1...cli-v1.77.0) (2026-12-23)
+
+### 🚀 Features
+
+* reject an actor as the container of a composed-of or deployed-in relationship ([#4174](https://github.com/finos/architecture-as-code/issues/4174)) ([5b31359](https://github.com/finos/architecture-as-code/commit/5b313591f4d3ecf147af3994d2db131aeb5fb9c3))
+
+## [1.76.1](https://github.com/finos/architecture-as-code/compare/cli-v1.76.0...cli-v1.76.1) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* ignore a relationship protocol that is not a string in C4 and EA layers ([0d145f9](https://github.com/finos/architecture-as-code/commit/0d145f910a67dc87dc85f7c0eb5172a719835e5d))
+* state the relationship protocol rule for each schema version ([#4148](https://github.com/finos/architecture-as-code/issues/4148)) ([7f0c9d9](https://github.com/finos/architecture-as-code/commit/7f0c9d962a615224d54729fc0a618dd4f52f0bb0))
+
+## [1.76.0](https://github.com/finos/architecture-as-code/compare/cli-v1.75.0...cli-v1.76.0) (2026-12-16)
+
+### 🚀 Features
+
+* accept any relationship protocol for schema 1.4 ([#4099](https://github.com/finos/architecture-as-code/issues/4099)) ([f68c8a3](https://github.com/finos/architecture-as-code/commit/f68c8a3ea7a74ba68d48a08707344021f054374b))
+
+## [1.75.0](https://github.com/finos/architecture-as-code/compare/cli-v1.74.4...cli-v1.75.0) (2026-12-14)
+
+### ⚠ BREAKING CHANGES
+
+* The CLI needs Node.js 22.18.0 or later. A TypeScript
+transformer must use only erasable syntax and `import type` for type-only imports.
+
+* docs(cli): give the rules for TypeScript transformers
+
+### 🚀 Features
+
+* load TypeScript transformers with Node type stripping ([#4018](https://github.com/finos/architecture-as-code/issues/4018)) ([438a348](https://github.com/finos/architecture-as-code/commit/438a348dbe75ba7e5c7a9c90fb7c91943273c4ce)), closes [#4001](https://github.com/finos/architecture-as-code/issues/4001)
+* move the tools to CALM schema 1.4 ([#4072](https://github.com/finos/architecture-as-code/issues/4072)) ([314388f](https://github.com/finos/architecture-as-code/commit/314388f7af5481142c95b79f0dce87ed9dcdf990))
+
+### 🐛 Bug Fixes
+
+* allow parallel flow transitions to share a sequence number ([#4089](https://github.com/finos/architecture-as-code/issues/4089)) ([92a19ba](https://github.com/finos/architecture-as-code/commit/92a19ba6236dbbf67a714b95459e2b76f3f04739))
+* order flow-sequence transitions by sequence-number ([#3753](https://github.com/finos/architecture-as-code/issues/3753)) ([6c5ed78](https://github.com/finos/architecture-as-code/commit/6c5ed784a2f5a31997a4c28900b264d3871a3032))
+* render parallel flow transitions in flow-sequence ([#4090](https://github.com/finos/architecture-as-code/issues/4090)) ([f6bd93d](https://github.com/finos/architecture-as-code/commit/f6bd93d33a91667e918893e8017e87fb69a79140))
+* stop HTML-escaping flow-sequence participant names ([#4036](https://github.com/finos/architecture-as-code/issues/4036)) ([e6cd0ef](https://github.com/finos/architecture-as-code/commit/e6cd0eff0dfe40056ce4b70c1f6ae800f51ce029))
+
 ## [1.74.4](https://github.com/finos/architecture-as-code/compare/cli-v1.74.3...cli-v1.74.4) (2026-12-02)
 
 ### 🐛 Bug Fixes

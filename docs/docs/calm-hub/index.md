@@ -22,7 +22,7 @@ CALM Hub exposes a RESTful HTTP API that powers both the [CALM Hub UI](../workin
 | **Multiple storage backends** | MongoDB (production), NitriteDB embedded (standalone/development), or a baked-in read-only database (static distribution) |
 | **Conventions** | Versioned tool settings, such as a C4 mapping, checked against the schema of their type. A namespace names a default, and child namespaces inherit it. See [Conventions](./mcp-and-api.md#conventions) |
 | **Read-only mode** | Serves a pre-seeded, immutable CALM dataset with no external database dependency; mutating requests are rejected with HTTP 405 |
-| **Scope-based access control** | Fine-grained OAuth2 scopes (e.g. `architectures:read`, `architectures:all`, `namespace:admin`) enforced per endpoint |
+| **Access control** | `read`, `write` and `admin` grants for each namespace and control domain. See [Access Control](mcp-and-api.md#access-control) |
 | **OpenAPI / Swagger UI** | Auto-generated API documentation always available at `/q/swagger-ui` |
 | **MCP server** | Experimental [Model Context Protocol](./mcp-and-api.md) endpoint at `/mcp` for AI-agent integrations |
 | **Multi-arch container images** | Pre-built `linux/amd64` and `linux/arm64` images for all four variants |
@@ -90,6 +90,8 @@ curl -s -o /dev/null -w "%{http_code}" \
 ```
 
 The read-only images serve the `$id` of each name-based document under `https://hub.calm.finos.org`, because the seeded documents belong to that Hub. To use a different base, add `-e CALM_HUB_BASE_URL=<url>` to `docker run`.
+
+The read-only images have no authentication, so they accept only some host names: `localhost`, IP addresses and the host of `CALM_HUB_BASE_URL`. To use another name, add `-e CALM_HUB_ALLOWED_HOSTS=<name>`.
 
 ### How the Read-Only Data Image Layer Works
 
@@ -159,7 +161,7 @@ To white-label CALM Hub, set a name, a logo and a brand colour. They replace the
 - The browser tab icon is always the CALM icon.
 - The browser tab title is "CALM" until the UI gets its settings, which requires authentication.
 - The UI shows the CALM name and logo if it cannot get its settings.
-- Some UI messages name CALM Hub, for example on the chat page, in extension forms and screens, and on the **Decorators** tab. The **CALM** diagram lens keeps its name.
+- Some UI messages name CALM Hub, for example on the chat page, and in extension forms and screens. The **CALM** diagram lens keeps its name.
 
 ```bash
 CALM_UI_ENVIRONMENT_NAME=UAT
@@ -188,7 +190,7 @@ The Hub UI shows the contributions of an extension, the CLI runs its commands (s
 
 | Page | Read it to |
 |:-----|:-----------|
-| [Extensions](pathname:///extensions) | Find an extension and install it |
+| [Extensions](/extensions) | Find an extension and install it |
 | [Build and install an extension](../tutorials/advanced/hub-extension.md) | Follow a tutorial from the manifest to the UI, CLI and MCP |
 | [Extension points](extension-points.md) | Find the fields, the context and the limits of each extension point and of commands |
 | [Extension blocks](extension-blocks.md) | Write the JSON that the UI draws |
@@ -213,7 +215,7 @@ Put one folder for each extension in `calm.extensions.dir`, with an `extension.j
 | `calm.extensions."<id>".order` | `0` | Lower values come first in the list. Equal values sort by id |
 | `calm.extensions."<id>".backend-url` | not set | The base URL of the extension service. Required for an enabled extension with routes |
 | `calm.extensions."<id>".allow-http` | `false` | Allows a plain `http` backend that is not on loopback, such as a cluster-internal host. Otherwise the backend must use `https`, or `http` on `localhost`, `127.x.x.x` or `[::1]` |
-| `calm.extensions."<id>".send-identity` | `true` | `false` sends no identity assertion to the extension, for an open service that answers any caller. CALM Hub then needs no identity keys for it. Allowed only when every route of the extension is a `GET` or `readOnly` route. CALM Hub still checks the route scope for the user |
+| `calm.extensions."<id>".send-identity` | `true` | `false` sends no identity assertion to the extension, for an open service that answers any caller. CALM Hub then needs no identity keys for it. Allowed only when every route of the extension is a `GET` or `readOnly` route, no route has `callerPermissions`, and the manifest has no `menuRoute`. CALM Hub still checks the route scope for the user |
 | `calm.extensions."<id>".connect-timeout-seconds` | `calm.extensions.http.connect-timeout-seconds` (`5`) | The connect timeout for each call. A value below 1 stops start-up |
 | `calm.extensions."<id>".request-timeout-seconds` | `calm.extensions.http.request-timeout-seconds` (`10`) | The limit for the whole call. A slow backend gets `504`. A value below 1 stops start-up |
 | `calm.extensions."<id>".max-request-bytes` | `calm.extensions.http.max-request-bytes` (`1048576`) | A larger request body gets `413`. A value below 1 stops start-up |
@@ -224,7 +226,9 @@ Put one folder for each extension in `calm.extensions.dir`, with an `extension.j
 | `calm.extensions."<id>".max-concurrent-streams-per-user` | `calm.extensions.http.max-concurrent-streams-per-user` (`2`) | The streamed replies of one user from the extension at the same time, in each of the two pools, so that one user cannot hold every slot. With auth off, every caller is the one `no-auth` user, so all callers share this limit. One more stream gets `503` with `Retry-After: 1`. A value below 1, or above `max-concurrent-streams` or `max-concurrent-chat-streams`, stops start-up |
 | `calm.extensions."<id>".stream-idle-timeout-seconds` | `calm.extensions.http.stream-idle-timeout-seconds` (`30`) | The longest wait for the next part of a streamed reply. A value below 1 stops start-up |
 | `calm.extensions."<id>".max-stream-seconds` | `calm.extensions.http.max-stream-seconds` (`300`) | The longest time, from when the backend reply arrives, that CALM Hub keeps the backend connection and the stream slot of a streamed reply. Then CALM Hub closes both, also for a reply that it never sent on. A stream that CALM Hub is sending ends with an `error` event. A value below 1 stops start-up |
+| `calm.extensions."<id>".apply-proposals` | not set | `snapshot` lets the chat of this extension save its [proposals](extension-points.md#apply-without-a-review) at once, as snapshot versions with the user's grant. Only for the extension of `chat-provider`, and not on a read-only Hub. Another value stops start-up |
 | `calm.extensions.chat-provider` | not set | The [chat](extension-points.md#chat) that the Hub UI shows: `<extension-id>`, or `<extension-id>/<chat-entry-id>` for an extension with more than one `chat` entry. With no setting, there is no chat |
+| `calm.extensions.file-types` | Every type that CALM Hub detects | Comma-separated media types that the [file fields](extension-points.md#files) of extension forms and [chat attachments](extension-points.md#attachments) can accept. CALM Hub does not start if an enabled extension accepts another type, or if the list names a type that CALM Hub cannot detect from the bytes. An empty value allows every type |
 | `calm.extensions.identity.private-key-location` | not set | The PKCS#8 PEM key that signs the identity assertion: RSA (2048 bits or more, RS256) or P-256 (ES256). Required when an enabled extension that sends identity assertions has routes. A shared secret (HS256) is refused |
 | `calm.extensions.identity.public-key-locations` | not set | Comma-separated PEM public keys for the JWKS. The first is the public key of the signing key. Required when `private-key-location` is set, and not allowed without it |
 | `calm.extensions.identity.ttl-seconds` | `60` | The lifetime of an assertion, at most `300` |
@@ -287,7 +291,7 @@ CALM Hub proxies each declared route at `/api/calm/extensions/<id>/api/<route pa
 - returns only `Content-Type` (`application/json`, `text/plain` or `text/event-stream`, and for a `4xx` reply also `application/problem+json` and other `+json` types), `Cache-Control`, `ETag`, `Retry-After` and `Vary`, and adds `Content-Security-Policy: sandbox; default-src 'none'`. It returns them only on a reply that it passes on: a backend `503` becomes `502` without `Retry-After`. It passes on a `304`. It does not follow redirects, and does not return `Location`, because that would name the private backend
 - marks each reply `Cache-Control: private`, because the reply is for one user. It removes `public`, and keeps the other directives of the backend. Its own error replies are also `private`
 - returns `502` or `504`, with a generic body, when the backend fails, is slow, replies with `5xx`, `401`, `407` or a `3xx` other than `304`, or sends another content type
-- audits every non-`readOnly` call, including `GET`, and every [chat](extension-points.md#chat) message of a signed-in user, as entity type `EXTENSION` with the extension id, route id and assertion `jti`. The entry has the namespace only for a `read`, `write` or `admin` route, or for a chat message that shares a resource (then also its type, id and version), and the domain only for a `domain_*` route. Outcomes are `SUCCESS`, `DENIED`, `FAILURE` (a refusal after the scope check, such as `400`, `413`, `415` or `503`, or a returned client error), or `UNKNOWN` (an upstream failure or unusable reply; the backend may have completed the call). The entry has the `jti` only when CALM Hub sent the call, and the source IP (the `X-Forwarded-For` header of the REST or MCP request) when `calm.audit.capture-source-ip=true`
+- audits every non-`readOnly` call, including `GET`, and every [chat](extension-points.md#chat) message of a signed-in user, as entity type `EXTENSION` with the extension id, route id and assertion `jti`. The entry has the namespace only for a `read`, `write` or `admin` route, or for a chat message that shares a namespace or a resource (for a resource, also its type, id and version), and the domain only for a `domain_*` route. Outcomes are `SUCCESS`, `DENIED`, `FAILURE` (a refusal after the scope check, such as `400`, `413`, `415` or `503`, or a returned client error), or `UNKNOWN` (an upstream failure or unusable reply; the backend may have completed the call). The entry has the `jti` only when CALM Hub sent the call, and the source IP (the `X-Forwarded-For` header of the REST or MCP request) when `calm.audit.capture-source-ip=true`
 
 A `200` `text/event-stream` reply streams to a caller whose `Accept` names `text/event-stream`: CALM Hub sends each event on when it arrives, with only its `event` and `data` lines. Other replies are buffered. The stream limits are `max-concurrent-streams` (`max-concurrent-chat-streams` for the chat), `max-concurrent-streams-per-user`, `stream-idle-timeout-seconds`, `max-stream-seconds` (from when the reply arrives) and `max-response-bytes`. At a limit, CALM Hub ends the stream with an `error` event. When the caller closes the stream, CALM Hub closes the connection to the backend. If the caller left before the backend replied, CALM Hub closes it when the reply arrives. CALM Hub has no time limit for a write to the caller: a caller that stops reading holds a worker thread of CALM Hub until its connection fails, also after the stream limits have freed the slot and closed the backend connection. A `HEAD` request gets the headers of the stream, and CALM Hub then closes the stream at once.
 
@@ -347,8 +351,7 @@ docker pull finos/calm-hub:latest-read-only-native
 
 | Workflow | Status |
 |:---------|:-------|
-| Integration tests & coverage | [![Build Calm Hub](https://github.com/finos/architecture-as-code/actions/workflows/build-calm-hub.yml/badge.svg)](https://github.com/finos/architecture-as-code/actions/workflows/build-calm-hub.yml) |
-| Unit test coverage | [![Build Calm Hub Coverage](https://github.com/finos/architecture-as-code/actions/workflows/build-calm-hub-coverage.yml/badge.svg)](https://github.com/finos/architecture-as-code/actions/workflows/build-calm-hub-coverage.yml) |
+| Unit tests, coverage & integration tests | [![Build Calm Hub](https://github.com/finos/architecture-as-code/actions/workflows/build-calm-hub.yml/badge.svg)](https://github.com/finos/architecture-as-code/actions/workflows/build-calm-hub.yml) |
 
 ### Docker Image Publishing
 

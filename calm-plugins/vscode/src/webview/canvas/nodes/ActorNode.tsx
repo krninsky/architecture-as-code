@@ -1,26 +1,22 @@
 import React from 'react';
-import { Handle, Position, NodeResizer, type NodeProps } from 'reactflow';
+import { NodeResizer, type NodeProps } from 'reactflow';
 import { getNodeStyleOverride } from '../../utils/standard-node-style';
 import { theme } from '../theme-colors';
 import { ValidationBadge } from './ValidationBadge';
+import { NodeHandles } from './NodeHandles';
 
 export function ActorNode({ id, data, selected }: NodeProps) {
     const override = getNodeStyleOverride(data as Record<string, unknown>);
     const fill = override.background ?? theme.bgWidget;
     const stroke = selected ? theme.focus : theme.fg;
-    const errorCount = (data as any).validationErrors ?? 0;
-    const warnCount = (data as any).validationWarnings ?? 0;
 
     return (
         <>
-            <NodeResizer isVisible={selected} minWidth={60} minHeight={50} lineStyle={{ borderColor: theme.focus }} />
-            <Handle type="target" position={Position.Top} />
-            <Handle type="source" position={Position.Bottom} />
-            <Handle type="target" position={Position.Left} id="left-target" />
-            <Handle type="source" position={Position.Right} id="right-source" />
+            <NodeResizer isVisible={selected} minWidth={40} minHeight={40} lineStyle={{ borderColor: theme.focus }} />
+            <NodeHandles />
 
             <div style={{ ...nodeStyle, ...(selected ? selectedStyle : {}) }}>
-                <ValidationBadge errorCount={errorCount} warnCount={warnCount} nodeId={(data as any).calmId ?? id} />
+                <ValidationBadge nodeId={(data as any).calmId ?? id} />
                 <svg width="32" height="40" viewBox="0 0 32 40" fill="none" aria-hidden="true">
                     <circle cx="16" cy="9" r="7" fill={fill} stroke={stroke} strokeWidth={selected ? '2' : '1.5'} />
                     <path d="M6 36 Q6 22 16 22 Q26 22 26 36" fill={fill} stroke={stroke} strokeWidth={selected ? '2' : '1.5'} />
@@ -54,4 +50,3 @@ const labelStyle: React.CSSProperties = {
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
 };
-

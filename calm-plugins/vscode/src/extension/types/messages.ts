@@ -1,5 +1,35 @@
+/**
+ * Solution metadata surfaced when drilling into a governed standard node that
+ * links to a CALM solution. Shape matches calm-hub-ui's
+ * `visualizer/contracts/editor-contracts.ts` `SolutionMetadata` so the two
+ * editors stay protocol-compatible.
+ */
+import type { LocalSchema } from '../../core/local-schema';
 import type { ParsedRequirement } from '../services/requirement-parser';
 import type { ControlBrowseGroup } from '../services/control-asset-service';
+
+export interface SolutionMetadata {
+    id?: string;
+    name: string;
+    disposition?: string;
+    dispositionGuidance?: string;
+    coreAndCommon?: string;
+    capabilities?: string;
+    reuseModel?: string;
+    provider?: string;
+    resources?: string;
+}
+
+/**
+ * Flattened ADR entry surfaced to the webview. ADR ids are only unique within a
+ * namespace, so `namespace` is part of the identity.
+ */
+export interface AdrEntry {
+    namespace: string;
+    id: number;
+    title: string;
+    status: string;
+}
 
 /** Identity of a Hub-sourced control, carried from the picker to the extension host. */
 export interface ControlIdentity {
@@ -17,7 +47,27 @@ export interface StandardIdentity {
     variant?: string;
 }
 
+/** What the canvas shows of the problems in its document. */
+export interface CanvasProblems {
+    /** The messages for each node, by `unique-id`. A relationship's are on each node it connects. */
+    nodes: Record<string, { errors: string[]; warnings: string[] }>;
+    /** Totals for the document, which include problems that no node shows. */
+    errors: number;
+    warnings: number;
+    /** What the check covered. */
+    checked: { nodes: number; controls: number };
+}
+
+export type ModelKind = 'nodes' | 'relationships' | 'flows';
+
+/** A node, relationship or flow of the shown document. */
+export interface ModelElement {
+    kind: ModelKind;
+    id: string;
+}
+
 export type ExtToWebviewMessage =
+    | { type: 'selectElement'; element: ModelElement }
     | {
           type: 'modelUpdated';
           json: string;
@@ -33,6 +83,7 @@ export type ExtToWebviewMessage =
           label: string;
           filePath: string;
           readonly?: boolean;
+          solution?: SolutionMetadata;
       }
     | {
           type: 'definitionResolved';
@@ -60,17 +111,29 @@ export type ExtToWebviewMessage =
       }
     | { type: 'controlResolveResult'; requestId: string; ok: false; error: string }
     | { type: 'saveControlResult'; requestId: string; ok: true }
-    | { type: 'saveControlResult'; requestId: string; ok: false; error: string };
+    | { type: 'saveControlResult'; requestId: string; ok: false; error: string }
+    | { type: 'schemasResult'; requestId: string; patternSchema?: string; localSchemas: LocalSchema[] }
+    | { type: 'canvasProblems'; problems: CanvasProblems | null }
+    /** The user pressed the save key in the canvas. The canvas answers with `saveDocument`. */
+    | { type: 'saveRequested'; requestId: number };
 
 export type WebviewToExtMessage =
     | { type: 'ready' }
-    | { type: 'canvasChanged'; json: string }
+    | { type: 'canvasChanged'; json: string; base: string }
+    | { type: 'showProblems' }
+    | { type: 'saveDocument'; requestId: number }
+    /** No element removes the highlight. */
+    | { type: 'revealElement'; element?: ModelElement }
+    | { type: 'requestSchemas'; requestId: string; patternRef?: string }
     | { type: 'drillInto'; label: string; path: string; calmType: string }
     | { type: 'drillUp'; index: number; filePath?: string; readonly?: boolean }
+    | { type: 'requestGenerateSpec' }
     | { type: 'saveStandardNode'; filename: string; content: string }
     | { type: 'exportDiagram'; format: 'svg' | 'png'; data: string }
     | { type: 'resolveDefinitionId'; nodeId: string; curie: string; hubId?: string; path?: string; variant?: string }
     | { type: 'requestImportSvg' }
+    | { type: 'requestExportBundle' }
+    | { type: 'requestImportBundle' }
     | { type: 'requestControlBrowse'; requestId: string }
     | { type: 'requestControlsForDomain'; requestId: string; domain: string }
     | {

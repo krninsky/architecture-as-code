@@ -3,7 +3,7 @@ import { CalmService } from '../../service/calm-service.js';
 import { LayoutService, LayoutResourceType } from '../../service/layout-service.js';
 import { isSlug } from '../../model/calm.js';
 import { CalmLayout, apiResponseToStoredPositions, storedPositionsToLayoutMap, layoutMapToStoredPositions, type LayoutMap } from '../../model/layout.js';
-import { buildViewportKey, clearStoredNodePositions, StoredNodePosition } from '../../visualizer/services/node-position-service.js';
+import { buildViewportKey, clearFolds, clearStoredNodePositions, StoredNodePosition } from '../../visualizer/services/node-position-service.js';
 
 export type LayoutSource = 'document' | 'server' | 'auto';
 
@@ -79,11 +79,19 @@ const SUPPORTED_TYPES: Partial<Record<string, LayoutResourceType>> = {
  * fetch, no key) for anything else — dropped files and any other calmType
  * are out of scope for server-side layouts.
  *
- * When `architectureData` includes `metadata._layout`, it is offered as a
- * layout source alongside the server-side saved layout, with a user-selectable
- * toggle when both are available.
+ * A layout saved on the server wins over `metadata._layout` in `architectureData`.
+ * When both exist, the viewer can switch to the document layout.
+ *
+ * `storage` is where the viewer's drags and folds are kept, the same as `ArchitectureGraph`'s `layoutStorage`.
+ * Defaults to `localStorage`.
  */
-export function useDefaultLayout(namespace: string, id: string, calmType: string, architectureData?: Record<string, unknown>): UseDefaultLayoutResult {
+export function useDefaultLayout(
+    namespace: string,
+    id: string,
+    calmType: string,
+    architectureData?: Record<string, unknown>,
+    storage?: Storage,
+): UseDefaultLayoutResult {
     const calmService = useMemo(() => new CalmService(), []);
     const layoutService = useMemo(() => new LayoutService(), []);
     const urlType = SUPPORTED_TYPES[calmType];
@@ -100,11 +108,13 @@ export function useDefaultLayout(namespace: string, id: string, calmType: string
     // Extract layout from architecture document metadata._layout if present.
     const documentLayout = useMemo<StoredNodePosition[] | null>(() => {
         if (!isSupportedType || !architectureData) return null;
-        const metadata = architectureData.metadata;
-        if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null;
-        const layoutData = (metadata as Record<string, unknown>)._layout;
+        // `metadata` is an object or an array of objects
+        const layoutData = [architectureData.metadata].flat()
+            .map((item) => (item as Record<string, unknown> | null | undefined)?._layout)
+            .find((layout) => layout !== undefined);
         if (!layoutData || typeof layoutData !== 'object' || Array.isArray(layoutData)) return null;
-        return layoutMapToStoredPositions(layoutData as LayoutMap);
+        const positions = layoutMapToStoredPositions(layoutData as LayoutMap);
+        return positions.length > 0 ? positions : null;
     }, [isSupportedType, architectureData]);
 
     const needsResolution = isSupportedType && isSlug(id);
@@ -166,9 +176,9 @@ export function useDefaultLayout(namespace: string, id: string, calmType: string
     const setLayoutSource = useCallback((source: LayoutSource) => {
         setLayoutSourceState(source);
         savePreferredSource(viewportKey, source);
-        if (viewportKey) clearStoredNodePositions(viewportKey);
+        if (viewportKey) clearStoredNodePositions(viewportKey, storage);
         setLayoutEpoch((epoch) => epoch + 1);
-    }, [viewportKey]);
+    }, [viewportKey, storage]);
 
     const serverLayoutKey = resolvedId !== undefined ? `${namespace}|${urlType}|${resolvedId}` : null;
     const [fetchedLayout, setFetchedLayout] = useState<{ key: string; layout: StoredNodePosition[] | null } | null>(null);
@@ -219,7 +229,7 @@ export function useDefaultLayout(namespace: string, id: string, calmType: string
                     nodes: storedPositionsToLayoutMap(positions),
                 };
                 await layoutService.saveDefaultLayout(namespace, resolvedId, layout, urlType);
-                if (viewportKey) clearStoredNodePositions(viewportKey);
+                if (viewportKey) clearStoredNodePositions(viewportKey, storage);
                 if (serverLayoutKey !== null) setFetchedLayout({ key: serverLayoutKey, layout: positions });
                 setLayoutSourceState('server');
                 savePreferredSource(viewportKey, 'server');
@@ -231,14 +241,17 @@ export function useDefaultLayout(namespace: string, id: string, calmType: string
                 setSaving(false);
             }
         },
-        [resolvedId, urlType, namespace, layoutService, viewportKey, serverLayoutKey]
+        [resolvedId, urlType, namespace, layoutService, viewportKey, serverLayoutKey, storage]
     );
 
     const reset = useCallback(() => {
-        if (viewportKey) clearStoredNodePositions(viewportKey);
+        if (viewportKey) {
+            clearStoredNodePositions(viewportKey, storage);
+            clearFolds(viewportKey, storage);
+        }
         setSaveError(null);
         setLayoutEpoch((epoch) => epoch + 1);
-    }, [viewportKey]);
+    }, [viewportKey, storage]);
 
     const canSave = resolvedId !== undefined;
 
@@ -247,10 +260,9 @@ export function useDefaultLayout(namespace: string, id: string, calmType: string
     // Resolve which layout to expose as `defaultLayout` based on user selection.
     const effectiveDefaultLayout = useMemo<StoredNodePosition[] | null | undefined>(() => {
         if (layoutSource === 'document' && documentLayout) return documentLayout;
-        if (layoutSource === 'server') return serverLayout ?? null;
-        // 'auto': prefer document if it exists, else server
-        if (documentLayout) return documentLayout;
-        return serverLayout;
+        // A layout saved in the Hub wins. While it loads, do not draw the document layout first.
+        if (serverLayout === undefined) return undefined;
+        return serverLayout ?? documentLayout;
     }, [layoutSource, documentLayout, serverLayout]);
 
     // Memoised so consumers that key a useCallback/useMemo off the whole result

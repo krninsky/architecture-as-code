@@ -2,6 +2,7 @@ import fs from 'fs';
 import { initLogger, Logger } from '../logger.js';
 import type { DocumentLoader } from '../document-loader/document-loader.js';
 import { DirectUrlDocumentLoader } from '../document-loader/direct-url-document-loader.js';
+import { isNetworkPath, refuseNetworkPath } from '../document-loader/request-guards.js';
 import { getErrorMessage } from '../error-utils.js';
 
 export interface CalmReferenceResolver {
@@ -81,7 +82,7 @@ export class HttpReferenceResolver implements CalmReferenceResolver {
             return await this.loader.loadMissingDocument(ref, 'schema');
         } catch (error) {
             const cause = (error as { cause?: unknown }).cause;
-            throw new Error(`HTTP request failed for ${ref}: ${getErrorMessage(error)}${cause ? `: ${getErrorMessage(cause)}` : ''}`);
+            throw new Error(`HTTP request failed for ${ref}: ${getErrorMessage(error)}${cause ? `: ${getErrorMessage(cause)}` : ''}`, { cause: error });
         }
     }
 }
@@ -135,13 +136,13 @@ export class MappedReferenceResolver implements CalmReferenceResolver {
     ) { }
 
     canResolve(ref: string): boolean {
-        const effective = this.getEffectiveRef(ref);
-        return this.delegate.canResolve(effective);
+        // True for a network path, so that resolve() reports it. The delegate would open the path to check it.
+        return isNetworkPath(ref) || this.delegate.canResolve(this.getEffectiveRef(ref));
     }
 
     async resolve(ref: string): Promise<unknown> {
-        const effective = this.getEffectiveRef(ref);
-        return this.delegate.resolve(effective);
+        refuseNetworkPath(ref);
+        return this.delegate.resolve(this.getEffectiveRef(ref));
     }
 
     private getEffectiveRef(ref: string): string {

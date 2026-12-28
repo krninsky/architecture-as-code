@@ -12,6 +12,10 @@
         "./browser": {
             "types": "./dist/browser.d.ts",
             "default": "./dist/browser.js"
+        },
+        "./bundle": {
+            "types": "./dist/bundle.d.ts",
+            "default": "./dist/bundle.js"
         }
     },
     "files": [
@@ -61,7 +65,6 @@
         "mermaid": "^12.4.0",
         "mkdirp": "^3.0.1",
         "playwright-core": "^1.56.0",
-        "ts-node": "10.9.2",
         "winston": "^3.17.0"
     },
     "devDependencies": {

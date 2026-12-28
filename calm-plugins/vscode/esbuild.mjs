@@ -2,6 +2,7 @@ import * as esbuild from 'esbuild';
 import { cpSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inlineCalmSchemas } from './esbuild-calm-schemas.mjs';
 
 const production = process.argv.includes('--production');
 const watch = process.argv.includes('--watch');
@@ -29,6 +30,9 @@ const ctx = await esbuild.context({
   target: 'node18',
   outfile: 'dist/extension.js',
   external: ['vscode'],
+  // jsonc-parser's UMD entry has requires that esbuild cannot follow.
+  mainFields: ['module', 'main'],
+  plugins: [inlineCalmSchemas],
   sourcemap: !production,
   minify: production,
   logLevel: 'info',

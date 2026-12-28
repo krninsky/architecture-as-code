@@ -5,6 +5,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.core.Response;
+import org.finos.calm.domain.metadata.CurrentVersions;
 import org.finos.calm.domain.*;
 import org.finos.calm.domain.audit.AuditAction;
 import org.finos.calm.domain.controls.ControlConfigDetail;
@@ -27,9 +28,12 @@ import org.finos.calm.store.util.CanonicalVersion;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.function.Supplier;
+import java.util.Set;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.List;
+import java.util.Objects;
 
 import static org.finos.calm.resources.ResourceValidationConstants.STRICT_SANITIZATION_POLICY;
 
@@ -42,6 +46,9 @@ import static org.finos.calm.resources.ResourceValidationConstants.STRICT_SANITI
  */
 @ApplicationScoped
 public class MappingControllerService {
+
+    /** The name and description of a resource, when they do not come from the document. */
+    public record Details(String name, String description) {}
 
     private final Logger logger = LoggerFactory.getLogger(MappingControllerService.class);
 
@@ -97,6 +104,18 @@ public class MappingControllerService {
                                        String name, String requestBody,
                                        CalmDocumentParser.VersionSpec versionSpec)
             throws URISyntaxException {
+        return createOrAddVersion(namespace, resourceType, name, requestBody, versionSpec, null);
+    }
+
+    /**
+     * As {@link #createOrAddVersion(String, ResourceType, String, String, CalmDocumentParser.VersionSpec)}, with the
+     * name and description of the resource given apart from the document. A CALM architecture need not have a
+     * {@code title}, so a save from the UI names it (#4048). {@code null} reads both from the document.
+     */
+    public Response createOrAddVersion(String namespace, ResourceType resourceType,
+                                       String name, String requestBody,
+                                       CalmDocumentParser.VersionSpec versionSpec, Details details)
+            throws URISyntaxException {
         try {
             ResourceMapping existing;
             try {
@@ -105,15 +124,54 @@ public class MappingControllerService {
                 existing = null;
             }
             if (existing == null) {
-                return createNewResource(namespace, resourceType, name, requestBody, versionSpec);
+                return createNewResource(namespace, resourceType, name, requestBody, versionSpec, details);
             } else {
-                return addNewVersion(namespace, name, existing, requestBody, versionSpec);
+                return addNewVersion(namespace, name, existing, requestBody, versionSpec, details, false);
             }
         } catch (NamespaceNotFoundException e) {
             logger.error("Invalid namespace [{}] when creating/updating resource",
                     STRICT_SANITIZATION_POLICY.sanitize(namespace), e);
             return CalmResourceErrorResponses.invalidNamespaceResponse(namespace);
         }
+    }
+
+    /**
+     * Adds a version to an architecture that has only a numeric id, with the version rules of
+     * {@link #createOrAddVersion(String, ResourceType, String, String, CalmDocumentParser.VersionSpec, Details)} (#4107).
+     */
+    public Response addArchitectureVersion(String namespace, int numericId, String requestBody,
+                                           CalmDocumentParser.VersionSpec versionSpec, Details details)
+            throws URISyntaxException {
+        return addArchitectureVersion(namespace, numericId, requestBody, versionSpec, details, false);
+    }
+
+    /**
+     * As {@link #addArchitectureVersion(String, int, String, CalmDocumentParser.VersionSpec, Details)}. With
+     * {@code mustBeNew}, a snapshot that exists is refused with {@code 409}, not saved over, so a change that chose a
+     * free snapshot cannot overwrite one that another write made in the meantime (#4108).
+     */
+    public Response addArchitectureVersion(String namespace, int numericId, String requestBody,
+                                           CalmDocumentParser.VersionSpec versionSpec, Details details, boolean mustBeNew)
+            throws URISyntaxException {
+        // GitHub mode has no numeric ids, and it writes nothing.
+        if (resourceIdResolver.isGitHub()) {
+            throw new GitHubWriteNotSupportedException("This CALM Hub reads its architectures from GitHub, so it cannot "
+                    + "add a version");
+        }
+        ResourceMapping mapping = new ResourceMapping.ResourceMappingBuilder().setNamespace(namespace)
+                .setResourceType(ResourceType.ARCHITECTURE).setNumericId(numericId).build();
+        return addNewVersion(namespace, String.valueOf(numericId), mapping, requestBody, versionSpec, details, mustBeNew);
+    }
+
+    /** The title and description of an architecture, which a version that Hub applies keeps (#4108). {@code null} if none. */
+    public Details architectureDetails(String namespace, int numericId) throws NamespaceNotFoundException {
+        String id = String.valueOf(numericId);
+        return architectureStore.getArchitecturesForNamespace(namespace).stream()
+                .filter(summary -> id.equals(summary.getId()))
+                .findFirst()
+                .map(summary -> new Details(Objects.requireNonNullElse(summary.getName(), ""),
+                        Objects.requireNonNullElse(summary.getDescription(), "")))
+                .orElse(null);
     }
 
     /**
@@ -264,6 +322,12 @@ public class MappingControllerService {
      * @return the concrete version, or {@code null} when GitHub has no local clone yet
      */
     public String resolveLatestVersion(String namespace, ResourceType type, ResourceId id) throws Exception {
+        return resolveLatestVersion(namespace, type, id, Set::of);
+    }
+
+    /** As {@link #resolveLatestVersion(String, ResourceType, ResourceId)}, passing over the {@code hidden} versions (#2856). */
+    public String resolveLatestVersion(String namespace, ResourceType type, ResourceId id,
+                                       Supplier<Set<String>> hidden) throws Exception {
         if (id instanceof GitHubResourceId) {
             if (!gitHubCloneManager.isResolvable()) {
                 return null;
@@ -273,7 +337,7 @@ public class MappingControllerService {
         List<String> versions = getVersions(namespace, type, id);
         // Order puts snapshots before their release; latestRelease skips a snapshot that would
         // otherwise shadow a published version as "latest".
-        return ResourceVersion.latestRelease(versions);
+        return ResourceVersion.latestRelease(CurrentVersions.of(versions, hidden.get()));
     }
 
     public List<ResourceMapping> listMappings(String namespace, ResourceType resourceType)
@@ -565,7 +629,8 @@ public class MappingControllerService {
      * {@code 400 Bad Request}.</p>
      */
     private Response createNewResource(String namespace, ResourceType resourceType,
-                                       String name, String json, CalmDocumentParser.VersionSpec versionSpec) throws URISyntaxException {
+                                       String name, String json, CalmDocumentParser.VersionSpec versionSpec,
+                                       Details details) throws URISyntaxException {
         String finalVersion = versionSpec.version() != null ? versionSpec.version() : "1.0.0";
         // The request's release spelling must be canonicalised before comparison — releaseVersion
         // alone leaves "100-SNAPSHOT" as "100", which would never equal "1.0.0".
@@ -575,12 +640,12 @@ public class MappingControllerService {
                             + STRICT_SANITIZATION_POLICY.sanitize(finalVersion) + " was requested")
                     .build();
         }
-        String title = documentParser.extractTitle(json, resourceType);
+        String title = details != null ? details.name() : documentParser.extractTitle(json, resourceType);
         if (title.isBlank()) {
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity(CalmDocumentParser.missingTitleMessage(resourceType)).build();
         }
-        String description = documentParser.extractStringField(json, "description");
+        String description = details != null ? details.description() : documentParser.extractStringField(json, "description");
         try {
             mappingStore.createMapping(namespace, name, resourceType, 0);
             try {
@@ -626,7 +691,8 @@ public class MappingControllerService {
      * returns {@code 409} if the version already exists.</p>
      */
     private Response addNewVersion(String namespace, String name,
-                                   ResourceMapping mapping, String json, CalmDocumentParser.VersionSpec versionSpec) throws URISyntaxException {
+                                   ResourceMapping mapping, String json, CalmDocumentParser.VersionSpec versionSpec,
+                                   Details details, boolean mustBeNew) throws URISyntaxException {
         try {
             List<String> versions = getVersionsForMapping(mapping);
             if (versions.isEmpty()) {
@@ -648,17 +714,17 @@ public class MappingControllerService {
             // overwrites it — a client never has to know whether it already exists.
             // Canonicalised before comparing, as above.
             boolean overwriting = versions.contains(CanonicalVersion.of(newVersion));
-            if (overwriting && !snapshot) {
+            if (overwriting && (!snapshot || mustBeNew)) {
                 return CalmResourceErrorResponses.versionAlreadyExistsResponse(
                         newVersion, mapping.getResourceType(), name, namespace);
             }
 
-            String title = documentParser.extractTitle(json, mapping.getResourceType());
+            String title = details != null ? details.name() : documentParser.extractTitle(json, mapping.getResourceType());
             if (title.isBlank()) {
                 return Response.status(Response.Status.BAD_REQUEST)
                         .entity(CalmDocumentParser.missingTitleMessage(mapping.getResourceType())).build();
             }
-            String description = documentParser.extractStringField(json, "description");
+            String description = details != null ? details.description() : documentParser.extractStringField(json, "description");
 
             if (overwriting) {
                 // The resource layer stages a provisional CREATE before it knows whether this
@@ -677,14 +743,22 @@ public class MappingControllerService {
             }
 
             // The store folds the requested spelling to canonical form, so a Location built from
-            // newVersion would not match the version GET .../versions lists.
-            URI location = new URI(CalmDocumentParser.namedResourcePath(
-                    namespace, mapping.getResourceType(), name, CanonicalVersion.of(newVersion)));
+            // newVersion would not match the version GET .../versions lists. A resource with no name
+            // is only on the numeric API: the name-based path would read a number as a name.
+            String path = CalmDocumentParser.namedResourcePath(
+                    namespace, mapping.getResourceType(), name, CanonicalVersion.of(newVersion));
+            URI location = new URI(mapping.getCustomId() == null ? "/api" + path : path);
             return Response.created(location).build();
         } catch (NamespaceNotFoundException e) {
             logger.error("Invalid namespace [{}] when updating resource",
                     STRICT_SANITIZATION_POLICY.sanitize(namespace), e);
             return CalmResourceErrorResponses.invalidNamespaceResponse(namespace);
+        } catch (ArchitectureNotFoundException e) {
+            return mappingNotFoundResponse(name);
+        } catch (ArchitectureVersionExistsException e) {
+            // Another write created the version after the versions were read.
+            return CalmResourceErrorResponses.versionAlreadyExistsResponse(
+                    versionSpec.version(), mapping.getResourceType(), name, namespace);
         } catch (GitHubWriteNotSupportedException e) {
             // Rethrow rather than let the broad catch below swallow it into a 400 -
             // UnsupportedOperationExceptionMapper turns this into the intended 501.
