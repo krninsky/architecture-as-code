@@ -1,12 +1,10 @@
 {
     "extends": "./tsconfig.json",
     "compilerOptions": {
-        "module": "CommonJS",
-        "moduleResolution": "node",
         "types": ["node"],
-        "lib": ["ES2020"]
+        "lib": ["ES2022"]
     },
-    "include": ["src/extension/**/*.ts"],
+    "include": ["src/extension/**/*.ts", "src/svg-parser.d.ts"],
     "exclude": [
         "node_modules",
         "dist",

@@ -110,12 +110,19 @@ export class HubApiError extends Error {
     }
 }
 
+export type HubApiErrorListener = (status: number, url: string) => void;
+
 export class HubClient {
     private baseUrl: string;
     private authHeaders: Record<string, string> = {};
+    private errorListeners: HubApiErrorListener[] = [];
 
     constructor(baseUrl: string) {
         this.baseUrl = baseUrl.replace(/\/$/, '');
+    }
+
+    onApiError(listener: HubApiErrorListener): void {
+        this.errorListeners.push(listener);
     }
 
     getBaseUrl(): string {
@@ -129,7 +136,7 @@ export class HubClient {
     async getAuthConfig(): Promise<HubAuthConfig> {
         const res = await fetch(`${this.baseUrl}/api/calm/auth/config`);
         if (!res.ok) throw new Error(`Auth config failed: ${res.status}`);
-        const raw: RawAuthConfigResponse = await res.json();
+        const raw = (await res.json()) as RawAuthConfigResponse;
         return {
             authEnabled: raw.oidc?.enabled ?? false,
             oidcAuthority: raw.oidc?.authority,
@@ -311,6 +318,11 @@ export class HubClient {
         return this.unwrapValues<number>(data);
     }
 
+    /** A document by its CALM Hub path, such as `/calm/namespaces/a/patterns/1/versions/1.0.0`. */
+    async getDocument(path: string): Promise<unknown> {
+        return (await this.authenticatedFetch(path)).json();
+    }
+
     private idQuery(tags?: Tags): string {
         const params = new URLSearchParams();
         if (tags?.path !== undefined) params.set('path', tags.path);
@@ -334,6 +346,10 @@ export class HubClient {
 
     private async authenticatedFetch(path: string): Promise<Response> {
         const url = `${this.baseUrl}${path}`;
+        // A document can supply the path, and must not send the token to another host or application.
+        if (!new URL(url).href.startsWith(new URL(`${this.baseUrl}/`).href)) {
+            throw new Error(`'${path}' is not on the CALM Hub`);
+        }
         const res = await fetch(url, {
             headers: { ...this.authHeaders, Accept: 'application/json' },
         });

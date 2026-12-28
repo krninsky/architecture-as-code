@@ -1,27 +1,22 @@
 import React from 'react';
-import { Handle, Position, NodeResizer, type NodeProps } from 'reactflow';
+import { NodeResizer, type NodeProps } from 'reactflow';
 import { getNodeStyleOverride } from '../../utils/standard-node-style';
-import { theme } from '../theme-colors';
-import { DATABASE_FILL } from '../node-colours';
+import { onSurface, theme } from '../theme-colors';
 import { ValidationBadge } from './ValidationBadge';
+import { NodeHandles } from './NodeHandles';
 
 export function DatabaseNode({ id, data, selected }: NodeProps) {
     const override = getNodeStyleOverride(data as Record<string, unknown>);
-    const fill = override.background ?? DATABASE_FILL;
+    const fill = override.background ?? onSurface(theme.green, 28);
     const stroke = selected ? theme.focus : theme.green;
-    const errorCount = (data as any).validationErrors ?? 0;
-    const warnCount = (data as any).validationWarnings ?? 0;
 
     return (
         <>
-            <NodeResizer isVisible={selected} minWidth={60} minHeight={50} lineStyle={{ borderColor: theme.focus }} />
-            <Handle type="target" position={Position.Top} />
-            <Handle type="source" position={Position.Bottom} />
-            <Handle type="target" position={Position.Left} id="left-target" />
-            <Handle type="source" position={Position.Right} id="right-source" />
+            <NodeResizer isVisible={selected} minWidth={40} minHeight={40} lineStyle={{ borderColor: theme.focus }} />
+            <NodeHandles />
 
             <div style={nodeStyle}>
-                <ValidationBadge errorCount={errorCount} warnCount={warnCount} nodeId={(data as any).calmId ?? id} />
+                <ValidationBadge nodeId={(data as any).calmId ?? id} />
                 <svg width="48" height="44" viewBox="0 0 48 44" fill="none" aria-hidden="true">
                     <ellipse cx="24" cy="8" rx="20" ry="6" fill={fill} stroke={stroke} strokeWidth="1.5" />
                     <path d="M4 8v28c0 3.3 9 6 20 6s20-2.7 20-6V8" fill={fill} stroke={stroke} strokeWidth="1.5" />
@@ -54,4 +49,3 @@ const labelStyle: React.CSSProperties = {
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
 };
-

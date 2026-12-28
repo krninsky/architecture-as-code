@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { useDefaultLayout } from './useDefaultLayout.js';
-import { saveNodePositions, loadStoredNodePositions } from '../../visualizer/services/node-position-service.js';
+import { saveNodePositions, loadStoredNodePositions, saveFolds, loadFolds } from '../../visualizer/services/node-position-service.js';
+import { createMemoryStorage } from '../../test-support/memory-storage.js';
 
 const calmServiceMock = {
     fetchMappings: vi.fn(),
@@ -228,18 +229,21 @@ describe('useDefaultLayout', () => {
         it('clears the scratch entry for the current viewportKey and bumps the epoch', async () => {
             layoutServiceMock.getDefaultLayout.mockResolvedValue(null);
 
-            const { result } = renderHook(() => useDefaultLayout(namespace, '5', 'Architectures'));
+            const storage = createMemoryStorage();
+            const { result } = renderHook(() => useDefaultLayout(namespace, '5', 'Architectures', undefined, storage));
             await waitFor(() => expect(result.current.viewportKey).toBe('finos/Architectures/5'));
 
-            saveNodePositions('finos/Architectures/5', [{ id: 'node-a', position: { x: 1, y: 2 }, data: {} }] as never);
-            expect(loadStoredNodePositions('finos/Architectures/5')).not.toBeNull();
+            saveNodePositions('finos/Architectures/5', [{ id: 'node-a', position: { x: 1, y: 2 }, data: {} }] as never, storage);
+            expect(loadStoredNodePositions('finos/Architectures/5', storage)).not.toBeNull();
+            saveFolds('finos/Architectures/5', new Set(['node-a']), storage);
 
             act(() => {
                 result.current.reset();
             });
 
             expect(result.current.layoutEpoch).toBe(1);
-            expect(loadStoredNodePositions('finos/Architectures/5')).toBeNull();
+            expect(loadStoredNodePositions('finos/Architectures/5', storage)).toBeNull();
+            expect(loadFolds('finos/Architectures/5', storage)).toBeNull();
         });
 
         it('does not touch a same-numbered pattern\'s scratch entry (collision regression)', async () => {
@@ -354,21 +358,54 @@ describe('useDefaultLayout', () => {
             expect(result.current.documentLayout).toBeNull();
         });
 
-        it('uses document layout as defaultLayout when layoutSource is auto and _layout exists', async () => {
-            layoutServiceMock.getDefaultLayout.mockResolvedValue({
-                nodes: { 'node-a': { x: 999, y: 999 } },
-            });
-            const archData = {
-                metadata: {
-                    _layout: { 'node-a': { x: 10, y: 20, w: 100, h: 50 } },
-                },
-            };
-            const { result } = renderHook(() => useDefaultLayout(namespace, '5', 'Architectures', archData));
+        const documentData = { metadata: { _layout: { 'node-a': { x: 10, y: 20, w: 100, h: 50 } } } };
+        const documentPositions = [{ id: 'node-a', position: { x: 10, y: 20 }, width: 100, height: 50 }];
 
-            // Auto mode prefers document layout when available
-            expect(result.current.defaultLayout).toEqual([
-                { id: 'node-a', position: { x: 10, y: 20 }, width: 100, height: 50 },
-            ]);
+        it('prefers the saved layout over _layout, and draws neither while it loads', async () => {
+            layoutServiceMock.getDefaultLayout.mockResolvedValue({ nodes: { 'node-a': { x: 999, y: 999 } } });
+            const { result } = renderHook(() => useDefaultLayout(namespace, '5', 'Architectures', documentData));
+
+            expect(result.current.defaultLayout).toBeUndefined();
+            await waitFor(() =>
+                expect(result.current.defaultLayout).toEqual([{ id: 'node-a', position: { x: 999, y: 999 } }])
+            );
+        });
+
+        it.each([
+            ['object', { _layout: { 'node-a': null } }],
+            ['array', [{ _layout: { 'node-a': null } }]],
+        ])('has no document layout when no entry of %s metadata is valid, and keeps the saved one', async (_form, metadata) => {
+            layoutServiceMock.getDefaultLayout.mockResolvedValue({ nodes: { 'node-a': { x: 999, y: 999 } } });
+            const { result } = renderHook(() => useDefaultLayout(namespace, '5', 'Architectures', { metadata }));
+
+            expect(result.current.documentLayout).toBeNull();
+            await waitFor(() =>
+                expect(result.current.defaultLayout).toEqual([{ id: 'node-a', position: { x: 999, y: 999 } }])
+            );
+        });
+
+        it('uses _layout when no layout is saved', async () => {
+            layoutServiceMock.getDefaultLayout.mockResolvedValue(null);
+            const { result } = renderHook(() => useDefaultLayout(namespace, '5', 'Architectures', documentData));
+
+            await waitFor(() => expect(result.current.defaultLayout).toEqual(documentPositions));
+        });
+
+        it('switches to _layout when the viewer selects the document', async () => {
+            layoutServiceMock.getDefaultLayout.mockResolvedValue({ nodes: { 'node-a': { x: 999, y: 999 } } });
+            const { result } = renderHook(() => useDefaultLayout(namespace, '5', 'Architectures', documentData));
+            await waitFor(() => expect(result.current.hasBothSources).toBe(true));
+
+            act(() => result.current.setLayoutSource('document'));
+
+            expect(result.current.defaultLayout).toEqual(documentPositions);
+        });
+
+        it('reads _layout from array metadata', () => {
+            const data = { metadata: [{ owner: 'a' }, documentData.metadata] };
+            const { result } = renderHook(() => useDefaultLayout(namespace, '5', 'Architectures', data));
+
+            expect(result.current.documentLayout).toEqual(documentPositions);
         });
 
         it('reports hasBothSources when both _layout and server layout exist', async () => {

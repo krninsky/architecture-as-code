@@ -4,7 +4,7 @@ import { createElement, useCallback, useState, type MouseEvent as ReactMouseEven
 import { useNodesState } from '@xyflow/react';
 import type { Node, NodeChange } from '@xyflow/react';
 import { useGraphInteractions } from './useGraphInteractions.js';
-import { saveNodePositions, toStoredPositions, type StoredNodePosition } from '../../../services/node-position-service.js';
+import { saveStoredPositions, toStoredPositions, type StoredNodePosition } from '../../../services/node-position-service.js';
 import { reflowContainersToFitChildren } from '../utils/layoutUtils.js';
 
 vi.mock('../../../services/node-position-service.js', async (importOriginal) => {
@@ -12,7 +12,7 @@ vi.mock('../../../services/node-position-service.js', async (importOriginal) => 
     return {
         ...actual,
         // toStoredPositions stays real: onPositionsChange assertions below rely on it.
-        saveNodePositions: vi.fn(),
+        saveStoredPositions: vi.fn(),
     };
 });
 
@@ -86,7 +86,7 @@ describe('useGraphInteractions persistence', () => {
             const onPositionsChange = vi.fn();
             const { result } = setup('ns/id', onPositionsChange);
             result.current.onNodesChange([dragEnd]);
-            expect(saveNodePositions).toHaveBeenCalledWith('ns/id', sized);
+            expect(saveStoredPositions).toHaveBeenCalledWith('ns/id', toStoredPositions(sized), undefined);
         });
 
         it.each([
@@ -106,7 +106,7 @@ describe('useGraphInteractions persistence', () => {
             expect(refitted[0].width).toBeUndefined();
             expect(refitted[0].height).toBeUndefined();
             expect(refitted[0].measured).toBeUndefined();
-            expect(saveNodePositions).toHaveBeenCalledWith('ns/id', refitted);
+            expect(saveStoredPositions).toHaveBeenCalledWith('ns/id', toStoredPositions(refitted), undefined);
         });
 
         it('keeps container sizes, fitted to the standard node size, so new children are still placed below their siblings', async () => {
@@ -115,7 +115,7 @@ describe('useGraphInteractions persistence', () => {
             viewSettings.scale = 2;
             const measured = [
                 { id: 'sys', type: 'group', position: { x: 0, y: 0 }, data: {}, width: 600, height: 500 },
-                { id: 'a', type: 'custom', position: { x: 80, y: 80 }, data: {}, parentId: 'sys', measured: { width: 220, height: 300 } },
+                { id: 'a', type: 'custom', position: { x: 24, y: 80 }, data: {}, parentId: 'sys', measured: { width: 220, height: 300 } },
                 { id: 'empty', type: 'group', position: { x: 700, y: 0 }, data: {}, width: 600, height: 400 },
             ] as Node[];
             const setNodes = vi.fn((updater: (nodes: Node[]) => Node[]) => updater(measured));
@@ -131,10 +131,10 @@ describe('useGraphInteractions persistence', () => {
 
             result.current.onNodesChange([dragEnd]);
 
-            const saved = toStoredPositions(vi.mocked(saveNodePositions).mock.calls[0][1]);
+            const saved = vi.mocked(saveStoredPositions).mock.calls[0][1];
             expect(saved).toEqual([
-                { id: 'sys', position: { x: 0, y: 0 }, width: 410, height: 260 },
-                { id: 'a', position: { x: 80, y: 80 } },
+                { id: 'sys', position: { x: 0, y: 0 }, width: 298, height: 204 },
+                { id: 'a', position: { x: 24, y: 80 } },
                 // A container with no children has no reflow to size it, so it keeps its size.
                 { id: 'empty', position: { x: 700, y: 0 }, width: 600, height: 400 },
             ]);
@@ -144,7 +144,7 @@ describe('useGraphInteractions persistence', () => {
     it('persists positions on drag-end when a persistKey is provided', () => {
         const { result } = setup('ns/id');
         result.current.onNodesChange([dragEnd]);
-        expect(saveNodePositions).toHaveBeenCalledWith('ns/id', currentNodes);
+        expect(saveStoredPositions).toHaveBeenCalledWith('ns/id', toStoredPositions(currentNodes), undefined);
     });
 
     it('persists the post-reflow positions, not the pre-reflow ones', () => {
@@ -160,20 +160,20 @@ describe('useGraphInteractions persistence', () => {
         const { result } = setup('ns/id');
         result.current.onNodesChange([dragEnd]);
 
-        expect(saveNodePositions).toHaveBeenCalledWith('ns/id', reflowedNodes);
-        expect(saveNodePositions).not.toHaveBeenCalledWith('ns/id', currentNodes);
+        expect(saveStoredPositions).toHaveBeenCalledWith('ns/id', toStoredPositions(reflowedNodes), undefined);
+        expect(saveStoredPositions).not.toHaveBeenCalledWith('ns/id', toStoredPositions(currentNodes), undefined);
     });
 
     it('does not persist mid-drag (dragging still true)', () => {
         const { result } = setup('ns/id');
         result.current.onNodesChange([dragging]);
-        expect(saveNodePositions).not.toHaveBeenCalled();
+        expect(saveStoredPositions).not.toHaveBeenCalled();
     });
 
     it('does not persist when no persistKey is provided', () => {
         const { result } = setup(undefined);
         result.current.onNodesChange([dragEnd]);
-        expect(saveNodePositions).not.toHaveBeenCalled();
+        expect(saveStoredPositions).not.toHaveBeenCalled();
     });
 
 });
@@ -192,11 +192,13 @@ describe('useGraphInteractions reporting (real state)', () => {
     function renderHarness(props: {
         onPositionsChange?: (positions: StoredNodePosition[]) => void;
         persistKey?: string;
+        initialNodes?: Node[];
     }) {
-        const api: { current: ReturnType<typeof useGraphInteractions> | null } = { current: null };
+        const api: { current: ReturnType<typeof useGraphInteractions> | null; nodes: Node[] } = { current: null, nodes: [] };
 
         function Harness() {
-            const [nodes, setNodes, onNodesChangeBase] = useNodesState(currentNodes);
+            const [nodes, setNodes, onNodesChangeBase] = useNodesState(props.initialNodes ?? currentNodes);
+            api.nodes = nodes;
             api.current = useGraphInteractions({
                 nodes,
                 setNodes,
@@ -253,6 +255,88 @@ describe('useGraphInteractions reporting (real state)', () => {
         }
     });
 
+    it('drops a child where it was held when the reflow moved its container during the drag', async () => {
+        const { reflowContainersToFitChildren: reflow } = await vi.importActual<typeof import('../utils/layoutUtils.js')>('../utils/layoutUtils.js');
+        vi.mocked(reflowContainersToFitChildren).mockImplementation(reflow);
+        const box: Node = { id: 'box', type: 'group', position: { x: 0, y: 0 }, data: {} };
+        const child: Node = { id: 'a', parentId: 'box', position: { x: 100, y: 100 }, data: {}, width: 200, height: 80 };
+        const onPositionsChange = vi.fn();
+        const api = renderHarness({ persistKey: 'ns/id', onPositionsChange, initialNodes: reflow([box, child]) });
+        const absolute = (nodes: { id: string; position: { x: number; y: number } }[]) => {
+            const at = (id: string) => nodes.find((node) => node.id === id)!.position;
+            return { x: at('box').x + at('a').x, y: at('box').y + at('a').y };
+        };
+        const start = absolute(api.nodes);
+        // A sole child: every frame of the drag moves its container with it.
+        const held = { x: api.nodes.find((n) => n.id === 'a')!.position.x - 48, y: api.nodes.find((n) => n.id === 'a')!.position.y - 32 };
+
+        await act(async () => {
+            api.current?.onNodesChange([{ id: 'a', type: 'position', position: held, dragging: true }]);
+        });
+        const whileHeld = absolute(api.nodes);
+        expect(whileHeld).toEqual({ x: start.x - 48, y: start.y - 32 });
+
+        // React Flow ends the drag with the same parent-relative position, which the reflow has already moved on from.
+        await act(async () => {
+            api.current?.onNodesChange([{ id: 'a', type: 'position', position: held, dragging: false }]);
+        });
+
+        expect(absolute(api.nodes)).toEqual(whileHeld);
+        expect(absolute(onPositionsChange.mock.lastCall![0])).toEqual(whileHeld);
+    });
+
+    it.each([
+        ['right', 16, 0],
+        ['left', -16, 0],
+        ['down', 0, 16],
+        ['up', 0, -16],
+    ])('follows every step of a child dragged %s in its container, as React Flow sends them', async (_dir, dx, dy) => {
+        const { reflowContainersToFitChildren: reflow } = await vi.importActual<typeof import('../utils/layoutUtils.js')>('../utils/layoutUtils.js');
+        vi.mocked(reflowContainersToFitChildren).mockImplementation(reflow);
+        const box: Node = { id: 'box', type: 'group', position: { x: 0, y: 0 }, data: {} };
+        const child: Node = { id: 'a', parentId: 'box', position: { x: 100, y: 100 }, data: {}, width: 200, height: 80 };
+        const api = renderHarness({ initialNodes: reflow([box, child]) });
+        const at = (id: string) => api.nodes.find((node) => node.id === id)!.position;
+        const absolute = () => ({ x: at('box').x + at('a').x, y: at('box').y + at('a').y });
+        const start = absolute();
+        const { width: boxWidth, height: boxHeight } = api.nodes.find((node) => node.id === 'box')!;
+        const boxSize = { width: boxWidth!, height: boxHeight! };
+
+        // React Flow places the node at the snapped pointer, relative to where the container stands now, and sends
+        // the position only when it differs from the last one it sent.
+        let sent = at('a');
+        for (let step = 1; step <= 25; step++) {
+            const target = { x: start.x + dx * step, y: start.y + dy * step };
+            const relative = { x: target.x - at('box').x, y: target.y - at('box').y };
+            if (relative.x !== sent.x || relative.y !== sent.y) {
+                sent = relative;
+                await act(async () => {
+                    api.current?.onNodesChange([{ id: 'a', type: 'position', position: relative, dragging: true }]);
+                });
+            }
+            expect(absolute()).toEqual(target);
+            const held = api.nodes.find((node) => node.id === 'box')!;
+            expect(held.width).toBeGreaterThanOrEqual(boxSize.width);
+            expect(held.height).toBeGreaterThanOrEqual(boxSize.height);
+        }
+        await act(async () => {
+            api.current?.onNodesChange([{ id: 'a', type: 'position', position: sent, dragging: false }]);
+        });
+
+        expect(absolute()).toEqual({ x: start.x + dx * 25, y: start.y + dy * 25 });
+        expect(reflow(api.nodes)).toEqual(api.nodes);
+    });
+
+    it('applies a position change that ends no drag, as from the arrow keys', async () => {
+        const api = renderHarness({ initialNodes: [{ id: 'a', position: { x: 10, y: 20 }, data: {} }] });
+
+        await act(async () => {
+            api.current?.onNodesChange([{ id: 'a', type: 'position', position: { x: 15, y: 20 }, dragging: false }]);
+        });
+
+        expect(api.nodes[0].position).toEqual({ x: 15, y: 20 });
+    });
+
     it('does not report mid-drag', async () => {
         const onPositionsChange = vi.fn();
         const api = renderHarness({ persistKey: 'ns/id', onPositionsChange });
@@ -273,7 +357,7 @@ describe('useGraphInteractions reporting (real state)', () => {
         });
 
         expect(onPositionsChange).toHaveBeenCalledTimes(1);
-        expect(saveNodePositions).not.toHaveBeenCalled();
+        expect(saveStoredPositions).not.toHaveBeenCalled();
     });
 
     it('lets the parent set its own state without a render-phase update warning', async () => {
@@ -385,5 +469,41 @@ describe('useGraphInteractions hover z-index', () => {
         expect(a.style?.zIndex).toBe(1);
         expect(b).toBe(elevated[1]);
         expect(g).toBe(elevated[2]);
+    });
+});
+
+describe('useGraphInteractions edge click', () => {
+    it('passes the relationship without the route the layout drew it along', () => {
+        const onEdgeClick = vi.fn();
+        const { result } = renderHook(() =>
+            useGraphInteractions({
+                nodes: [],
+                setNodes: vi.fn() as unknown as React.Dispatch<React.SetStateAction<Node[]>>,
+                onNodesChangeBase: vi.fn(),
+                onEdgeClick,
+                groupNodeTypes: ['group'],
+            })
+        );
+        const relationship = { 'unique-id': 'r1', description: 'Reads data', 'relationship-type': { connects: {} } };
+        const route = { points: [{ x: 0, y: 0 }, { x: 0, y: 10 }], source: { x: 0, y: 0, width: 1, height: 1 }, target: { x: 0, y: 10, width: 1, height: 1 } };
+        result.current.handleEdgeClick({} as ReactMouseEvent, { id: 'r1', source: 'a', target: 'b', data: { ...relationship, route } });
+        expect(onEdgeClick).toHaveBeenCalledWith(relationship);
+    });
+
+    it('passes the first relationship of a merged edge with its own description, not the count', () => {
+        const onEdgeClick = vi.fn();
+        const { result } = renderHook(() =>
+            useGraphInteractions({
+                nodes: [],
+                setNodes: vi.fn() as unknown as React.Dispatch<React.SetStateAction<Node[]>>,
+                onNodesChangeBase: vi.fn(),
+                onEdgeClick,
+                groupNodeTypes: ['group'],
+            })
+        );
+        const relationship = { 'unique-id': 'r1', description: 'Reads data', 'relationship-type': { connects: {} } };
+        const merged = { ...relationship, description: '2 relationships', ownDescription: 'Reads data', relationshipIds: ['r1', 'r2'] };
+        result.current.handleEdgeClick({} as ReactMouseEvent, { id: 'folded:r1', source: 'a', target: 'sys', data: merged });
+        expect(onEdgeClick).toHaveBeenCalledWith(relationship);
     });
 });

@@ -99,6 +99,14 @@ Acceptable values: `light`, `dark`, `high-contrast-light`, `high-contrast-dark`,
 
 ---
 
+## Saved layout
+
+CALM Canvas keeps node positions and sizes in the architecture, as `metadata._layout`. If `metadata` is a list, the key goes in one of its items. If the schema of the document does not allow the key, CALM Canvas saves your change without the layout and tells you. It does the same when the document names a pattern, `metadata` is a list and has no `_layout` yet, because it cannot check the pattern. A layout that you save in CALM Hub wins over `_layout`.
+
+## Saved styles
+
+CALM Canvas keeps node colours, line style, routing and connection points in `_style`, in the `metadata` of the node or relationship. It still reads the older `standard-node-style`, `line-style`, `routing`, `source-handle` and `target-handle` keys, and moves them into `_style` when you change that element's style or metadata. **Export as Pattern** leaves these keys out: a style has no meaning in the architecture.
+
 ## Layout Engines
 
 The diagram supports two layout engines, configured by `calm.preview.layout`:
@@ -130,17 +138,13 @@ Or inline in a Handlebars template:
 
 ## Real-Time Validation
 
-Open or save a CALM document and the extension validates it against the bundled CALM schemas. Errors and warnings appear in the **Problems** panel; clicking an entry jumps to the offending line.
+CALM problems show in the **Problems** panel (`Cmd+Shift+M` / `Ctrl+Shift+M`) while you edit a CALM file: one that `calm.files.globs` matches, or one with CALM content. The canvas does not have to be open. Each problem underlines the value, property or reference at fault. A duplicate `unique-id` also links to its first use.
 
-![Problems panel showing validation errors](/img/vscode/07-validation-problems.png)
+The extension validates a file when you open it, after a pause in typing, and again when a JSON file (such as a pattern or a control requirement) or a `calm.*` setting changes. While the JSON has a syntax error, VS Code reports that error and the last CALM problems stay.
 
-Validation is triggered on:
+The checks are the CALM schema release that `$schema` declares, semantic rules and control requirements, including controls that a node inherits from a standard node. They do not check the constraints of a pattern; use [`calm validate`](../calm-cli/validate.md) for that.
 
-- Opening a CALM document
-- Saving (`Cmd+S` / `Ctrl+S`)
-- Switching to a different editor tab
-
-The extension identifies a file as CALM by its `$schema` reference, so non-CALM JSON files are left untouched. Schemas are bundled with the VSIX — validation works offline.
+The canvas shows the number of errors and warnings on each node, with the messages on hover, and the total in its top corner. A relationship's problems show on the nodes it connects. The total shows **✓ Valid** when there are none, and opens the **Problems** panel when you click it. To see only CALM problems, type `@source:CALM` in the panel's filter.
 
 ---
 
@@ -370,6 +374,7 @@ All settings live under the `calm.*` prefix in `settings.json` (`Cmd+,` / `Ctrl+
 | `calm.preview.layout` | enum | `elk` | Layout engine for the diagram. See [Layout Engines](#layout-engines). |
 | `calm.urlMapping` | string | `""` | Path to a JSON file mapping URLs to local files. See [Multi-Document Navigation](#multi-document-navigation). |
 | `calm.schemas.additionalFolders` | string[] | `[]` | Extra folders to load CALM schemas from. See [Schema Development](#schema-development). |
+| `calm.hub.url` | string | `""` | URL of your CALM Hub. Set it in your user settings: a project cannot set it. |
 
 ---
 

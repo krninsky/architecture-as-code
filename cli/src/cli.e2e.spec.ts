@@ -54,11 +54,13 @@ function tutorialControl(prompt: string, what: string) {
 }
 
 const tutorials = path.resolve(__dirname, '../../docs/docs/tutorials');
+// Tutorial 07 renders its reference example (diagram and JSON block) from this file.
+const tutorialArchitectureFile = path.join(tutorials, 'beginner/architectures/ecommerce-platform.calm.json');
 function tutorialArchitecture() {
-    const beginner = fs.readFileSync(path.join(tutorials, 'beginner/07-complete-architecture.md'), 'utf8');
-    return JSON.parse(lastTutorialBlock(beginner, /```json\n([\s\S]*?)\n```/g,
-        'Tutorial 07 final architecture JSON block')[1]);
+    return JSON.parse(fs.readFileSync(tutorialArchitectureFile, 'utf8'));
 }
+// Tutorial 09 renders its flow diagrams and reference flows from this file.
+const tutorialFlowsFile = path.join(tutorials, 'intermediate/architectures/ecommerce-platform-flows.calm.json');
 
 function tutorialCommand(tutorial: string, what: string) {
     return lastTutorialBlock(tutorial, /```bash\ncalm (validate[^\n]+)\n```/g,
@@ -321,6 +323,17 @@ describe('CLI Integration Tests', () => {
         expect(parsedOutput).toEqual(expected);
     });
 
+    test('validates the complete architecture tutorial reference example with the documented command', async () => {
+        const tutorial = fs.readFileSync(path.join(tutorials, 'beginner/07-complete-architecture.md'), 'utf8');
+        expect(tutorial).toContain('<CalmDiagram src="./architectures/ecommerce-platform.calm.json" />');
+        expect(tutorial).toContain('import { architecture as ecommercePlatform } from \'./architectures/ecommerce-platform.calm.json\'');
+        const tutorialDir = path.join(tempDir, 'complete-architecture-tutorial');
+        fs.mkdirSync(path.join(tutorialDir, 'architectures'), { recursive: true });
+        fs.copyFileSync(tutorialArchitectureFile, path.join(tutorialDir, 'architectures/ecommerce-platform.json'));
+        const { stdout } = await cli.run(tutorialCommand(tutorial, 'Tutorial 07'), { cwd: tutorialDir });
+        expect(JSON.parse(String(stdout))).toMatchObject(validTutorialOutput);
+    });
+
     test('validates the controls tutorial with the documented command', async () => {
         const tutorial = fs.readFileSync(path.join(tutorials, 'intermediate/08-controls.md'), 'utf8');
         const architecture = tutorialArchitecture();
@@ -410,6 +423,40 @@ describe('CLI Integration Tests', () => {
             exitCode: 1,
             stdout: expect.stringContaining('must have required property \'description\''),
         });
+    });
+
+    test('validates the business flows tutorial reference flows against the prompts and the documented command', async () => {
+        const tutorial = fs.readFileSync(path.join(tutorials, 'intermediate/09-business-flows.md'), 'utf8');
+        expect(tutorial).toContain('import { architecture as ecommerceFlows } from \'./architectures/ecommerce-platform-flows.calm.json\'');
+        const { flows, ...architecture } = JSON.parse(fs.readFileSync(tutorialFlowsFile, 'utf8'));
+        // Only the flows are new; the rest is the tutorial 07 reference example.
+        expect(architecture).toEqual(tutorialArchitecture());
+
+        const prompts = [...tutorial.matchAll(/```text\n(Add (?:a flows array|a second flow)[\s\S]*?)\n```/g)];
+        expect(prompts, 'Tutorial 09 flow prompt blocks').toHaveLength(2);
+        expect(flows).toHaveLength(prompts.length);
+        prompts.forEach(([, prompt], index) => {
+            const what = `Tutorial 09 flow ${index + 1}`;
+            const flow = flows[index];
+            expect(flow['unique-id']).toBe(mustMatch(prompt, /unique-id: "([^"\n]+)"/, `${what} unique-id`)[1]);
+            expect(flow.name).toBe(mustMatch(prompt, /name: "([^"\n]+)"/, `${what} name`)[1]);
+            expect(flow.description).toBe(mustMatch(prompt, /description: "([^"\n]+)"/, `${what} description`)[1]);
+            const steps = [...prompt.matchAll(/^\s+\d+\. .*?"([^"\n]+)", direction: "([^"\n]+)"$/gm)];
+            expect(steps.length, `${what} transitions`).toBeGreaterThan(0);
+            expect(flow.transitions.map((transition: Record<string, unknown>) =>
+                [transition['sequence-number'], transition.description, transition.direction]))
+                .toEqual(steps.map(([, description, direction], step) => [step + 1, description, direction]));
+            for (const transition of flow.transitions) {
+                tutorialElement(architecture.relationships, transition['relationship-unique-id'], 'Tutorial 09 reference relationship');
+            }
+            expect(tutorial).toContain(`<CalmDiagram src="./architectures/ecommerce-platform-flows.calm.json" flow="${flow['unique-id']}" />`);
+        });
+
+        const tutorialDir = path.join(tempDir, 'flows-reference-tutorial');
+        fs.mkdirSync(path.join(tutorialDir, 'architectures'), { recursive: true });
+        fs.copyFileSync(tutorialFlowsFile, path.join(tutorialDir, 'architectures/ecommerce-platform.json'));
+        const { stdout } = await cli.run(tutorialCommand(tutorial, 'Tutorial 09'), { cwd: tutorialDir });
+        expect(JSON.parse(String(stdout))).toMatchObject(validTutorialOutput);
     });
 
     test('validates tutorial 14 architecture and node controls and rejects malformed configurations', async () => {
@@ -828,6 +875,23 @@ describe('CLI Integration Tests', () => {
         await expectFilesMatch(expectedOutput, outputFile);
     });
 
+    test('template command loads a TypeScript transformer', async () => {
+        const fixtureDir = path.resolve(__dirname, '../test_fixtures/template');
+        const outputDir = path.join(tempDir, 'output-ts');
+        const outputFile = path.join(outputDir, 'cli-e2e-output.html');
+
+        await cli.run([
+            'template',
+            '--architecture', path.join(fixtureDir, 'model/document-system.json'),
+            '--bundle', path.join(fixtureDir, 'template-bundles/doc-system-ts'),
+            '--output', outputDir,
+            '--url-to-local-file-mapping', path.join(fixtureDir, 'model/url-to-file-directory.json')
+        ]);
+
+        const actualContent = fs.readFileSync(outputFile, 'utf8').trim();
+        const expectedContent = fs.readFileSync(path.join(fixtureDir, 'expected-output/cli-e2e-output.html'), 'utf8').trim();
+        expect(actualContent).toEqual(expectedContent);
+    });
 
     test('template command works with --template mode', async () => {
         const fixtureDir = path.resolve(__dirname, '../test_fixtures/template');

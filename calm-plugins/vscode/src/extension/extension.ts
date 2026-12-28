@@ -1,25 +1,23 @@
 import * as vscode from 'vscode';
+import * as path from 'path';
 import { CanvasPanel } from './webview/canvas-panel';
 import { CalmCanvasCodeLensProvider } from './services/codelens-provider';
 import { HubClient } from './services/hub-client';
 import { HubAuthService } from './services/hub-auth-service';
 import { HubStatusBar } from './services/hub-status-bar';
 import { SvgImportService } from './services/svg-import';
+import { ExportService, ExportCancelledError } from './services/export-service';
+import { ImportService, ImportCancelledError } from './services/import-service';
+import { isCalmDocument, trackCalmDocuments } from './services/calm-document';
+import { CalmHoverProvider } from './services/hover-provider';
+import { ValidationDiagnostics } from './services/validation-diagnostics';
 
 let canvasPanel: CanvasPanel | undefined;
 let outputChannel: vscode.OutputChannel;
 let hubStatusBar: HubStatusBar | undefined;
 let hubClient: HubClient | undefined;
 let hubAuthService: HubAuthService | undefined;
-
-export const CALM_FILE_SUFFIXES = [
-    '.calm.json',
-    '.architecture.json',
-];
-
-export function isCalmFile(fsPath: string): boolean {
-    return CALM_FILE_SUFFIXES.some((suffix) => fsPath.endsWith(suffix));
-}
+let diagnostics: ValidationDiagnostics | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
     outputChannel = vscode.window.createOutputChannel('CALM Canvas');
@@ -42,26 +40,19 @@ export function activate(context: vscode.ExtensionContext): void {
     const openCanvas = vscode.commands.registerCommand(
         'calm.openCanvas',
         async (uri?: vscode.Uri) => {
-            let document: vscode.TextDocument | undefined;
+            const document = uri
+                ? await vscode.workspace.openTextDocument(uri)
+                : vscode.window.activeTextEditor?.document;
 
-            if (uri && isCalmFile(uri.fsPath)) {
-                document = await vscode.workspace.openTextDocument(uri);
-            } else {
-                const editor = vscode.window.activeTextEditor;
-                if (editor && isCalmFile(editor.document.uri.fsPath)) {
-                    document = editor.document;
-                }
-            }
-
-            if (!document) {
+            if (!document || !isCalmDocument(document)) {
                 vscode.window.showWarningMessage(
-                    'Open a .calm.json file first.'
+                    'Not a CALM architecture. Open one, or add its path to the calm.files.globs setting.'
                 );
                 return;
             }
 
             if (!canvasPanel) {
-                canvasPanel = new CanvasPanel(context, outputChannel);
+                canvasPanel = new CanvasPanel(context, outputChannel, diagnostics);
                 canvasPanel.onDispose(() => {
                     canvasPanel = undefined;
                 });
@@ -75,27 +66,132 @@ export function activate(context: vscode.ExtensionContext): void {
     );
 
     context.subscriptions.push(openCanvas);
+    context.subscriptions.push(
+        vscode.commands.registerCommand('calm.saveDocument', () => canvasPanel?.requestSave())
+    );
 
-    const importService = new SvgImportService(outputChannel);
+    const svgImportService = new SvgImportService(outputChannel);
     const importSvg = vscode.commands.registerCommand(
         'calm.importSvg',
         async (uri?: vscode.Uri) => {
-            await importService.importSvgToNewFile(uri);
+            await svgImportService.importSvgToNewFile(uri);
         }
     );
     context.subscriptions.push(importSvg);
 
-    // Inline "View in CALM Canvas" affordances on CALM documents.
-    const calmSelector: vscode.DocumentSelector = [
-        { pattern: '**/*.calm.json' },
-        { pattern: '**/*.architecture.json' },
-    ];
-    context.subscriptions.push(
-        vscode.languages.registerCodeLensProvider(
-            calmSelector,
-            new CalmCanvasCodeLensProvider()
-        )
+    // --- Export/Import Bundle commands ---
+    const exportService = new ExportService(outputChannel);
+    const importService = new ImportService(outputChannel);
+
+    const exportBundle = vscode.commands.registerCommand(
+        'calm.exportBundle',
+        async (uri?: vscode.Uri) => {
+            try {
+                const document = uri
+                    ? await vscode.workspace.openTextDocument(uri)
+                    : vscode.window.activeTextEditor?.document;
+
+                if (!document) {
+                    void vscode.window.showErrorMessage('No architecture file is currently open');
+                    return;
+                }
+                if (document.isDirty && !await document.save()) {
+                    throw new Error('Save the document before exporting the bundle');
+                }
+
+                const filePath = document.uri.fsPath;
+                const fileName = path.basename(filePath);
+                const currentDirectory = path.dirname(filePath);
+
+                const result = await exportService.exportBundle({
+                    architecturePath: fileName === 'index.md' ? undefined : filePath,
+                    currentDirectory,
+                });
+
+                let message = `Exported ${result.fileCount} files to ${path.basename(result.archivePath)}`;
+                if (result.warnings.length > 0) {
+                    message += ` (${result.warnings.length} warnings)`;
+                }
+
+                const selection = await vscode.window.showInformationMessage(
+                    message,
+                    'Open Folder',
+                    'OK'
+                );
+
+                if (selection === 'Open Folder') {
+                    await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(result.archivePath));
+                }
+
+                outputChannel.appendLine(`[Export] Success: ${result.archivePath}`);
+            } catch (err) {
+                if (err instanceof ExportCancelledError) {
+                    outputChannel.appendLine('[Export] Cancelled by user');
+                    return;
+                }
+
+                const message = err instanceof Error ? err.message : String(err);
+                outputChannel.appendLine(`[Export] ERROR: ${message}`);
+
+                void vscode.window.showErrorMessage(`Export failed: ${message}`);
+            }
+        }
     );
+    context.subscriptions.push(exportBundle);
+
+    const importBundle = vscode.commands.registerCommand(
+        'calm.importBundle',
+        async (uri?: vscode.Uri) => {
+            try {
+                const zipPath = uri?.fsPath;
+                const result = await importService.importBundle({
+                    zipPath,
+                });
+
+                const selection = await vscode.window.showInformationMessage(
+                    `Imported ${result.fileCount} files to ${path.basename(result.extractedPath)}`,
+                    'Open Folder',
+                    'OK'
+                );
+
+                if (selection === 'Open Folder') {
+                    await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(result.extractedPath));
+                }
+
+                outputChannel.appendLine(`[Import] Success: ${result.extractedPath}`);
+            } catch (err) {
+                if (err instanceof ImportCancelledError) {
+                    outputChannel.appendLine('[Import] Cancelled by user');
+                    return;
+                }
+
+                const message = err instanceof Error ? err.message : String(err);
+                outputChannel.appendLine(`[Import] ERROR: ${message}`);
+
+                void vscode.window.showErrorMessage(`Import failed: ${message}`);
+            }
+        }
+    );
+    context.subscriptions.push(importBundle);
+
+    // Inline "View in CALM Canvas" affordances on CALM documents.
+    // By path, not language, so a JSON file in another language mode still qualifies
+    const jsonFiles: vscode.DocumentSelector = { pattern: '**/*.json' };
+    const codeLensProvider = new CalmCanvasCodeLensProvider();
+    context.subscriptions.push(
+        vscode.languages.registerCodeLensProvider(jsonFiles, codeLensProvider)
+    );
+
+    context.subscriptions.push(
+        vscode.languages.registerHoverProvider(jsonFiles, new CalmHoverProvider())
+    );
+
+    diagnostics = new ValidationDiagnostics(
+        (message) => outputChannel.appendLine(`[Validation] ${message}`),
+        () => canvasPanel?.getHubStandardNodes() ?? [],
+    );
+    context.subscriptions.push(diagnostics);
+    diagnostics.start();
 
     // --- CalmHub integration ---
     hubStatusBar = new HubStatusBar();
@@ -119,16 +215,18 @@ export function activate(context: vscode.ExtensionContext): void {
         refreshFromHubCmd
     );
 
-    // Auto-connect if URL is configured and autoConnect is enabled
-    const hubUrl = vscode.workspace
-        .getConfiguration('calm.hub')
-        .get<string>('url');
-    const autoConnect = vscode.workspace
-        .getConfiguration('calm.hub')
-        .get<boolean>('autoConnect', true);
-    if (hubUrl && autoConnect) {
-        connectToHub(context);
-    }
+    // Any JSON file starts the extension. The Hub waits for a CALM document, so that
+    // other projects show no status item and make no connection.
+    const onFirstFound = () => {
+        hubStatusBar?.show();
+        const config = vscode.workspace.getConfiguration('calm.hub');
+        // A user who connected by hand first must not get the Hub menu
+        const idle = hubStatusBar?.state === 'disconnected';
+        if (idle && config.get<string>('url') && config.get<boolean>('autoConnect', true)) {
+            void connectToHub(context);
+        }
+    };
+    trackCalmDocuments(context, onFirstFound, () => codeLensProvider.refresh());
 }
 
 export type HubMenuAction =
@@ -168,6 +266,7 @@ export function hubMenuItems(state: 'connected' | 'error'): HubMenuItem[] {
 async function connectToHub(
     context: vscode.ExtensionContext
 ): Promise<void> {
+    hubStatusBar?.show();
     let url = vscode.workspace
         .getConfiguration('calm.hub')
         .get<string>('url');
@@ -228,6 +327,7 @@ async function connectToHub(
         // Assign to module-level only after successful auth
         hubClient = client;
         hubAuthService = authService;
+        diagnostics?.setHubClient(client);
 
         const namespaces = await hubClient.getNamespaces();
         const availableNames = namespaces.map((ns: { name: string }) => ns.name);
@@ -291,6 +391,7 @@ export async function disconnectFromHub(
     hubClient = undefined;
     hubAuthService = undefined;
     hubStatusBar?.setState('disconnected');
+    diagnostics?.setHubClient(undefined);
     void canvasPanel?.setHubConnection(undefined);
     if (options.clearUrl) {
         await vscode.workspace
@@ -323,6 +424,7 @@ async function refreshFromHub(): Promise<void> {
         hubStatusBar.setState('connected', availableNames.length);
         hubStatusBar.setAvailableAndSelected(availableNames, validSelection);
         void canvasPanel?.setHubConnection(hubClient, true);
+        diagnostics?.setHubClient(hubClient);
         outputChannel.appendLine(
             `[INFO] Refreshed from CalmHub (clean) — ${availableNames.length} namespace(s)`
         );
