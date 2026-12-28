@@ -186,6 +186,11 @@ describe('build workflow paths', () => {
     const byName = workspaceFolders();
 
     for (const [workflow, { folders, dependencies = [], inputs = [], partial = [], maven }] of Object.entries(BUILDS)) {
+        // This fork keeps only the Docker Hub publish workflows and a few builds. Skip a build
+        // workflow that is not in the tree instead of failing the check that upstream added.
+        if (!existsSync(join(WORKFLOWS, workflow))) {
+            continue;
+        }
         describe(workflow, () => {
             const paths = pullRequestPaths(readFileSync(join(WORKFLOWS, workflow), 'utf8')) ?? [];
             const needed = new Set([...folders, ...dependencies]);
