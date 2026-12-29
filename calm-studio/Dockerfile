@@ -12,7 +12,7 @@
 #
 
 # ---- build ----
-FROM node:26.3.1-bookworm-slim AS build
+FROM node:26.15.1-bookworm-slim AS build
 
 WORKDIR /src
 ENV HUSKY=0
@@ -88,10 +88,10 @@ RUN npm run build --workspace=calm-models \
 # ---- runtime ----
 # Stable nginx without the optional modules that pull libxml2 and curl.
 # 1.30.8 fixes the HTTP/2 CVEs in 1.30.6 (CVE-2026-123007 and the related set).
-# zlib 1.4 and musl 1.2.6-r6 are not in this image yet. musl r6 is only in Alpine 3.25.
+# zlib 1.4 is not in this image yet. Install the patched musl from Alpine 3.25.
 FROM nginx:1.30.8-alpine-slim
 RUN apk add --no-cache --upgrade zlib \
- && apk add --no-cache --upgrade --repository https://dl-cdn.alpinelinux.org/alpine/v3.25/main 'musl=1.2.6-r6' 'musl-utils=1.2.6-r6'
+ && apk add --no-cache --upgrade --repository https://dl-cdn.alpinelinux.org/alpine/v3.25/main musl musl-utils
 
 ARG BASE_PATH=
 ENV BASE_PATH=${BASE_PATH}
