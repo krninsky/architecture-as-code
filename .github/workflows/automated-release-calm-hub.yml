@@ -326,50 +326,11 @@ jobs:
           git tag -a "calm-hub-v$VERSION" "$SHA" -m "CALM Hub $VERSION"
           git push origin "calm-hub-v$VERSION"
 
-  # A tag pushed with GITHUB_TOKEN starts no workflows, so the release calls the publish workflows.
-  docker-jvm:
-    needs: tag
-    permissions:
-      contents: read
-    uses: ./.github/workflows/docker-publish-calm-hub.yml
-    with:
-      version: ${{ needs.tag.outputs.version }}
-      ref: ${{ needs.tag.outputs.sha }}
-    secrets: inherit
-
-  docker-native:
-    needs: tag
-    permissions:
-      contents: read
-    uses: ./.github/workflows/docker-publish-calm-hub-native.yml
-    with:
-      version: ${{ needs.tag.outputs.version }}
-      ref: ${{ needs.tag.outputs.sha }}
-    secrets: inherit
-
-  docker-readonly:
-    needs: tag
-    permissions:
-      contents: read
-    uses: ./.github/workflows/docker-publish-calm-hub-readonly.yml
-    with:
-      version: ${{ needs.tag.outputs.version }}
-      ref: ${{ needs.tag.outputs.sha }}
-    secrets: inherit
-
-  docker-readonly-native:
-    needs: tag
-    permissions:
-      contents: read
-    uses: ./.github/workflows/docker-publish-calm-hub-readonly-native.yml
-    with:
-      version: ${{ needs.tag.outputs.version }}
-      ref: ${{ needs.tag.outputs.sha }}
-    secrets: inherit
-
-  # Last, so that a published release always has its images.
+  # This fork publishes Hub images from dockerhub-publish-calm-hub.yml.
+  # The upstream docker-publish-calm-hub*.yml workflows are not in this tree,
+  # and GitHub rejects a workflow that calls a missing file.
   github-release:
-    needs: [tag, docker-jvm, docker-native, docker-readonly, docker-readonly-native]
+    needs: tag
     runs-on: ubuntu-latest
     permissions:
       contents: write
