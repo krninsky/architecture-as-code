@@ -1,16 +1,10 @@
 import type { CanvasFeatureCanvasView, CanvasFeatureDefinition, CanvasFeatureDropContext, CanvasFeatureId } from './types';
 import type { NodeTypes } from 'reactflow';
-import { relationshipDrawFeature } from './relationship-draw/feature';
-import { metadataEditorFeature } from './metadata-editor/feature';
-import { diagramFilterFeature } from './diagram-filter/feature';
-import { alignSelectionFeature } from './align-selection/feature';
-import { duplicateNodeFeature } from './duplicate-node/feature';
 
-// Vite expands this glob at build time; adding a feature folder needs no core import change.
-const featureModules = import.meta.glob<Record<string, CanvasFeatureDefinition>>('./**/feature.ts', {
+// Vite expands this glob at build time. A type argument makes the Vitest transform keep an old file list.
+const featureModules = import.meta.glob('./**/feature.ts', {
     eager: true,
-});
-const explicitFeatures = [relationshipDrawFeature, metadataEditorFeature, diagramFilterFeature, alignSelectionFeature, duplicateNodeFeature];
+}) as Record<string, Record<string, CanvasFeatureDefinition>>;
 
 export function validateFeatureDefinitions(
     definitions: readonly CanvasFeatureDefinition[],
@@ -35,11 +29,9 @@ export function validateFeatureDefinitions(
     return definitions;
 }
 
-const discoveredFeatures = Object.values(featureModules).flatMap((featureModule) => Object.values(featureModule));
-export const canvasFeatures = validateFeatureDefinitions([
-    ...discoveredFeatures,
-    ...explicitFeatures.filter((feature) => !discoveredFeatures.some((found) => found.id === feature.id)),
-]);
+export const canvasFeatures = validateFeatureDefinitions(
+    Object.values(featureModules).flatMap((featureModule) => Object.values(featureModule)),
+);
 
 export function resolveEnabledFeatures(
     configured: readonly string[] | undefined,
