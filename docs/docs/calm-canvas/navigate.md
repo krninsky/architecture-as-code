@@ -22,7 +22,7 @@ The canvas shows and highlights [flows](../core-concepts/flows.md). It does not 
 
 <CanvasDemo name="navigate" title="Demo: search and open a detailed architecture" />
 
-A node can name a file that describes it in more detail, in `details.detailed-architecture`. Double-click the node to open that file. Use the breadcrumbs to go back.
+A node can name a file that describes it in more detail, in `details.detailed-architecture`. Double-click the node to open that file as its own canvas tab. The parent tab stays. Drill-up returns to the parent tab.
 
 The canvas opens relative paths. It does not open URLs yet ([#3672](https://github.com/finos/architecture-as-code/issues/3672)).
 
@@ -31,4 +31,4 @@ Double-click a node that you made from a workspace [standard node](standards-and
 ## In the JSON editor
 
 - Hover over a `unique-id`, or a reference to one, to see the CALM id.
-- Select **View in CALM Canvas** above a node to open the canvas.
+- Select **Canvas** in the editor title, or press `Ctrl+Shift+V`, to open the canvas of the same file.

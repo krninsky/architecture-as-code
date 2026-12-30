@@ -199,6 +199,20 @@ describe('CALM documents with other file names (#3678)', () => {
         await registeredCommands.get('calm.openCanvas')!(vscode.Uri.file('/w/system.json'));
     }
 
+    it('switches the same file to JSON and back to the canvas', async () => {
+        activate(context());
+        const uri = vscode.Uri.file('/w/payments.architecture.json');
+        (vscode.window as { activeTextEditor: unknown }).activeTextEditor = {
+            document: { uri, getText: () => architecture, offsetAt: () => 0 },
+            selection: { active: { line: 0, character: 0 } },
+        };
+        (vscode.window as { visibleTextEditors: unknown[] }).visibleTextEditors = [];
+        await registeredCommands.get('calm.showJson')!();
+        expect(vscode.commands.executeCommand).toHaveBeenCalledWith('vscode.openWith', uri, 'default');
+        await registeredCommands.get('calm.toggleCanvasJson')!();
+        expect(opened).toContain('/w/payments.architecture.json');
+    });
+
     it('opens the canvas for a CALM architecture', async () => {
         await open(architecture);
 

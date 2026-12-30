@@ -20,7 +20,9 @@ You can change the size of the panes, and collapse the **Properties** panel. The
 
 ## Which files open
 
-The canvas opens a `.json` file when:
+A `*.calm.json` or `*.architecture.json` file opens as the canvas in that tab. Use **JSON** in the editor title, or `Ctrl+Shift+V`, to see the text of the same file. A `.json` file that is CALM only by its content opens as JSON. **CALM: View in CALM Canvas** then opens the canvas for it.
+
+The canvas also opens a `.json` file when:
 
 - its path matches `calm.files.globs` (by default `*.calm.json` and `*.architecture.json`), or
 - its content is a CALM architecture.
@@ -59,7 +61,7 @@ canvas refuses a name that is in use, or one that it uses itself, and says why.
 
 | Action | How |
 | --- | --- |
-| Undo | `Ctrl+Z` / `Cmd+Z` |
+| Undo | `Ctrl+Z` / `Cmd+Z`. This undoes the last edit of the file. |
 | Redo | `Ctrl+Shift+Z` or `Ctrl+Y` / `Cmd+Shift+Z` |
 | Copy and paste a node | `Ctrl+C`, `Ctrl+V` / `Cmd+C`, `Cmd+V` |
 | Delete the selection | `Delete` or `Backspace` |

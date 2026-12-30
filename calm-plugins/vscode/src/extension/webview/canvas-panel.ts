@@ -109,6 +109,7 @@ export class CanvasPanel {
     private lastSaveRequest = 0;
     private lastFocused: ModelElement | undefined;
     private parentUri: vscode.Uri | undefined;
+    private pendingSelect: ModelElement | undefined;
     private textChangeTimer: ReturnType<typeof setTimeout> | undefined;
     /** Resolves once the initial local asset scan completes. */
     private scanReadyPromise: Promise<void> = Promise.resolve();
@@ -308,6 +309,10 @@ export class CanvasPanel {
 
     /** Sends the canvas selection after the custom editor has loaded. */
     selectElement(element: ModelElement): void {
+        if (!this.webviewReady) {
+            this.pendingSelect = element;
+            return;
+        }
         this.postMessage({ type: 'selectElement', element });
     }
 
@@ -438,6 +443,10 @@ export class CanvasPanel {
                     `[CanvasPanel] Webview ready. scanReady=${this.scanReady}`
                 );
                 this.sendInitialData();
+                if (this.pendingSelect) {
+                    this.postMessage({ type: 'selectElement', element: this.pendingSelect });
+                    this.pendingSelect = undefined;
+                }
                 this.sendPacks();
                 // Load Hub cache on ready so palette appears instantly
                 if (this.hubClient && this.hubAssetService && this.hubBaseHash) {

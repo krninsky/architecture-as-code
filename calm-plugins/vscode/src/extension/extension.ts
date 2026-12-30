@@ -98,7 +98,7 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.commands.registerCommand('calm.showJson', () => showJson()),
         vscode.commands.registerCommand('calm.showCanvas', () => showCanvas()),
         vscode.commands.registerCommand('calm.toggleCanvasJson', async () => {
-            if (vscode.window.activeTextEditor && isCalm(vscode.window.activeTextEditor.document)) {
+            if (vscode.window.activeTextEditor && isCalmDocument(vscode.window.activeTextEditor.document)) {
                 await showCanvas();
             } else {
                 await showJson();
