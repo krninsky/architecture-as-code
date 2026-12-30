@@ -58,6 +58,8 @@ import { keepSelectedNodes, keepSelectedEdges } from './transforms/keep-selectio
 import { MembershipField } from './panels/MembershipField';
 import { withoutUncheckedLayout } from './transforms/unchecked-layout';
 import { packChildrenInSquareGrid } from './transforms/container-grid';
+import { duplicateNode } from './transforms/duplicate-node';
+import { DuplicateDialog } from './panels/DuplicateDialog';
 import { acceptEdit } from './stores/schema-guard';
 import { findIdProblems, idsIn } from '../core/ids';
 import { IdField } from './panels/IdField';
@@ -197,6 +199,7 @@ function CanvasApp() {
     const [selectedNode, setSelectedNode] = useState<Node | null>(null);
     const [selectedEdge, setSelectedEdge] = useState<Edge | null>(null);
     const [containmentAsk, setContainmentAsk] = useState<{ nodes: Node[]; plan: DropPlan } | null>(null);
+    const [duplicateAsk, setDuplicateAsk] = useState<{ sourceId: string; position: { x: number; y: number }; defaultName: string } | null>(null);
     // Where the selected drawing is. A load can give the drawing at that place another id, or give its id to another drawing.
     const [selectedPlace, setSelectedPlace] = useState<string | null>(null);
     /** The picked Model pane row that has nothing to select on the canvas. */
@@ -1082,6 +1085,14 @@ function CanvasApp() {
         lastDrag.current = null;
         setDrop(null);
         if (store.readonlyMode) return;
+        const duplicate = !!(event as { ctrlKey?: boolean; metaKey?: boolean }).ctrlKey || !!(event as { metaKey?: boolean }).metaKey;
+        if (duplicate && dragged.length === 1) {
+            const source = dragged[0]!;
+            const from = dragStart.current.get(source.id);
+            if (from) setNodes((current) => current.map((node) => node.id === source.id ? { ...node, position: from } : node));
+            setDuplicateAsk({ sourceId: source.id, position: { ...source.position }, defaultName: String((source.data as { label?: string }).label ?? source.id) });
+            return;
+        }
         // ReactFlow also reports a click as a drag. A click changes nothing.
         const unmoved = dragged.every((n) => {
             const from = dragStart.current.get(n.id);
@@ -1108,7 +1119,7 @@ function CanvasApp() {
         setEdges(edit.edges);
         // A new member of a container with several drawings is drawn in each after a rebuild
         emitChange(false, edit.reload, 0);
-    }, [evaluateDrop, setNodes, setEdges, emitChange, store.readonlyMode]);
+    }, [evaluateDrop, setNodes, setEdges, emitChange, store.readonlyMode, setDuplicateAsk]);
 
     const finishContainmentAsk = useCallback((type: 'composed-of' | 'deployed-in' | null) => {
         const ask = containmentAsk;
@@ -1837,6 +1848,22 @@ function CanvasApp() {
                     onConfirm={(choice) => {
                         setPrompt(null);
                         applyType(prompt.edgeId, prompt.kind === 'join' ? undefined : 'interacts', choice);
+                    }}
+                />
+            )}
+
+            {duplicateAsk && (
+                <DuplicateDialog
+                    defaultName={duplicateAsk.defaultName}
+                    onCancel={() => setDuplicateAsk(null)}
+                    onOk={(name, copyRelationships) => {
+                        const next = duplicateNode(nodesRef.current, edgesRef.current, duplicateAsk.sourceId, name, duplicateAsk.position, copyRelationships, doc.text ?? '');
+                        setNodes(next.nodes);
+                        setEdges(next.edges);
+                        edgesRef.current = next.edges;
+                        pendingNodesRef.current = next.nodes;
+                        setDuplicateAsk(null);
+                        emitChange(true);
                     }}
                 />
             )}
