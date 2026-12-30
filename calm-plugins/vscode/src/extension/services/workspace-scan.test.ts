@@ -29,4 +29,24 @@ describe('workspace scan', () => {
     it('lists usage in the other file and not node_modules', () => {
         expect(findUsage('api', files, '/ws/a.architecture.json')).toEqual(['/ws/b.architecture.json']);
     });
+
+    it('stores the defining file of a reference neighbor', () => {
+        const chain = {
+            ...files,
+            '/ws/b.architecture.json': JSON.stringify({
+                nodes: [
+                    { 'unique-id': 'api' },
+                    { 'unique-id': 'db', name: 'DB', 'node-type': 'database', details: { 'detailed-architecture': 'c.architecture.json' } },
+                ],
+                relationships: [{ 'unique-id': 'r1', 'relationship-type': { connects: { source: { node: 'api' }, destination: { node: 'db' } } } }],
+            }),
+            '/ws/c.architecture.json': JSON.stringify({ nodes: [{ 'unique-id': 'db', name: 'DB' }], relationships: [] }),
+        };
+        expect(findNeighbors('api', chain, '/ws/a.architecture.json')[0]?.definingPath).toBe('/ws/c.architecture.json');
+    });
+
+    it('stops at the scan cap', () => {
+        const many = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`/ws/${i}.architecture.json`, '{"nodes":[],"relationships":[]}']));
+        expect(findNeighbors('api', many, '/ws/open.json', 2)).toEqual([]);
+    });
 });
