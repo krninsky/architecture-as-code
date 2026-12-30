@@ -200,6 +200,8 @@ function CanvasApp() {
     const [selectedEdge, setSelectedEdge] = useState<Edge | null>(null);
     const [containmentAsk, setContainmentAsk] = useState<{ nodes: Node[]; plan: DropPlan } | null>(null);
     const [duplicateAsk, setDuplicateAsk] = useState<{ sourceId: string; position: { x: number; y: number }; defaultName: string } | null>(null);
+    const [gridAsk, setGridAsk] = useState(false);
+    const [gridColumns, setGridColumns] = useState('');
     // Where the selected drawing is. A load can give the drawing at that place another id, or give its id to another drawing.
     const [selectedPlace, setSelectedPlace] = useState<string | null>(null);
     /** The picked Model pane row that has nothing to select on the canvas. */
@@ -1325,7 +1327,7 @@ function CanvasApp() {
         } catch { /* */ }
     }), [doc, changeAfterWrite, setNodes, setEdges, emitChange]);
 
-    const arrangeContainerGrid = useCallback(() => changeAfterWrite(() => {
+    const arrangeContainerGrid = useCallback((columns?: number) => changeAfterWrite(() => {
         const container = nodesRef.current.find((node) => node.id === selectedNode?.id);
         if (!container) return;
         const children = nodesRef.current.filter((node) => node.parentId === container.id);
@@ -1334,17 +1336,16 @@ function CanvasApp() {
             id: child.id,
             width: child.width ?? 160,
             height: child.height ?? 60,
-        })));
-        setNodes((current) => {
-            const next = current.map((node) => {
-                const position = packed.positions[node.id];
-                if (position) return { ...node, position };
-                if (node.id === container.id) return { ...node, width: packed.width, height: packed.height, style: { ...node.style, width: packed.width, height: packed.height } };
-                return node;
-            });
-            pendingNodesRef.current = next;
-            return next;
+        })), columns);
+        const next = nodesRef.current.map((node) => {
+            const position = packed.positions[node.id];
+            if (position) return { ...node, position };
+            if (node.id === container.id) return { ...node, width: packed.width, height: packed.height, style: { ...node.style, width: packed.width, height: packed.height } };
+            return node;
         });
+        nodesRef.current = next;
+        pendingNodesRef.current = next;
+        setNodes(next);
         emitChange(true);
     }), [changeAfterWrite, emitChange, selectedNode, setNodes]);
 
@@ -1606,7 +1607,7 @@ function CanvasApp() {
                 <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
                     <button onClick={() => handleLayout('DOWN')} className="fid-toolbar-btn" title="Top-to-bottom layout">↓ Layout</button>
                     <button onClick={() => handleLayout('RIGHT')} className="fid-toolbar-btn" title="Left-to-right layout">→ Layout</button>
-                    <button onClick={() => arrangeContainerGrid()} className="fid-toolbar-btn" title="Arrange container children in a grid">Arrange in grid</button>
+                    <button onClick={() => setGridAsk(true)} className="fid-toolbar-btn" title="Arrange container children in a grid">Arrange in grid</button>
                     <span className="fid-toolbar-sep" />
                     <CanvasToolbar
                         enabledFeatures={enabledCanvasFeatures}
@@ -1855,6 +1856,18 @@ function CanvasApp() {
                         applyType(prompt.edgeId, prompt.kind === 'join' ? undefined : 'interacts', choice);
                     }}
                 />
+            )}
+
+            {gridAsk && (
+                <div role="dialog" aria-label="Grid columns" onKeyDown={(e) => { if (e.key === 'Escape') setGridAsk(false); }}>
+                    <label>Columns <input aria-label="Columns" value={gridColumns} onChange={(e) => setGridColumns(e.target.value)} /></label>
+                    <button type="button" onClick={() => {
+                        const columns = Number(gridColumns);
+                        setGridAsk(false);
+                        arrangeContainerGrid(Number.isInteger(columns) && columns > 0 ? columns : undefined);
+                    }}>Apply</button>
+                    <button type="button" onClick={() => setGridAsk(false)}>Cancel</button>
+                </div>
             )}
 
             {duplicateAsk && (

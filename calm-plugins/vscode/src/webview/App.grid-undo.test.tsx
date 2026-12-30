@@ -44,6 +44,7 @@ describe('App: container grid undo', () => {
         act(() => flow.onNodeClick?.({}, flow.nodes.find((n) => n.id === 'box')!));
         const before = flow.nodes.find((n) => n.id === 'a')!.position;
         act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Arrange in grid')!.click());
+        act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Apply')!.click());
         act(() => vi.runAllTimers());
         expect(posted.map((m) => m.type)).toContain('canvasChanged');
         const saved = JSON.parse(posted.filter((m) => m.type === 'canvasChanged').at(-1)!.json!);
@@ -54,5 +55,25 @@ describe('App: container grid undo', () => {
         act(() => { window.dispatchEvent(new MessageEvent('message', { data: { type: 'modelUpdated', json: change.base, source: 'text-editor' } })); });
         act(() => vi.runAllTimers());
         expect(flow.nodes.find((n) => n.id === 'a')!.position.x).toBe(before.x);
+    });
+
+    it('uses two columns when the popover sets them, and cancel writes nothing', () => {
+        act(() => flow.onNodeClick?.({}, flow.nodes.find((n) => n.id === 'box')!));
+        act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Arrange in grid')!.click());
+        act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!.click());
+        expect(posted.filter((m) => m.type === 'canvasChanged')).toHaveLength(0);
+        act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Arrange in grid')!.click());
+        const input = document.querySelector('input[aria-label="Columns"]') as HTMLInputElement;
+        act(() => {
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+            setter.call(input, '2');
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Apply')!.click());
+        act(() => vi.runAllTimers());
+        const child = (id: string) => flow.nodes.find((n) => n.id === id)!;
+        expect(child('b').position.y).toBe(child('a').position.y);
+        expect(child('c').position.x).toBe(child('a').position.x);
+        expect(child('c').position.y).toBeGreaterThan(child('a').position.y);
     });
 });
