@@ -31,6 +31,12 @@ describe('ADR list', () => {
             setter.call(edit, 'docs/adr-001.md');
             edit.dispatchEvent(new Event('focusout', { bubbles: true }));
         });
+        act(() => window.dispatchEvent(new CustomEvent('calm-adr-preview', { detail: '| A | B |\n| --- | --- |\n| 1 | 2 |' })));
+        expect(host.querySelector('[aria-label="ADR preview"]')).not.toBeNull();
+        act(() => (host.querySelector('[data-adr-backdrop]') as HTMLElement).click());
+        expect(host.querySelector('[aria-label="ADR preview"]')).not.toBeNull();
+        act(() => host.querySelector('[aria-label="ADR preview"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+        expect(host.querySelector('[aria-label="ADR preview"]')).toBeNull();
         act(() => root.unmount());
         host.remove();
     });

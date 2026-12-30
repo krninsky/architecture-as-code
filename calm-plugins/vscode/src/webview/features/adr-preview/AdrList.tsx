@@ -53,6 +53,7 @@ export function AdrList({ runtime }: { runtime: CanvasFeatureRuntime }) {
                 </>
             )}
             {preview && (
+                <div data-adr-backdrop="" onClick={(e) => e.stopPropagation()}>
                 <div role="dialog" aria-label="ADR preview" onKeyDown={(e) => { if (e.key === 'Escape') setPreview(null); }}>
                     {renderSafeMarkdown(preview).map((node, index) => {
                         if (node.kind === 'table') return <table key={index}><tbody>{node.rows.map((row, r) => <tr key={r}>{row.map((cell) => <td key={cell}>{cell}</td>)}</tr>)}</tbody></table>;
@@ -61,6 +62,7 @@ export function AdrList({ runtime }: { runtime: CanvasFeatureRuntime }) {
                         return <p key={index}>{node.kind === 'text' ? node.text : node.text}</p>;
                     })}
                     <button type="button" onClick={() => setPreview(null)}>Close</button>
+                </div>
                 </div>
             )}
         </div>

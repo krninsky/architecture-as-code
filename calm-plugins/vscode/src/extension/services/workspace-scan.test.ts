@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findNeighbors, findUsage } from './workspace-scan';
+import { findNeighbors, findUsage, neighborPickItems } from './workspace-scan';
 
 const files = {
     '/ws/a.architecture.json': JSON.stringify({
@@ -24,6 +24,13 @@ describe('workspace scan', () => {
         const hits = findNeighbors('api', files, '/ws/a.architecture.json');
         expect(hits).toHaveLength(1);
         expect(hits[0]).toMatchObject({ nodeId: 'db', file: '/ws/b.architecture.json', relationshipId: 'r1' });
+    });
+
+    it('offers one Quick Pick hit from two architectures', () => {
+        const items = neighborPickItems('api', files, '/ws/a.architecture.json');
+        expect(items).toHaveLength(1);
+        expect(items[0]?.label).toBe('DB');
+        expect(items[0]?.description).toBe('/ws/b.architecture.json');
     });
 
     it('lists usage in the other file and not node_modules', () => {

@@ -76,6 +76,10 @@ export function findNeighbors(focusId: string, files: Record<string, string>, op
     return hits;
 }
 
+export function neighborPickItems(focusId: string, files: Record<string, string>, openFile: string): Array<{ label: string; description: string; hit: NeighborHit }> {
+    return findNeighbors(focusId, files, openFile).map((hit) => ({ label: hit.name, description: hit.file, hit }));
+}
+
 export function findUsage(id: string, files: Record<string, string>, openFile: string): string[] {
     return Object.entries(files)
         .filter(([file, text]) => file !== openFile && !file.includes('node_modules') && text.includes(`"${id}"`))

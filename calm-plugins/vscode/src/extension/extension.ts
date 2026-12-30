@@ -23,7 +23,7 @@ import { ReferenceDefinitionProvider } from './services/reference-definition';
 import { CalmReferenceProvider } from './services/calm-references';
 import { WorkspaceArchitectureTree, WorkspaceNodeDrag } from './services/workspace-tree';
 import { listTemplates } from './services/template-scan';
-import { findNeighbors } from './services/workspace-scan';
+import { findNeighbors, neighborPickItems } from './services/workspace-scan';
 import { ValidationDiagnostics } from './services/validation-diagnostics';
 
 let outputChannel: vscode.OutputChannel;
@@ -271,7 +271,7 @@ export function activate(context: vscode.ExtensionContext): void {
         }
         const open = vscode.window.activeTextEditor?.document.uri.fsPath ?? '';
         const hits = findNeighbors(focus.id, files, open);
-        const picked = await vscode.window.showQuickPick(hits.map((hit) => ({ label: hit.name, description: hit.file, hit })), { canPickMany: true });
+        const picked = await vscode.window.showQuickPick(neighborPickItems(focus.id, files, open), { canPickMany: true });
         if (!picked) return;
         session.postNeighborInsert(picked.map((item) => item.hit));
     }));

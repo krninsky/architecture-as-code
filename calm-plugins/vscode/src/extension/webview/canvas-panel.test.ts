@@ -886,6 +886,66 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
     });
 });
 
+describe('CanvasPanel ADR and extract', () => {
+    let dir: string;
+    let panel: CanvasPanel;
+    let posted: ExtToWebviewMessage[];
+    let handler: ((msg: WebviewToExtMessage) => void) | undefined;
+
+    beforeEach(() => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-adr-'));
+        fs.writeFileSync(path.join(dir, 'arch.architecture.json'), JSON.stringify({ nodes: [{ 'unique-id': 'platform', name: 'Platform', 'node-type': 'system', description: 'p' }], relationships: [], adrs: ['docs/adr-001.md'] }));
+        fs.mkdirSync(path.join(dir, 'docs'));
+        fs.writeFileSync(path.join(dir, 'docs', 'adr-001.md'), '# ADR');
+        posted = [];
+        handler = undefined;
+        vscode.workspace.workspaceFolders = [{ uri: vscode.Uri.file(dir) }] as vscode.WorkspaceFolder[];
+        vscode.workspace.fs.stat = async (uri: vscode.Uri) => {
+            if (!fs.existsSync(uri.fsPath)) throw new Error('ENOENT');
+            return { type: 1, ctime: 0, mtime: 0, size: 1 };
+        };
+        vscode.workspace.fs.writeFile = async (uri: vscode.Uri, content: Uint8Array) => { fs.writeFileSync(uri.fsPath, Buffer.from(content)); };
+        (vscode.window as unknown as { createWebviewPanel: unknown }).createWebviewPanel = () => ({
+            webview: {
+                html: '', cspSource: 'vscode-webview:', asWebviewUri: (uri: vscode.Uri) => uri,
+                postMessage: async (msg: ExtToWebviewMessage) => { posted.push(msg); return true; },
+                onDidReceiveMessage: (cb: (msg: WebviewToExtMessage) => void) => { handler = cb; return { dispose: () => {} }; },
+            },
+            reveal: () => {}, onDidDispose: () => ({ dispose: () => {} }), dispose: () => {},
+        });
+        panel = new CanvasPanel({ subscriptions: [], extensionUri: vscode.Uri.file('/tmp/ext') } as unknown as vscode.ExtensionContext, vscode.window.createOutputChannel('test'));
+        const doc = {
+            uri: vscode.Uri.file(path.join(dir, 'arch.architecture.json')),
+            getText: () => fs.readFileSync(path.join(dir, 'arch.architecture.json'), 'utf8'),
+            positionAt: (offset: number) => offset,
+        };
+        panel.reveal(doc as unknown as vscode.TextDocument);
+    });
+
+    afterEach(() => {
+        panel.dispose();
+        fs.rmSync(dir, { recursive: true, force: true });
+        vi.restoreAllMocks();
+    });
+
+    it('opens a local Markdown ADR in the Markdown editor', async () => {
+        const execute = vi.spyOn(vscode.commands, 'executeCommand').mockResolvedValue(undefined);
+        handler!({ type: 'openAdr', ref: 'docs/adr-001.md' });
+        await vi.waitFor(() => expect(execute).toHaveBeenCalledWith('vscode.openWith', expect.objectContaining({ fsPath: path.join(dir, 'docs', 'adr-001.md') }), 'vscode.markdown.preview.editor'));
+        expect(execute.mock.calls.some(([command]) => command === 'markdown.showPreviewToSide')).toBe(false);
+    });
+
+    it('does not create the extract file until the parent edit is accepted', async () => {
+        const target = path.join(dir, 'platform.architecture.json');
+        vscode.window.showSaveDialog = async () => vscode.Uri.file(target);
+        handler!({ type: 'requestExtractDiagram', rootId: 'platform', document: fs.readFileSync(path.join(dir, 'arch.architecture.json'), 'utf8') });
+        await vi.waitFor(() => expect(posted.some((m) => m.type === 'extractDiagramResult')).toBe(true));
+        expect(fs.existsSync(target)).toBe(false);
+        handler!({ type: 'writeExtractFile' });
+        await vi.waitFor(() => expect(fs.existsSync(target)).toBe(true));
+    });
+});
+
 describe('CanvasPanel pattern $schema', () => {
     const SCHEMA = 'https://calm.finos.org/release/1.2/meta/calm.json';
     let dir: string;
