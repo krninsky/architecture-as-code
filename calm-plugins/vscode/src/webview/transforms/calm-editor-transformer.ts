@@ -277,12 +277,24 @@ export function flowToCalm(
 
     // Build edge relationships — group interacts edges by calmRelId
     const interactsGroups = new Map<string, { actor: string; targets: string[]; data: Record<string, unknown>; edge: Edge }>();
+    const optionsGroups = new Map<string, { key: string; decisions: Map<number, string[]>; data: Record<string, unknown>; edge: Edge }>();
 
     for (const edge of edges) {
         const data = (edge.data ?? {}) as Record<string, unknown>;
         const variant = (data.calmVariant as string) ?? 'connects';
         if (variant === 'deployed-in' || variant === 'composed-of') continue;
         const relId = (data.calmRelId as string) ?? edge.id;
+
+        if (variant === 'options') {
+            const key = (data.optionsKey as string) || 'options';
+            const existing = optionsGroups.get(relId) ?? { key, decisions: new Map<number, string[]>(), data, edge };
+            const index = typeof data.decisionIndex === 'number' ? data.decisionIndex : 0;
+            const nodes = existing.decisions.get(index) ?? [toCalmId(edge.source)];
+            if (!nodes.includes(toCalmId(edge.target))) nodes.push(toCalmId(edge.target));
+            existing.decisions.set(index, nodes);
+            optionsGroups.set(relId, existing);
+            continue;
+        }
 
         if (variant === 'interacts') {
             const existing = interactsGroups.get(relId);
@@ -320,6 +332,23 @@ export function flowToCalm(
             description: fileValue(data, 'description') || undefined,
             controls: data.controls || undefined,
             metadata: buildEdgeMetadata(data, original, group.edge),
+        }));
+    }
+
+    for (const [relId, group] of optionsGroups) {
+        const original = originalRels.get(relId);
+        const originalDecisions = Array.isArray(Object.values((original?.['relationship-type'] as object) ?? {})[0])
+            ? Object.values(original!['relationship-type'] as Record<string, Array<Record<string, unknown>>>)[0]!
+            : [];
+        const decisions = [...group.decisions.entries()].sort(([a], [b]) => a - b).map(([index, nodes]) => ({
+            ...(originalDecisions[index] ?? {}),
+            nodes,
+        }));
+        calmRelationships.push(applyCanvasFields(original, {
+            'unique-id': relId,
+            'relationship-type': { [group.key]: decisions },
+            description: fileValue(group.data, 'description') || undefined,
+            metadata: buildEdgeMetadata(group.data, original, group.edge),
         }));
     }
 
@@ -448,6 +477,8 @@ function isDrawnOnCanvas(rel: Record<string, unknown>): boolean {
     const rt = rel['relationship-type'] as Record<string, unknown> | undefined;
     if (!rt) return false;
     if (rt['deployed-in'] || rt['composed-of']) return true;
+    const optionsBody = Object.values(rt)[0];
+    if (Array.isArray(optionsBody) && optionsBody.some((item) => item && typeof item === 'object' && Array.isArray((item as { nodes?: unknown }).nodes))) return true;
     const interacts = rt.interacts as { actor?: string; nodes?: string[] } | undefined;
     if (!rt.connects && interacts) return !!interacts.actor && (interacts.nodes ?? []).some(Boolean);
     const variantKey = rt.connects ? 'connects' : Object.keys(rt)[0];

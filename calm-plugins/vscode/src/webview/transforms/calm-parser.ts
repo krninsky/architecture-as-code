@@ -242,6 +242,12 @@ export function parseCALMData(
     }
 
     // Build edges from non-containment relationships
+    function optionsDecisions(rt: Record<string, unknown>): Array<{ nodes?: unknown[] }> | undefined {
+        const value = Object.values(rt)[0];
+        if (!Array.isArray(value) || value.length === 0) return undefined;
+        if (!value.every((item) => item && typeof item === 'object' && Array.isArray((item as { nodes?: unknown }).nodes))) return undefined;
+        return value as Array<{ nodes?: unknown[] }>;
+    }
     const connectsList: ConnectsEntry[] = [];
     const relIds = fallbackIds(arch.relationships ?? [], fallbackRelationshipId);
     for (const [index, rel] of (arch.relationships ?? []).entries()) {
@@ -267,6 +273,39 @@ export function parseCALMData(
                 const { lineStyle, routing, sourceHandle, targetHandle, direction: metaDirection, edgeMetadata, lineColor, textColor, descriptionDisplay } = splitEdgeMetadata(rel.metadata);
                 connectsList.push({ relId, src, dst, sourceInterfaces: connects.source?.interfaces, destinationInterfaces: connects.destination?.interfaces, protocol, description, rawDescription: (rel as any).description, controls: (rel as any).controls, lineStyle, routing, sourceHandle, targetHandle, metaDirection, edgeMetadata, lineColor, textColor, descriptionDisplay });
             }
+        } else if (optionsDecisions(rt)) {
+            const decisions = optionsDecisions(rt)!;
+            const { lineStyle, routing, edgeMetadata, lineColor, textColor, descriptionDisplay } = splitEdgeMetadata(rel.metadata);
+            const description = optionalText((rel as any).description);
+            decisions.forEach((decision, decisionIndex) => {
+                const ids = (decision.nodes ?? []).filter((id): id is string => typeof id === 'string');
+                const [source, ...targets] = ids;
+                if (!source) return;
+                for (const target of targets) {
+                    if (!target) continue;
+                    edges.push({
+                        id: `${relId}__${decisionIndex}__${target}`,
+                        source,
+                        target,
+                        data: {
+                            calmVariant: 'options',
+                            calmRelId: relId,
+                            optionsKey: Object.keys(rt)[0],
+                            decisionIndex,
+                            description,
+                            lineStyle,
+                            routing,
+                            edgeMetadata,
+                            ...(lineColor ? { lineColor } : {}),
+                            ...(textColor ? { textColor } : {}),
+                            ...(descriptionDisplay ? { descriptionDisplay } : {}),
+                        },
+                        type: 'tooltip',
+                        markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15 },
+                        style: { strokeWidth: 1.5 },
+                    });
+                }
+            });
         } else if (interacts) {
             const actor = interacts.actor;
             const protocol = (rel as any).protocol as unknown;
