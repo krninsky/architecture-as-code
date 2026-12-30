@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { StandardNodeDef } from '../../core/asset-types';
 import { useCanvasStore } from '../stores/canvas-store';
 import { instantiateFromPattern } from './pattern-instantiation';
+import { patternChoices } from '../transforms/pattern-graph';
 
 interface PatternEntry { id: string; name: string; description: string; category: string; schema: unknown }
 
@@ -15,6 +16,8 @@ interface PatternPickerProps {
 
 export function PatternPicker({ visible, mode = 'apply', patterns, onApply, onClose }: PatternPickerProps) {
     const [search, setSearch] = useState('');
+    const [pending, setPending] = useState<PatternEntry | null>(null);
+    const [choice, setChoice] = useState(0);
     if (!visible) return null;
 
     const filtered = patterns.filter((p) =>
@@ -29,11 +32,15 @@ export function PatternPicker({ visible, mode = 'apply', patterns, onApply, onCl
         categoryGroups.get(cat)!.push(p);
     }
 
-    const handleApply = (entry: PatternEntry) => {
+    const applySchema = (entry: PatternEntry, schema: unknown) => {
         const standardNodes = useCanvasStore.getState().standardNodes as StandardNodeDef[];
-        const arch = instantiateFromPattern(entry.schema, standardNodes, entry.id);
+        const arch = instantiateFromPattern(schema, standardNodes, entry.id);
         onApply(arch, entry.id);
         onClose();
+    };
+    const handleApply = (entry: PatternEntry) => {
+        if (patternChoices(entry.schema).length > 0) { setPending(entry); return; }
+        applySchema(entry, entry.schema);
     };
 
     return (
@@ -61,6 +68,23 @@ export function PatternPicker({ visible, mode = 'apply', patterns, onApply, onCl
                     {filtered.length === 0 && <div style={{ textAlign: 'center', color: 'var(--calm-fg-muted)', fontSize: '12px', padding: '40px' }}>No patterns found</div>}
                 </div>
             </div>
+            {pending && (
+                <div role="dialog" aria-label="Pattern choices" onKeyDown={(e) => { if (e.key === 'Escape') setPending(null); }}>
+                    {patternChoices(pending.schema).map((group) => (
+                        <select key={group.index} aria-label="Choice" value={choice} onChange={(e) => setChoice(Number(e.target.value))}>
+                            {group.labels.map((label, index) => <option key={label} value={index}>{label}</option>)}
+                        </select>
+                    ))}
+                    <button type="button" onClick={() => {
+                        const schema = JSON.parse(JSON.stringify(pending.schema));
+                        const items = schema.properties.nodes.prefixItems;
+                        for (const group of patternChoices(pending.schema)) items[group.index] = items[group.index].oneOf[choice];
+                        applySchema(pending, schema);
+                        setPending(null);
+                    }}>OK</button>
+                    <button type="button" onClick={() => setPending(null)}>Cancel</button>
+                </div>
+            )}
         </div>
     );
 }

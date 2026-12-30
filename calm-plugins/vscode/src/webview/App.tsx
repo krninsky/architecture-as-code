@@ -65,6 +65,7 @@ import { isReferenceNode } from './transforms/reference-node';
 import { insertNeighbor } from './transforms/insert-neighbor';
 import { applyExtractToParent } from './transforms/extract-subgraph';
 import { dropWorkspaceNode } from './transforms/drop-workspace-node';
+import { architectureToPatternSchema, isPatternDocument, patternSchemaToArchitecture } from './transforms/pattern-graph';
 import { DuplicateDialog } from './panels/DuplicateDialog';
 import { acceptEdit } from './stores/schema-guard';
 import { findIdProblems, idsIn } from '../core/ids';
@@ -256,6 +257,7 @@ function CanvasApp() {
 
     // Fresh refs for nodes/edges, used while ReactFlow state updates are pending.
     const nodesRef = useRef(nodes);
+    const patternSchemaRef = useRef<unknown>(null);
     const edgesRef = useRef(edges);
     useEffect(() => {
         nodesRef.current = nodes;
@@ -295,6 +297,7 @@ function CanvasApp() {
             pendingNodesRef.current = null;
             const currentEdges = edgesRef.current;
             let arch = flowToCalm(currentNodes, currentEdges, currentState.documentControls, currentState.flows);
+            if (patternSchemaRef.current) arch = architectureToPatternSchema(arch, patternSchemaRef.current) as typeof arch;
             if (reload) arch.metadata = withMetadataKey(arch.metadata, '_layout', relayoutByPath(arch, currentNodes));
             if (!hasDocumentSchema(arch) && arch.nodes.length > 0) {
                 const firstType = (currentNodes[0]?.data as { calmType?: string } | undefined)?.calmType;
@@ -452,7 +455,10 @@ function CanvasApp() {
             return;
         }
         try {
-            const arch = JSON.parse(json) as CalmArchitecture;
+            const parsed = JSON.parse(json) as CalmArchitecture;
+            const patternSchema = isPatternDocument(parsed) ? parsed : null;
+            patternSchemaRef.current = patternSchema;
+            const arch = patternSchema ? { ...parsed, ...patternSchemaToArchitecture(parsed) } as CalmArchitecture : parsed;
             const idProblems = findIdProblems(arch);
             useCanvasStore.getState().setIdProblems(idProblems);
             if (!arch || !arch.nodes || arch.nodes.length === 0) {
