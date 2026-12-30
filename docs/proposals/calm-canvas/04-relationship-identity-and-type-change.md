@@ -28,6 +28,7 @@ Type-bound keys are `defaults.metadata` of the previous and next pack types, the
 | Item | Location |
 | --- | --- |
 | New id `rel-${Date.now()}`, then `-2`, … while the id occurs in the edges or the file text | `newRelationshipId` in `src/webview/transforms/relationship-type.ts` |
+| The properties panel can rename a node or relationship `unique-id`. The rename updates each place in the file that has that id | `IdField.tsx`, `rename-id.ts`, `App.tsx` `renameElement` |
 | New ids must match `a-z`, `0-9`, and `-`, and must be unique in the file | `calm-plugins/vscode/AGENTS.md`, `src/core/ids.ts` |
 | Type change | `changeType` in `relationship-type.ts`; `onEdgeUpdate` in `App.tsx` when `field === 'calmVariant'` |
 | Interacts join / swap dialog | `RelationshipPrompt.tsx`, `combineCandidates` |
@@ -37,10 +38,12 @@ Type-bound keys are `defaults.metadata` of the previous and next pack types, the
 
 A relationship created by a drag uses `allocateRelationshipId`: slug of `{source}-{type}-{target}` in lower case, with characters outside `a-z`, `0-9`, and `-` removed. An empty slug becomes `relationship`. If that id is already in the document or on an edge, append `-2`, `-3`, and so on.
 
-These ids are left as stored:
+Opening a file does not rename an id. These ids stay as stored until the user edits them in the properties panel:
 
 - any id already in the file, including `rel-<timestamp>` and `xy-edge…`
 - a containment id that the transformer already minted (`containment-…`)
+
+A rename the user types still goes through `renameId`. This proposal changes only the id given to a new relationship.
 
 `naming.patterns` from a CalmStudio project is not read.
 
