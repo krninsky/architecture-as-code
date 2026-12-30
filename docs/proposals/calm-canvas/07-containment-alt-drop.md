@@ -31,10 +31,10 @@ Backlog V6 and V7. Commit `0039d9335`. V18 fixed Alt+drag so the relationship is
 | Shift during drag selects the other type | `App.tsx` `handleNodeDrag` / `handleNodeDragStop` |
 | A plain node can become a container (at least 400 by 300) | `makeContainment` |
 | Actors are not targets; a container or a node that already has a parent does not become a child on drop | `handleNodeDragStop` |
-| Remove from container | `MembershipField.tsx` and `unparentDrawing` in `canvas-edits.ts` |
+| Remove from container | `MembershipField.tsx` and `unparentDrawing` in `canvas-edits.ts`. The webview also unparents on `Ctrl+Shift+U` / `Cmd+Shift+U` (`App.tsx`). On Windows and macOS that chord is Show Output. |
 | Empty container recorded on `_layout.container` until it has a member | `calm-editor-transformer.ts` |
 
-Shift is also the multi-select key (`selectionKeyCode="Shift"`). Do not give Shift a third meaning.
+Shift is also the multi-select key (`selectionKeyCode="Shift"`). Do not give Shift a third meaning. Do not bind `Ctrl+Shift+U`.
 
 ## Proposed behavior
 
@@ -43,6 +43,7 @@ Alt+drag is an extra gesture. Shift+drag keeps today's type flip and today's box
 - Alt+drag a node onto another node makes the target the container. If that container has no containment relationship yet, a dialog asks `composed-of` or `deployed-in`. The dialog stays open until the user chooses, cancels, or presses Escape. Cancel leaves both nodes unnested. The choice is remembered for that container for the session (`sessionStorage` key `calm-canvas.containment.<containerId>`).
 - If that container already has a containment type, Alt+drop adds the node to that relationship. It does not ask again.
 - Alt+drag a child out of its parent removes it from that relationship. The parent stays a container when other members remain. When it was the last member, the parent becomes an ordinary node unless `_layout` still marks it as a container the user has not cleared.
+- Unparent stays on Alt+drag out and on the properties Membership field. Remove the webview handler for `Ctrl+Shift+U`. Do not add a default keybinding for that chord.
 - A drop without Alt keeps today's parent-on-drop behavior. This proposal does not remove drop-to-nest. Studio disabled plain-drag parenting because Svelte Flow did it by accident. Canvas does it on purpose.
 - The palette containment choice ([02-relationship-palette.md](02-relationship-palette.md)) still nests on a normal drag and does not use the Alt dialog.
 - The container header shows a control that selects the hidden relationship and opens `EdgeProperties` for it. If both variants exist, the control lists both. Choosing one shows that relationship's id, description, and metadata. The line stays hidden.
@@ -57,6 +58,7 @@ Opening a file that has two `composed-of` relationships for the same container a
 4. Add a header button on the container node component (the React Flow container renderer under `src/webview/canvas/nodes/`). It sets `selectedEdgeId` to a synthetic selection `{ calmRelId, variant }` stored on the canvas store, and clears `selectedNodeId`. `EdgeProperties` already keys off the selected edge; build a transient edge from the relationship when no React Flow edge exists. Edits go through `onEdgeUpdate` and `flowToCalm`.
 5. The parser already parents every member. Do not add a second view merge. In `flowToCalm`, when the user edits that container's membership, write the merged relationship (first id, union of nodes, first relationship's other fields) and omit the later ids. Until that edit, leave both relationships in the file. Add a regression test that moving an unrelated node does not merge and does not change the file's relationship array.
 6. Reuse `containment-membership.ts` for "which relationship receives this member".
+7. Remove the `Ctrl+Shift+U` unparent handler in `App.tsx`. Membership and Alt+drag out remain.
 
 ### Edge cases
 
@@ -71,6 +73,7 @@ Opening a file that has two `composed-of` relationships for the same container a
 - Alt+drag of `worker` onto `platform` with no existing containment opens the dialog. Choosing `composed-of` writes one relationship whose `nodes` is `["worker"]`.
 - A second Alt+drag onto that container adds the node and does not open the dialog.
 - Alt+drag of the last child out removes the relationship.
+- `Ctrl+Shift+U` on the canvas does not unparent. Show Output stays available.
 - Shift+drag still flips the type and still box-selects. A test holds Shift without Alt and asserts the old class `calm-drop-composed-of` / `calm-drop-deployed-in`.
 - Two stored `composed-of` relationships for one container render every member. Saving after a membership change writes one relationship and the first id. Saving after a move of a different node leaves both relationships in the file.
 - The header control opens properties for the hidden relationship, and editing its description round-trips.

@@ -34,7 +34,7 @@ The flowchart:
 - `options` becomes one edge per drawn pair
 - labels escape quotes and newlines
 
-The `.md` export is the same text inside a ` ```mermaid ` fence. The host asks for a path and writes the file. The canvas also shows the text in a read-only overlay so the user can copy it without saving. There is no import.
+The `.md` export is the same text inside a ` ```mermaid ` fence. The host asks for a path with `window.showSaveDialog` and writes the file. **Copy Mermaid** writes the flowchart to the clipboard with `vscode.env.clipboard`. **Open Mermaid** opens the same text in an untitled editor (`mermaid` or `markdown` for the fenced form) so the user can copy or save with the normal editor commands. There is no canvas overlay and no import.
 
 SVG export, bundle export, and Generate Spec stay as they are.
 
@@ -42,8 +42,8 @@ SVG export, bundle export, and Generate Spec stay as they are.
 
 1. Port `mermaidExport.ts` to `src/webview/features/import-export/mermaid.ts`. Take the in-memory architecture from `runtime.editedDocument` / the parsed document, not the SVG. Use the CALM relationship helpers already in the webview (`relationship-type.ts`, containment membership) instead of importing `@calmstudio/calm-core`.
 2. Add toolbar or menu actions on the existing `import-export` feature. They build the string in the webview.
-3. Extend `exportDiagram` so `format` may be `'mermaid-mmd'` or `'mermaid-md'`, and the payload carries `text` instead of an SVG data URL. `DiagramExportService` writes UTF-8 with the matching default extension. Refuse a path outside the workspace if that service already restricts SVG writes; follow the same rule.
-4. The preview overlay is the feature `modal` or `overlay`. It shows a `<pre>` of the text and a Copy button that uses the VS Code webview clipboard only if the host allows it; otherwise the export file is the copy path. Closing the overlay does not change the document.
+3. Extend `exportDiagram` so `format` may be `'mermaid-mmd'` or `'mermaid-md'`, and the payload carries `text` instead of an SVG data URL. `DiagramExportService` asks with `window.showSaveDialog` and writes UTF-8 with the matching default extension. Refuse a path outside the workspace if that service already restricts SVG writes; follow the same rule.
+4. Add host commands for copy and for open-untitled. Copy uses `vscode.env.clipboard.writeText`. Open uses `workspace.openTextDocument` with no URI path, then `showTextDocument`. Neither command writes the architecture. Do not add a canvas overlay.
 5. Do not add a Mermaid parser. Do not remove `packages/calmscript` (it is outside this extension).
 
 ### Edge cases
@@ -58,6 +58,7 @@ SVG export, bundle export, and Generate Spec stay as they are.
 - A fixture with two nodes, one `connects`, and one `composed-of` produces a flowchart with one edge and one subgraph, and no edge for the containment.
 - The `.md` form is the flowchart wrapped in a mermaid fence.
 - `exportDiagram` is posted with the new format and the host writer receives the text.
+- Copy Mermaid puts the flowchart on the clipboard. Open Mermaid shows an untitled editor. The canvas does not show an overlay.
 - Node ids in the output match `[A-Za-z][A-Za-z0-9_]*`.
 - Tests in `mermaid.test.ts` port the cases that matter from Studio's exporter (sanitized id, escaped label, containment map).
 

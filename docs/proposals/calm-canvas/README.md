@@ -1,6 +1,6 @@
 # CALM Canvas proposals — port CalmStudio fork features
 
-These documents propose how to bring the fork-specific CalmStudio editor features into CALM Canvas (`calm-plugins/vscode/`). Each file is one feature. They describe a later code change. This folder does not change the extension.
+These documents propose how to bring the fork-specific CalmStudio editor features into CALM Canvas (`calm-plugins/vscode/`). Each file is one feature. They describe a later code change. This folder does not change the extension. Document 24 is not a Studio port: it makes Canvas the editor of the file and switches to JSON in the same tab.
 
 The documents live outside the Docusaurus content root (`docs/docs/`). The site uses an explicit sidebar (`docs/sidebars.js`) and fails the build on a broken link (`onBrokenLinks: throw`). Keeping the proposals here leaves the published docs and the docs build unchanged. The same pattern is used for `docs/superpowers/`.
 
@@ -10,38 +10,40 @@ Source of the fork behavior:
 - Behavior checked against `calm-studio/apps/studio/src/lib/` on this branch.
 - Canvas behavior checked against `calm-plugins/vscode/` (extension host, React webview, Zustand, typed messages).
 
-An audit of `calm-plugins/vscode/` on this branch found that none of the 22 proposals is fully implemented. The proposals that already had a partial Canvas behavior keep that behavior in their "CALM Canvas" section. The audit corrected documents 02, 06, 07, 19, and 21 where the existing code was understated.
+An audit of `calm-plugins/vscode/` on this branch found that none of the 24 proposals is fully implemented. The proposals that already had a partial Canvas behavior keep that behavior in their "CALM Canvas" section. The audit corrected documents 02, 06, 07, 19, and 21 where the existing code was understated.
 
-A later implementation follows `calm-plugins/vscode/AGENTS.md`: optional UI goes in `src/webview/features/<id>/feature.ts`, host I/O goes through `src/extension/types/messages.ts` and `src/extension/webview/canvas-panel.ts`, and a document write goes through `changeDocument` so the schema guard and one undo step apply. A dialog closes on OK, Cancel, Close, or Escape. A click on the backdrop does not close it. That is the CalmStudio rule from `2bd93446b`.
+A later implementation follows `calm-plugins/vscode/AGENTS.md`: optional UI goes in `src/webview/features/<id>/feature.ts`, host I/O goes through `src/extension/types/messages.ts` and `src/extension/webview/canvas-panel.ts`, and a document write goes through `changeDocument` so the schema guard and one undo step apply. A dialog closes on OK, Cancel, Close, or Escape. A click on the backdrop does not close it. That is the CalmStudio rule from `2bd93446b`. Where VS Code already has the surface, the proposal uses it: custom editor, Problems, References, Tree View, Quick Pick, and the open or save dialog. A new default keybinding must not take a chord that VS Code already uses.
 
 ## Recommended order
 
 Do the relationship documents first. Later documents name the one they need.
 
-| Order | Document | Summary |
-| --- | --- | --- |
-| 1 | [01-relationship-appearance.md](01-relationship-appearance.md) | Paint line style, routing, colors, and description placement from stored metadata, then from the pack, without writing pack defaults. |
-| 2 | [02-relationship-palette.md](02-relationship-palette.md) | Choose a relationship type in the palette and draw that type on the next drag. |
-| 3 | [03-custom-and-options-relationships.md](03-custom-and-options-relationships.md) | Draw pack relationship types and `options` decisions, and keep a custom type across save. |
-| 4 | [04-relationship-identity-and-type-change.md](04-relationship-identity-and-type-change.md) | Give a new relationship a stable slug id, and rewrite type-bound metadata when the type changes. |
-| 5 | [05-relationship-hover.md](05-relationship-hover.md) | Highlight the line under the pointer and both of its nodes. |
-| 6 | [06-node-style-round-trip.md](06-node-style-round-trip.md) | Show a node color that CalmStudio stored as `building-block-style`. |
-| 7 | [07-containment-alt-drop.md](07-containment-alt-drop.md) | Nest or remove a node with Alt+drag, and open the hidden containment relationship from the container. |
-| 8 | [08-schema-metadata-editor.md](08-schema-metadata-editor.md) | Edit enum, array, and nested metadata from the schema. |
-| 9 | [09-diagram-filter.md](09-diagram-filter.md) | Dim nodes that do not match the focus, a metadata value, or a node type. |
-| 10 | [10-multi-select-align.md](10-multi-select-align.md) | Align, distribute, and size a multi-selection. |
-| 11 | [11-radial-and-grid-layout.md](11-radial-and-grid-layout.md) | Add a radial layout and a square grid inside a container. |
-| 12 | [12-container-aware-edge-routing.md](12-container-aware-edge-routing.md) | Route a line around nodes, and keep it inside a container that holds an end. |
-| 13 | [13-duplicate-node-with-relationships.md](13-duplicate-node-with-relationships.md) | Copy a node with Ctrl+drag or Cmd+drag, and optionally copy its relationships. |
-| 14 | [14-reference-nodes.md](14-reference-nodes.md) | Mark a reference node, keep its properties read-only, and focus it after drill-in. |
-| 15 | [15-adr-preview.md](15-adr-preview.md) | List architecture ADRs, preview Markdown (including tables) and Hub ADRs. |
-| 16 | [16-mermaid-export.md](16-mermaid-export.md) | Export the open architecture as a Mermaid flowchart. |
-| 17 | [17-url-mapping.md](17-url-mapping.md) | Resolve a canonical URL through a CLI `url-mapping.json` before any network read. |
-| 18 | [18-find-neighbors-and-usage.md](18-find-neighbors-and-usage.md) | Find related nodes and other files that reference the selection, then insert the chosen references. |
-| 19 | [19-hub-architecture-references.md](19-hub-architecture-references.md) | Browse a Hub architecture and drop a node in as a reference. Open a Hub architecture read-only. |
-| 20 | [20-extract-node-to-diagram.md](20-extract-node-to-diagram.md) | Move a node and its contents into a new file and leave a reference behind. |
-| 21 | [21-workspace-templates-and-patterns.md](21-workspace-templates-and-patterns.md) | Load templates and CALM CLI patterns from workspace folders, and edit a pattern on the canvas. |
-| 22 | [22-spectral-rulesets.md](22-spectral-rulesets.md) | Run workspace Spectral rulesets in the Problems panel beside schema validation. |
+| Order | Document | Summary | phase |
+| --- | --- | --- | --- |
+| 1 | [01-relationship-appearance.md](01-relationship-appearance.md) | Paint line style, routing, colors, and description placement from stored metadata, then from the pack, without writing pack defaults. | F1 |
+| 2 | [02-relationship-palette.md](02-relationship-palette.md) | Choose a relationship type in the palette and draw that type on the next drag. | F1 |
+| 3 | [03-custom-and-options-relationships.md](03-custom-and-options-relationships.md) | Draw pack relationship types and `options` decisions, and keep a custom type across save. | F1 |
+| 4 | [04-relationship-identity-and-type-change.md](04-relationship-identity-and-type-change.md) | Give a new relationship a stable slug id, and rewrite type-bound metadata when the type changes. | F1 |
+| 5 | [05-relationship-hover.md](05-relationship-hover.md) | Highlight the line under the pointer and both of its nodes. | F1 |
+| 6 | [06-node-style-round-trip.md](06-node-style-round-trip.md) | Show a node color that CalmStudio stored as `building-block-style`. | F5 |
+| 7 | [07-containment-alt-drop.md](07-containment-alt-drop.md) | Nest or remove a node with Alt+drag, and open the hidden containment relationship from the container. Drop the `Ctrl+Shift+U` unparent binding. | F1 |
+| 8 | [08-schema-metadata-editor.md](08-schema-metadata-editor.md) | Edit enum, array, and nested metadata from the schema. | F1 |
+| 9 | [09-diagram-filter.md](09-diagram-filter.md) | Dim nodes that do not match the focus, a metadata value, or a node type. | F1 |
+| 10 | [10-multi-select-align.md](10-multi-select-align.md) | Align, distribute, and size a multi-selection. | F1 |
+| 11 | [11-radial-and-grid-layout.md](11-radial-and-grid-layout.md) | Add a radial layout and a square grid inside a container. | F1 |
+| 12 | [12-container-aware-edge-routing.md](12-container-aware-edge-routing.md) | Route a line around nodes, and keep it inside a container that holds an end. | F2| 
+| 13 | [13-duplicate-node-with-relationships.md](13-duplicate-node-with-relationships.md) | Copy a node with Ctrl+drag or Cmd+drag, and optionally copy its relationships. | F1 |
+| 14 | [14-reference-nodes.md](14-reference-nodes.md) | Mark a reference node, keep its properties read-only, open the target with F12, and keep the parent undo. | F1 |
+| 15 | [15-adr-preview.md](15-adr-preview.md) | List architecture ADRs. Open a local Markdown ADR in the VS Code Markdown editor. Preview Hub ADRs on the canvas. | F1 |
+| 16 | [16-mermaid-export.md](16-mermaid-export.md) | Export the open architecture as a Mermaid flowchart. Copy uses the clipboard; show the text in an untitled editor. | F1 |
+| 17 | [17-url-mapping.md](17-url-mapping.md) | Resolve a canonical URL through a CLI `url-mapping.json` before any network read. | F1 | 
+| 18 | [18-find-neighbors-and-usage.md](18-find-neighbors-and-usage.md) | Find neighbors in a Quick Pick and insert the chosen references. Find usage with Find All References. | F1 |
+| 19 | [19-hub-architecture-references.md](19-hub-architecture-references.md) | Browse Hub architectures in a Side Bar Tree View and drop a node in as a reference. Open a Hub architecture read-only. | F2 |
+| 20 | [20-extract-node-to-diagram.md](20-extract-node-to-diagram.md) | Move a node and its contents into a new file chosen with the save dialog, and leave a reference behind. | F1 |
+| 21 | [21-workspace-templates-and-patterns.md](21-workspace-templates-and-patterns.md) | Load architecture templates from workspace folders. Keep CALM native patterns from the local scan and from Hub. Edit a pattern on the canvas. | F1 |
+| 22 | [22-spectral-rulesets.md](22-spectral-rulesets.md) | Run workspace Spectral rulesets in the Problems panel beside schema validation. | F3 |
+| 23 | [23-workspace-node-reference.md](23-workspace-node-reference.md) | Drag a node from a Side Bar Tree View of workspace architectures onto the canvas as a reference stub. | F1 |
+| 24 | [24-canvas-json-editor-toggle.md](24-canvas-json-editor-toggle.md) | Open Canvas as the file editor and switch to JSON in the same tab with `Ctrl+Shift+V`, without splitting the window. Keep the focused node or relationship across the switch. Use `TextDocument` undo. | F1 |
 
 ## Already in CALM Canvas
 

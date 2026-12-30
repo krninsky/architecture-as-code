@@ -28,7 +28,7 @@ Commands `calm.connectToHub`, `calm.disconnectFromHub`, and `calm.refreshFromHub
 
 ## Proposed behavior
 
-A **Hub** section in the palette (or a palette feature surface) lists namespaces from the connected Hub. Expand loads the next level only: architectures, then versions, then nodes. A refresh button reloads the expanded levels, keeps the scroll position and the expanded set, and drops a row that no longer exists. It does not replace unsaved canvas edits. There is no timer.
+A **CALM Hub** Tree View in the Side Bar lists namespaces from the connected Hub. Expand loads the next level only: architectures, then versions, then nodes. A refresh action on the view title reloads the expanded levels, keeps the expanded set, and drops a row that no longer exists. It does not replace unsaved canvas edits. There is no timer. The canvas palette does not grow a second Hub tree.
 
 Dragging a node onto the canvas inserts a reference:
 
@@ -38,17 +38,17 @@ Dragging a node onto the canvas inserts a reference:
 
 Double-click of a version opens that architecture in the canvas as read-only: no drops, no new relationships, no property writes, no JSON writes from the canvas. The banner says the document is from Hub. **Drill up** returns to the previous workspace document. Hub open does not save over a workspace file.
 
-If Hub is disconnected, the section says to run **CALM: Connect to Hub**.
+If Hub is disconnected, the view says to run **CALM: Connect to Hub**.
 
-`calm.refreshFromHub` continues to refresh standards and patterns. The tree refresh is the button on the section.
+`calm.refreshFromHub` continues to refresh standards and patterns. The tree refresh is the action on the view title.
 
 ## Implementation plan
 
-1. Add host messages: `requestHubNamespaces`, `requestHubArchitectures` `{ namespace }`, `requestHubVersions` `{ namespace, id }`, `requestHubArchitecture` `{ namespace, id, version }`. Implement them with the existing `HubClient.getNamespaces`, `getResources(namespace, 'architectures')`, `getVersions`, and `getResourceAtVersion`. Do not add a second HTTP client, and do not give the webview a Hub token or a base URL.
-2. Handle them in `canvas-panel.ts` after `afterCanvasWrite` when a result would replace the document (`requestHubArchitecture` for open). A list request does not wait for a canvas write.
-3. Feature `src/webview/features/hub-browser/feature.ts` palette surface holds the tree and the refresh button. Expansion state is view state.
-4. Drag uses `DataTransfer` the same way `buildPaletteDragPayload` does, with a distinct type `application/calm-hub-node`. `onDrop` on the feature claims that type before the core node drop (`CanvasFeatureDefinition.onDrop`). The drop calls `changeDocument` to add the reference node. Position comes from `screenToFlowPosition`.
-5. Open sets a store flag `hubReadonlyDocument` and loads the architecture through the existing `modelUpdated` path with `source: 'import'` or a new source `'hub'`. `readonlyMode` becomes true. `canvasChanged` is ignored while the flag is set. Drill up restores the previous document text from the host, which still holds the workspace `TextDocument` because a Hub open must not call `currentDocument` replacement. Store the workspace document aside in `CanvasPanel` (a field `suspendedDocument`) and restore it on drill up. This is the important difference from file drill, which replaces `currentDocument`.
+1. The Tree Data Provider calls the existing `HubClient.getNamespaces`, `getResources(namespace, 'architectures')`, `getVersions`, and `getResourceAtVersion`. Do not add a second HTTP client, and do not give the webview a Hub token or a base URL. List requests do not need webview messages.
+2. Open still goes through the canvas host after `afterCanvasWrite` (`requestHubArchitecture`). A list request does not wait for a canvas write.
+3. Register a `TreeDataProvider` and a view `calm.hubArchitectures` in `contributes.views`. Expansion state is view state. Do not add a palette surface for this tree.
+4. Drag uses `TreeDragAndDropController` with type `application/calm-hub-node`. The canvas `onDrop` claims that type before the core node drop. The drop calls `changeDocument` to add the reference node. Position comes from `screenToFlowPosition`.
+5. Open sets a store flag `hubReadonlyDocument` and loads the architecture through the existing `modelUpdated` path with `source: 'import'` or a new source `'hub'`. `readonlyMode` becomes true. `canvasChanged` is ignored while the flag is set. Drill up restores the previous document text from the host, which still holds the workspace `TextDocument` because a Hub open must not call `currentDocument` replacement. Store the workspace document aside in `CanvasPanel` (a field `suspendedDocument`) and restore it on drill up. File drill after document 14 opens the target as its own editor and does not replace the parent. Hub open is still not a workspace `TextDocument`.
 6. Refresh does not send `modelUpdated`.
 
 ### Edge cases
@@ -57,7 +57,7 @@ If Hub is disconnected, the section says to run **CALM: Connect to Hub**.
 - Drop while the open document is the Hub document is ignored.
 - The same `unique-id` already exists on the canvas. Refuse the drop and say the id is already in the file. Do not overwrite the local node.
 - Selected namespaces (`calm.hub.selectedNamespaces`) filter the tree the same way they filter the standards palette.
-- Authentication errors use the existing Hub auth service. The section shows the same status as the status bar.
+- Authentication errors use the existing Hub auth service. The view shows the same status as the status bar.
 
 ## Acceptance criteria and tests
 
@@ -66,7 +66,8 @@ If Hub is disconnected, the section says to run **CALM: Connect to Hub**.
 - Drop inserts a reference whose `detailed-architecture` is the version URL, and a second drop of an intermediate reference stores the defining URL.
 - Open is read-only: a connect gesture and a property edit do not change the text. Drill up restores the workspace document bytes.
 - Disconnected Hub shows the connect hint and does not call the client.
-- Tests for the tree reducer, the drop transform, and the panel suspend/restore with a mocked Hub client.
+- The Hub tree is a Side Bar view. The canvas palette does not list Hub architectures.
+- Tests for the tree provider, the drop transform, and the panel suspend/restore with a mocked Hub client.
 
 ## Dependencies
 
