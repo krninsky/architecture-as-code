@@ -27,6 +27,15 @@ describe('EdgeProperties', () => {
         expect(html).not.toContain('Custom...');
     });
 
+    it('shows line color, text color, and description display', () => {
+        const html = render(edge('r1', 'a', 'b', { lineColor: '#a9e22c', textColor: '#112233', descriptionDisplay: 'label' }));
+        expect(html).toContain('Line Color');
+        expect(html).toContain('#a9e22c');
+        expect(html).toContain('Text Color');
+        expect(html).toContain('Description Display');
+        expect(html).toContain('value="label"');
+    });
+
     it('keeps an existing type that it does not offer', () => {
         expect(render(edge('r1', 'a', 'b', { calmVariant: 'bespoke' }))).toContain('value="bespoke"');
     });
