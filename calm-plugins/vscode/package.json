@@ -48,6 +48,11 @@
         }
       },
       {
+        "command": "calm.findNeighbors",
+        "title": "Find Neighbors",
+        "category": "CALM"
+      },
+      {
         "command": "calm.saveDocument",
         "title": "Save CALM Document",
         "category": "CALM"

@@ -306,6 +306,9 @@ export const languages = {
     registerDefinitionProvider: (_selector: unknown, _provider: unknown) => ({
         dispose: () => {},
     }),
+    registerReferenceProvider: (_selector: unknown, _provider: unknown) => ({
+        dispose: () => {},
+    }),
     createDiagnosticCollection: (_name: string) => {
         const entries = new Map<string, unknown[]>();
         return {

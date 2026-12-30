@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest';
+import { findNeighbors, findUsage } from './workspace-scan';
+
+const files = {
+    '/ws/a.architecture.json': JSON.stringify({
+        nodes: [{ 'unique-id': 'api', name: 'API', 'node-type': 'service' }],
+        relationships: [],
+    }),
+    '/ws/b.architecture.json': JSON.stringify({
+        nodes: [
+            { 'unique-id': 'api', name: 'API', 'node-type': 'service' },
+            { 'unique-id': 'db', name: 'DB', 'node-type': 'database' },
+        ],
+        relationships: [{ 'unique-id': 'r1', 'relationship-type': { connects: { source: { node: 'api' }, destination: { node: 'db' } } } }],
+    }),
+    '/ws/node_modules/c.architecture.json': JSON.stringify({
+        nodes: [{ 'unique-id': 'api' }, { 'unique-id': 'cache' }],
+        relationships: [{ 'unique-id': 'r2', 'relationship-type': { connects: { source: { node: 'api' }, destination: { node: 'cache' } } } }],
+    }),
+};
+
+describe('workspace scan', () => {
+    it('returns one neighbor from the other architecture and skips node_modules', () => {
+        const hits = findNeighbors('api', files, '/ws/a.architecture.json');
+        expect(hits).toHaveLength(1);
+        expect(hits[0]).toMatchObject({ nodeId: 'db', file: '/ws/b.architecture.json', relationshipId: 'r1' });
+    });
+
+    it('lists usage in the other file and not node_modules', () => {
+        expect(findUsage('api', files, '/ws/a.architecture.json')).toEqual(['/ws/b.architecture.json']);
+    });
+});

@@ -309,6 +309,10 @@ export class CanvasPanel {
         return this.lastFocused;
     }
 
+    postNeighborInsert(hits: unknown[]): void {
+        this.postMessage({ type: 'insertNeighbors', hits } as ExtToWebviewMessage);
+    }
+
     /** Sends the canvas selection after the custom editor has loaded. */
     selectElement(element: ModelElement): void {
         if (!this.webviewReady) {

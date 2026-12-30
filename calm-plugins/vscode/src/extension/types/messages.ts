@@ -78,6 +78,7 @@ export type ExtToWebviewMessage =
     | { type: 'patternsLoaded'; patterns: unknown[] }
     | { type: 'standardNodesLoaded'; nodes: unknown[] }
     | { type: 'packsLoaded'; packs: unknown[] }
+    | { type: 'insertNeighbors'; hits: unknown[] }
     | {
           type: 'drillResult';
           json: string;

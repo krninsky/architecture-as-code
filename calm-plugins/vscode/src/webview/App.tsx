@@ -27,6 +27,7 @@ import {
     setStandardNodesLoadedCallback,
     setHubLoadingCallback,
     setPacksLoadedCallback,
+    setInsertNeighborsCallback,
     setDrillResultCallback,
     setSelectElementCallback,
     setDefinitionResolvedCallback,
@@ -60,6 +61,7 @@ import { withoutUncheckedLayout } from './transforms/unchecked-layout';
 import { packChildrenInSquareGrid } from './transforms/container-grid';
 import { duplicateNode } from './transforms/duplicate-node';
 import { isReferenceNode } from './transforms/reference-node';
+import { insertNeighbor } from './transforms/insert-neighbor';
 import { DuplicateDialog } from './panels/DuplicateDialog';
 import { acceptEdit } from './stores/schema-guard';
 import { findIdProblems, idsIn } from '../core/ids';
@@ -597,6 +599,15 @@ function CanvasApp() {
         setPatternsLoadedCallback((p) => useCanvasStore.setState({ loadedPatterns: p }));
         setHubLoadingCallback((loading) => useCanvasStore.setState({ hubLoading: loading }));
         setStandardNodesLoadedCallback((n) => useCanvasStore.setState({ standardNodes: n }));
+        setInsertNeighborsCallback((hits) => {
+            let arch = JSON.parse(doc.text || '{}');
+            const focusId = selectedNode?.id ?? '';
+            for (const hit of hits as Array<{ nodeId: string; name: string; nodeType: string; relationshipId: string; definingPath: string }>) {
+                arch = insertNeighbor(arch, { ...hit, focusId });
+            }
+            doc.changeDocument(JSON.stringify(arch, null, 2), { check: true });
+            loadArchitecture(doc.text);
+        });
         setPacksLoadedCallback((incoming) => {
             const packs = incoming as PackDefinition[];
             if (packs.length === 0) return;

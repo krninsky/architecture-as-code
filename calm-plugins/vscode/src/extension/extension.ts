@@ -20,6 +20,8 @@ import { ImportService, ImportCancelledError } from './services/import-service';
 import { isCalmDocument, trackCalmDocuments } from './services/calm-document';
 import { CalmHoverProvider } from './services/hover-provider';
 import { ReferenceDefinitionProvider } from './services/reference-definition';
+import { CalmReferenceProvider } from './services/calm-references';
+import { findNeighbors } from './services/workspace-scan';
 import { ValidationDiagnostics } from './services/validation-diagnostics';
 
 let outputChannel: vscode.OutputChannel;
@@ -230,6 +232,27 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(
         vscode.languages.registerDefinitionProvider(jsonFiles, new ReferenceDefinitionProvider())
     );
+    context.subscriptions.push(
+        vscode.languages.registerReferenceProvider(jsonFiles, new CalmReferenceProvider())
+    );
+    context.subscriptions.push(vscode.commands.registerCommand('calm.findNeighbors', async () => {
+        const session = activeCanvasSession();
+        const focus = session?.focusedElement();
+        if (!session || focus?.kind !== 'nodes') {
+            vscode.window.showWarningMessage('Select a node to find its neighbors.');
+            return;
+        }
+        const files: Record<string, string> = {};
+        for (const folder of vscode.workspace.workspaceFolders ?? []) {
+            const found = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, '**/*.{calm,architecture}.json'), '**/node_modules/**');
+            for (const uri of found) files[uri.fsPath] = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
+        }
+        const open = vscode.window.activeTextEditor?.document.uri.fsPath ?? '';
+        const hits = findNeighbors(focus.id, files, open);
+        const picked = await vscode.window.showQuickPick(hits.map((hit) => ({ label: hit.name, description: hit.file, hit })), { canPickMany: true });
+        if (!picked) return;
+        session.postNeighborInsert(picked.map((item) => item.hit));
+    }));
 
     diagnostics = new ValidationDiagnostics(
         (message) => outputChannel.appendLine(`[Validation] ${message}`),

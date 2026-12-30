@@ -107,6 +107,10 @@ export function setStandardNodesLoadedCallback(
 export function setPacksLoadedCallback(cb: PacksLoadedCallback): void {
     packsLoadedCallback = cb;
 }
+let insertNeighborsCallback: ((hits: unknown[]) => void) | undefined;
+export function setInsertNeighborsCallback(cb: (hits: unknown[]) => void): void {
+    insertNeighborsCallback = cb;
+}
 export function setDrillResultCallback(cb: DrillResultCallback): void {
     drillResultCallback = cb;
 }
@@ -157,6 +161,9 @@ export function initBridge(): void {
                     break;
                 case 'packsLoaded':
                     packsLoadedCallback?.(msg.packs);
+                    break;
+                case 'insertNeighbors':
+                    insertNeighborsCallback?.(msg.hits);
                     break;
                 case 'drillResult':
                     drillResultCallback?.(
