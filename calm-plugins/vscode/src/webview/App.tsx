@@ -1191,7 +1191,12 @@ function CanvasApp() {
         setSelectedNode,
         setSelectedEdge,
         setExpandControlKey,
-        setNodes,
+        setNodes: (update) => {
+            const next = typeof update === 'function' ? update(nodesRef.current) : update;
+            nodesRef.current = next;
+            pendingNodesRef.current = next;
+            setNodes(next);
+        },
         setEdges,
         updateNode: onNodeUpdate,
         getCurrentNodes: () => nodesRef.current,
