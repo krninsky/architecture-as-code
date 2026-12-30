@@ -4,6 +4,7 @@ import { getNodeStyleOverride } from '../../utils/standard-node-style';
 import { theme, tint } from '../theme-colors';
 import { ValidationBadge } from './ValidationBadge';
 import { NodeHandles } from './NodeHandles';
+import { ReferenceMark } from './ReferenceMark';
 
 export function ContainerNode({ id, data, selected }: NodeProps) {
     const role = ((data as any).containerRole as string) || 'default';
@@ -17,6 +18,7 @@ export function ContainerNode({ id, data, selected }: NodeProps) {
 
     return (
         <>
+            <ReferenceMark details={(data as { details?: unknown }).details} />
             <NodeResizer
                 isVisible={selected}
                 minWidth={minWidth}

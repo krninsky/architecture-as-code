@@ -4,6 +4,7 @@ import { getNodeStyleOverride } from '../../utils/standard-node-style';
 import { onSurface, theme } from '../theme-colors';
 import { ValidationBadge } from './ValidationBadge';
 import { NodeHandles } from './NodeHandles';
+import { ReferenceMark } from './ReferenceMark';
 
 export function DatabaseNode({ id, data, selected }: NodeProps) {
     const override = getNodeStyleOverride(data as Record<string, unknown>);
@@ -14,6 +15,7 @@ export function DatabaseNode({ id, data, selected }: NodeProps) {
         <>
             <NodeResizer isVisible={selected} minWidth={40} minHeight={40} lineStyle={{ borderColor: theme.focus }} />
             <NodeHandles />
+            <ReferenceMark details={(data as { details?: unknown }).details} />
 
             <div style={nodeStyle}>
                 <ValidationBadge nodeId={(data as any).calmId ?? id} />
