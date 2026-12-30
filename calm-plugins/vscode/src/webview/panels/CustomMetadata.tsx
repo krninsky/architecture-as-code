@@ -37,7 +37,7 @@ interface CustomMetadataProps {
 const rowName = ({ at, key }: { at: number; key: string }) => `${at}:${key}`;
 
 function schemaKeysOwnedByDialog(): Set<string> {
-    const configured = (window as unknown as { __CALM_ENABLED_FEATURES__?: string[] }).__CALM_ENABLED_FEATURES__;
+    const configured = (globalThis as unknown as { __CALM_ENABLED_FEATURES__?: string[] }).__CALM_ENABLED_FEATURES__;
     if (configured && !configured.includes('metadata-editor')) return new Set();
     const schemas = useCanvasStore.getState().schemaOptions.localSchemas as Array<Record<string, unknown>>;
     return new Set(metadataFieldsFromSchema(metadataSchemaFromLocals(schemas), {}).map((field) => field.path));
