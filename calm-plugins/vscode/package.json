@@ -180,6 +180,12 @@
           "default": "",
           "markdownDescription": "Absolute path to an external folder containing shared `nodes/`, `standards/`, `patterns/`, `templates/`, and `extensions/` folders."
         },
+        "calm.urlMapping": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "markdownDescription": "Workspace-relative path of `url-mapping.json`. Empty looks for `url-mapping.json` in the workspace root."
+        },
         "calm.schemas.additionalFolders": {
           "type": "array",
           "items": {

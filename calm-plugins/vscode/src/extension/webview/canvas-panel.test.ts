@@ -355,6 +355,30 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
         expect(webviewPanel.title).toBe(`CALM Canvas — ${path.basename(parentPath)}`);
     });
 
+    it('drills a mapped https detailed-architecture without a network request', async () => {
+        const root = fs.realpathSync(tmpDir);
+        const mapped = path.join(root, 'models', 'payments.architecture.json');
+        fs.mkdirSync(path.dirname(mapped), { recursive: true });
+        fs.writeFileSync(mapped, JSON.stringify({ nodes: [], relationships: [] }));
+        fs.writeFileSync(path.join(root, 'url-mapping.json'), JSON.stringify({
+            'https://example.com/arch/payments.json': 'models/payments.architecture.json',
+        }));
+        const fetched = vi.fn();
+        vi.stubGlobal('fetch', fetched);
+        panel.reveal(docs.get(parentPath)! as unknown as vscode.TextDocument);
+        const execute = vi.spyOn(vscode.commands, 'executeCommand').mockResolvedValue(undefined);
+        messageHandler!({
+            type: 'drillInto',
+            label: 'Payments',
+            path: 'https://example.com/arch/payments.json',
+            calmType: 'system',
+        });
+        await vi.waitFor(() => {
+            expect(execute).toHaveBeenCalledWith('vscode.openWith', expect.objectContaining({ fsPath: mapped }), 'calm.canvas');
+        });
+        expect(fetched).not.toHaveBeenCalled();
+    });
+
     it('opens the child detailed-architecture in the editor and applies subsequent canvas edits to the child, not the parent', async () => {
         const parentDoc = docs.get(parentPath)!;
         panel.reveal(parentDoc as unknown as vscode.TextDocument);

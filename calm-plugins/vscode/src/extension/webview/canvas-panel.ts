@@ -26,6 +26,7 @@ import {
 import { resolveLocalPath, resolveSafeWritePath } from '../services/path-resolver';
 import { buildArchitecturePattern } from '../services/pattern-export';
 import { loadPatternSchema } from '../services/pattern-schema';
+import { lookupMappedFile, mappingFileFor } from '../services/url-mapping';
 import { loadLocalSchemas } from '../services/local-schemas';
 import { resolveRequirement } from '../services/requirement-resolver';
 import type { StandardControls, ValidationDiagnostics } from '../services/validation-diagnostics';
@@ -652,7 +653,23 @@ export class CanvasPanel {
             .get<string>('externalAssetsPath');
 
         const docDir = this.currentDocument ? nodePath.dirname(this.currentDocument.uri.fsPath) : undefined;
-        const resolved =
+        const mapped = /^https?:/i.test(filePath)
+            ? lookupMappedFile(
+                filePath,
+                mappingFileFor(
+                    this.currentDocument?.uri.fsPath,
+                    workspaceRoots,
+                    vscode.workspace.getConfiguration('calm').get<string>('urlMapping') || undefined,
+                ),
+                workspaceRoots,
+            )
+            : null;
+        if (/^https?:/i.test(filePath) && !mapped) {
+            this.log.appendLine(`[CanvasPanel] drillInto FAILED: URL is not mapped "${filePath}"`);
+            vscode.window.showWarningMessage(`URL is not mapped: ${filePath}`);
+            return;
+        }
+        const resolved = mapped ??
             (docDir ? resolveLocalPath(filePath, [docDir]) : null) ??
             resolveLocalPath(filePath, workspaceRoots, externalPath);
         if (!resolved) {
@@ -1242,6 +1259,11 @@ export class CanvasPanel {
                     baseDir: nodePath.dirname(shown),
                     roots: [...workspaceRoots, ...(externalAssets ? [externalAssets] : [])],
                     hub: this.hubClient,
+                    mappedFile: (url) => lookupMappedFile(
+                        url,
+                        mappingFileFor(shown, workspaceRoots, configuration.get<string>('urlMapping') || undefined),
+                        workspaceRoots,
+                    ),
                 });
             } catch (err) {
                 log(`Cannot load pattern '${patternRef}': ${describeError(err)}`);

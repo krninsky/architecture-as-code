@@ -75,6 +75,17 @@ describe('loadPatternSchema', () => {
         await expect(loadPatternSchema('calm://x/y', { baseDir, roots: [] })).rejects.toThrow('CALM Hub URL');
     });
 
+    it('reads a mapped https pattern from disk and does not fetch', async () => {
+        const file = path.join(root, 'mapped.pattern.json');
+        fs.writeFileSync(file, JSON.stringify({ $schema: SCHEMA }));
+        const fetched = vi.fn();
+        vi.stubGlobal('fetch', fetched);
+        await expect(loadPatternSchema('https://example.com/a.json', {
+            baseDir, roots: [], mappedFile: () => file,
+        })).resolves.toBe(SCHEMA);
+        expect(fetched).not.toHaveBeenCalled();
+    });
+
     it('fetches from calm.finos.org and reports a failed request', async () => {
         vi.stubGlobal('fetch', respond({ $schema: SCHEMA }));
         const ref = 'https://calm.finos.org/a.pattern.json';
@@ -89,7 +100,7 @@ describe('loadPatternSchema', () => {
         async (ref) => {
             const fetched = vi.fn();
             vi.stubGlobal('fetch', fetched);
-            await expect(loadPatternSchema(ref, { baseDir, roots: [] })).rejects.toThrow('is not on');
+            await expect(loadPatternSchema(ref, { baseDir, roots: [] })).rejects.toThrow('is not mapped');
             expect(fetched).not.toHaveBeenCalled();
         },
     );
