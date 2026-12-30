@@ -18,6 +18,8 @@ const INTERNAL_KEYS = new Set([
 
 // Outside the component, as the lint rule takes a clock read in it for one during render
 const newKey = () => `custom-${Date.now()}`;
+/** Keys the schema metadata dialog owns. The custom list leaves them alone. */
+export const schemaMetadataKeys = new Set<string>();
 
 type Item = Record<string, unknown>;
 
@@ -38,7 +40,7 @@ const rowName = ({ at, key }: { at: number; key: string }) => `${at}:${key}`;
 export function CustomMetadata({ metadata = {}, onUpdate, readonly = false, reserved = [] }: CustomMetadataProps) {
     const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : [value]);
     const fields = listOf(metadata).flatMap((item, at) => isItem(item)
-        ? Object.entries(item).filter(([k]) => !INTERNAL_KEYS.has(k)).map(([key, value]) => ({ at, key, value }))
+        ? Object.entries(item).filter(([k]) => !INTERNAL_KEYS.has(k) && !schemaMetadataKeys.has(k)).map(([key, value]) => ({ at, key, value }))
         : []);
     const { rows, rename } = useRows(fields.map(rowName));
 
