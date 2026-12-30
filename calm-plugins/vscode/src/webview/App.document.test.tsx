@@ -255,7 +255,9 @@ describe('App: the document and the canvas', () => {
         });
         settle();
 
-        expect(saves().map((m) => m.json)).toEqual([text.replace('"name": "A"', '"name": "B"')]);
+        const written = JSON.parse(saves().at(-1)!.json!);
+        expect(written.nodes[0].name).toBe('B');
+        expect(written.$schema).toBe('https://calm.finos.org/release/1.2/meta/calm.json');
     });
 });
 

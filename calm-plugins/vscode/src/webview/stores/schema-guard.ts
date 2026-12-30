@@ -17,6 +17,12 @@ function newSchemaErrors(before: string | null, after: string): string[] {
     try {
         // A blank file passes: what the canvas creates in it must also pass.
         if (before?.trim() && errors(before).length > 0) return [];
+        // A file with no $schema is not checked yet. Adding the schema must not refuse an edit
+        // when the same file would already fail that schema.
+        if (before?.trim() && !JSON.parse(before).$schema) {
+            const schema = JSON.parse(after).$schema;
+            if (schema && errors(JSON.stringify({ ...JSON.parse(before), $schema: schema })).length > 0) return [];
+        }
         return errors(after);
     } catch {
         // Never block an edit because the check itself failed.

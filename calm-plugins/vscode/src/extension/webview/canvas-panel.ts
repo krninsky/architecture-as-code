@@ -337,7 +337,7 @@ export class CanvasPanel {
         this.selectionSync.dispose();
         clearTimeout(this.textChangeTimer);
         this.assetService?.dispose();
-        this.packLoader.dispose();
+        this.packLoader?.dispose();
         for (const d of this.disposables) d.dispose();
         this.disposables = [];
         for (const cb of this.disposeCallbacks) cb();

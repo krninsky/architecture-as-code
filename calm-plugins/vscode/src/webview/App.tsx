@@ -729,7 +729,7 @@ function CanvasApp() {
             if (c.type !== 'position') positionOnly = false;
         }
 
-        if (positionOnly && changes.some((c) => c.type === 'position')) {
+        if (positionOnly && changes.some((c) => c.type === 'position' && c.position)) {
             emitChange(false, false, 800);
             return;
         }
@@ -1477,8 +1477,11 @@ function CanvasApp() {
     // --- Edge reconnect (drag a wire endpoint onto a different handle to re-route) ---
     const handleEdgeReconnect = useCallback((oldEdge: Edge, newConnection: Connection) => {
         if (store.readonlyMode) return;
-        setEdges((els) => reconnect(nodesRef.current, els, oldEdge, newConnection));
-        setTimeout(() => emitChange(true), 0);
+        setEdges((els) => {
+            const next = reconnect(nodesRef.current, els, oldEdge, newConnection);
+            if (next !== els) setTimeout(() => emitChange(true), 0);
+            return next;
+        });
     }, [setEdges, emitChange, store.readonlyMode]);
 
     const edgeEnds: EdgeEnd[] = liveSelectedEdge
