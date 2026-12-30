@@ -55,7 +55,7 @@ After save and reopen, the properties type control shows the type that was store
 2. Add feature `src/webview/features/relationship-draw/feature.ts` with a `palette` surface. The surface reads `getAllPacks()` after `packRevision` changes, skips packs with an empty `relationships` list, and writes the store on click. Follow `calm.packs.enabled` the same way `NodePalette` does.
 3. In `App.tsx` `onConnect`, read the store before choosing `interacts` or `connects`.
    - Selected core line type: pass that variant into the existing `drawn(...)` call. Keep the duplicate-endpoint check and the interacts self-check.
-   - Selected `composed-of` or `deployed-in`: do not call `addEdge`. Call the containment path that `makeContainment` / `handleNodeDragStop` already uses, with the source as container and the target as member. If the target is an actor, refuse, as a drop onto an actor is refused today.
+   - Selected `composed-of` or `deployed-in`: do not call `addEdge`. Call the containment path that `planDrop` / `applyDrop` already uses, with the source as container and the target as member. If the target is an actor, refuse, as a drop onto an actor is refused today.
    - Selected pack type: delegate to the builder in document 03. Until that document is implemented, a pack type with `calmCoreVariant` of `connects` or `interacts` draws that core variant and does not write the pack id.
 4. Copy non-visual `relationshipDefaults.metadata` and the type's `defaults.metadata` onto the new relationship. The pack loader already stores `relationshipDefaults` (`parsePack.ts`). Do not copy it again from the pack file. Skip the five appearance keys. `scaffoldRelationshipMetadata` in `calm-studio/packages/extensions/src/metadata/scaffoldMetadata.ts` is the rule to copy. The node drop path already copies node `defaults.metadata`; reuse that idea and do not change the node drop.
 5. The properties `<select>` in `EdgeProperties.tsx` lists the same choices as the palette, plus the type already stored when it is not in the list. Changing it is document 04. This document only fills the list so the palette and the panel agree.
@@ -65,7 +65,7 @@ After save and reopen, the properties type control shows the type that was store
 
 - Second line between the same handles is still refused for line types.
 - A containment selection whose target is already inside that container does not add a second membership.
-- A container cannot become a child of its own descendant. Reuse the check in `handleNodeDragStop`.
+- A container cannot become a child of its own descendant. Reuse the cycle check in `planDrop`.
 - `internal` pack stays hidden.
 
 ## Acceptance criteria and tests

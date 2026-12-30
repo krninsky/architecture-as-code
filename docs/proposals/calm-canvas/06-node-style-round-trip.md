@@ -18,7 +18,7 @@ Positions stay in `metadata._layout`, which Canvas already reads.
 
 ### CALM Canvas
 
-Feature `appearance` (`src/webview/features/appearance/feature.ts`, `AppearancePropertiesSurface.tsx`, `NodeAppearance.tsx`) edits background and text and writes `metadata._style`. `getNodeStyleOverride` in `src/webview/utils/standard-node-style.ts` reads `_style` and the older `standard-node-style` only. `migrateNodeStyle` moves `standard-node-style` under `_style`. The test `ignores legacy style keys` in `src/webview/canvas/node-colours.test.ts` asserts that `building-block-style` returns no override. Pack colors style the palette and the icon. They are not a per-node override.
+Feature `appearance` (`src/webview/features/appearance/feature.ts`, `AppearancePropertiesSurface.tsx`, `NodeAppearance.tsx`) edits background and text and writes `metadata._style`. `getNodeStyleOverride` in `src/webview/utils/standard-node-style.ts` reads `_style` and the older `standard-node-style` only. `migrateNodeStyle` moves `standard-node-style` under `_style`. A `building-block-style` object is not read, so it paints no override. The test `ignores legacy style keys` in `src/webview/canvas/node-colours.test.ts` now covers `fidelity-style` only. Pack colors style the palette and the icon. They are not a per-node override.
 
 ## Proposed behavior
 
@@ -36,7 +36,7 @@ Canvas does not write `building-block-style` for a new change. Hub and Canvas ke
 2. The appearance feature reads the fallback when `_style` has no background or text. Show the value in the control.
 3. On write, `join` the node metadata: set `_style.background` and `_style.text`, delete `building-block-style` only when the color edit is what the user did. An unrelated edit, such as a move, must not delete `building-block-style`. That keeps a file stable until the user touches color, and it matches the Canvas rule that a write changes only what the user changed.
 4. If both `_style` and `building-block-style` set a color, `_style` wins and the file is left unchanged until the user edits color. Then the fallback is removed.
-5. Change the `ignores legacy style keys` case in `node-colours.test.ts` so `building-block-style` is read when `_style` and `standard-node-style` are absent. Keep `fidelity-style` ignored. Add a case to `canvas-output-schema.test.ts` and `feature.test.tsx` for the appearance feature.
+5. Add a test beside `node-colours.test.ts` that `building-block-style` is read when `_style` and `standard-node-style` are absent. Keep `fidelity-style` ignored. Add a case to `canvas-output-schema.test.ts` and `feature.test.tsx` for the appearance feature.
 
 ### Edge cases
 

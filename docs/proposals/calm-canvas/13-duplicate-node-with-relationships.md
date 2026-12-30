@@ -41,8 +41,8 @@ Relationships in other files are not copied. Containment is included: if the ori
 
 ## Implementation plan
 
-1. In `handleNodeDragStart`, if `event.ctrlKey` or `event.metaKey` is set, record the start position and set a flag. In `handleNodeDragStop`, move the original node back, then open the dialog. Do not `emitChange` for the temporary move.
-2. Feature `src/webview/features/duplicate-node/feature.ts` owns the `modal`. The drag handler in `App.tsx` sets store state `{ sourceId, position, defaultName }` that the feature reads. A feature cannot replace `handleNodeDragStop`; the core handler detects the modifier and delegates. Document that exception in the feature comment, the same way `onConnect` stays in `App.tsx` for document 02.
+1. In `startDrag`, if `event.ctrlKey` or `event.metaKey` is set, record the start position and set a flag. In `stopDrag`, move the original node back, then open the dialog. Do not `emitChange` for the temporary move.
+2. Feature `src/webview/features/duplicate-node/feature.ts` owns the `modal`. The drag handler in `App.tsx` sets store state `{ sourceId, position, defaultName }` that the feature reads. A feature cannot replace `stopDrag`; the core handler detects the modifier and delegates. Document that exception in the feature comment, the same way `onConnect` stays in `App.tsx` for document 02.
 3. Port `duplicateRelationships` into `src/webview/transforms/duplicate-node.ts`. It returns the next nodes and edges. Relationship ids go through `newRelationshipId`. Node ids go through the existing id helper in `src/core/ids.ts`.
 4. OK calls `setNodes` / `setEdges` and `emitChange(true)` once. The schema guard runs on that write. A refusal closes nothing and shows `rejectedEdit`; the original is still at the start position.
 5. Remember the checkbox in `sessionStorage`. If storage throws, the default stays off.

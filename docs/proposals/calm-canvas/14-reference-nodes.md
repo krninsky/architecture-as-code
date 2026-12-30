@@ -22,7 +22,7 @@ V12: inserting a node that is itself a reference stores the original defining `d
 
 ### CALM Canvas
 
-`handleNodeDoubleClick` in `App.tsx` sends `drillInto` when `detailed-architecture` is set, when `metadata['source-standard-node']` is set, or when `calmType` contains `:`. `CanvasPanel.handleDrillInto` resolves a path from the document directory, the workspace, and `calm.externalAssetsPath`. Read-only is limited to `standard-node:` and paths under `standard-nodes/`. A normal architecture replaces `currentDocument`. Drill clears undo. The breadcrumb can drill up. Nothing focuses a node id inside the target, and nothing blocks edits on the stub in the parent.
+`handleNodeDoubleClick` in `App.tsx` sends `drillInto` when `detailed-architecture` is set, when `metadata['source-standard-node']` is set, or when `calmType` contains `:`. `CanvasPanel.handleDrillInto` resolves a path from the document directory, the workspace, and `calm.externalAssetsPath`. Read-only is limited to `standard-node:` and paths under `standard-nodes/`. A normal architecture replaces `currentDocument`. Drill clears undo. The breadcrumb can drill up. After the detailed architecture loads, the canvas fits the whole diagram (`App.fit-view.test.tsx`). It does not select the node whose id matches the stub. Nothing blocks edits on the stub in the parent.
 
 ## Proposed behavior
 

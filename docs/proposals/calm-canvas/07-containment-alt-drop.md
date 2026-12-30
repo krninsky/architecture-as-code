@@ -28,11 +28,12 @@ Backlog V6 and V7. Commit `0039d9335`. V18 fixed Alt+drag so the relationship is
 | Parser parents every member of every containment relationship, so two relationships for one container already draw as one container | `calm-parser.ts` (the loop that fills `containments`) |
 | Writer keeps each existing relationship and the members that are still in that container. It does not collapse two `composed-of` relationships for the same container into one | `flowToCalm` in `calm-editor-transformer.ts` |
 | New members join the first relationship of that type for the container | `src/webview/transforms/containment-membership.ts` and the `byVariant` loop in `flowToCalm` |
-| Shift during drag selects the other type | `App.tsx` `handleNodeDrag` / `handleNodeDragStop` |
-| A plain node can become a container (at least 400 by 300) | `makeContainment` |
-| Actors are not targets; a container or a node that already has a parent does not become a child on drop | `handleNodeDragStop` |
+| Shift during drag selects the other type | `App.tsx` `showDrop` / `stopDrag`, `planDrop` in `src/webview/utils/drag-drop.ts` |
+| A drop onto a plain node makes that node a container | `dropTargetAt` in `src/webview/utils/containment.ts`, `makeContainment` |
+| An actor is not a drop target. A member can move to another container. A container can nest inside another container. A drop that would put a container into its own member is refused | `planDrop`, `applyDrop`, `drag-drop.test.ts` |
 | Remove from container | `MembershipField.tsx` and `unparentDrawing` in `canvas-edits.ts`. The webview also unparents on `Ctrl+Shift+U` / `Cmd+Shift+U` (`App.tsx`). On Windows and macOS that chord is Show Output. |
-| Empty container recorded on `_layout.container` until it has a member | `calm-editor-transformer.ts` |
+| The **Container** checkbox turns an empty node into a container and back. A container with members stays one. An emptied container stays a container | `src/webview/panels/ContainerField.tsx` |
+| An empty container is recorded on `_layout.container` | `calm-editor-transformer.ts` `buildLayoutMap` |
 
 Shift is also the multi-select key (`selectionKeyCode="Shift"`). Do not give Shift a third meaning. Do not bind `Ctrl+Shift+U`.
 
@@ -42,7 +43,7 @@ Alt+drag is an extra gesture. Shift+drag keeps today's type flip and today's box
 
 - Alt+drag a node onto another node makes the target the container. If that container has no containment relationship yet, a dialog asks `composed-of` or `deployed-in`. The dialog stays open until the user chooses, cancels, or presses Escape. Cancel leaves both nodes unnested. The choice is remembered for that container for the session (`sessionStorage` key `calm-canvas.containment.<containerId>`).
 - If that container already has a containment type, Alt+drop adds the node to that relationship. It does not ask again.
-- Alt+drag a child out of its parent removes it from that relationship. The parent stays a container when other members remain. When it was the last member, the parent becomes an ordinary node unless `_layout` still marks it as a container the user has not cleared.
+- Alt+drag a child out of its parent removes it from that relationship. The parent stays a container, including when it was the last member. Only the **Container** checkbox turns an empty container back into a plain node.
 - Unparent stays on Alt+drag out and on the properties Membership field. Remove the webview handler for `Ctrl+Shift+U`. Do not add a default keybinding for that chord.
 - A drop without Alt keeps today's parent-on-drop behavior. This proposal does not remove drop-to-nest. Studio disabled plain-drag parenting because Svelte Flow did it by accident. Canvas does it on purpose.
 - The palette containment choice ([02-relationship-palette.md](02-relationship-palette.md)) still nests on a normal drag and does not use the Alt dialog.
@@ -52,7 +53,7 @@ Opening a file that has two `composed-of` relationships for the same container a
 
 ## Implementation plan
 
-1. In `handleNodeDragStop`, if `event.altKey` is set, skip the Shift type flip. If the node left its parent, call `unparentDrawing`. If the pointer is over a legal target, call `makeContainment` with the chosen type.
+1. In `stopDrag` (`App.tsx`), if `event.altKey` is set, skip the Shift type flip and pass the Alt choice into `planDrop`. `applyDrop` already leaves, joins, and calls `makeContainment`. Do not add a second drop path.
 2. Add `ContainmentTypeDialog` as a `modal` surface on feature `containment-gestures`, or as a small component rendered from `App.tsx` next to `RelationshipPrompt`. Prefer the feature. The dialog has two buttons and Cancel. Backdrop clicks do nothing.
 3. Remember the last type per container id in `sessionStorage`. If a relationship already exists, skip the dialog and use that type.
 4. Add a header button on the container node component (the React Flow container renderer under `src/webview/canvas/nodes/`). It sets `selectedEdgeId` to a synthetic selection `{ calmRelId, variant }` stored on the canvas store, and clears `selectedNodeId`. `EdgeProperties` already keys off the selected edge; build a transient edge from the relationship when no React Flow edge exists. Edits go through `onEdgeUpdate` and `flowToCalm`.
@@ -62,8 +63,8 @@ Opening a file that has two `composed-of` relationships for the same container a
 
 ### Edge cases
 
-- Alt+drag onto an actor, onto a descendant, or onto a second drawing of the same node: refuse, as today.
-- Alt+drag of a container into another container: refuse, matching today's rule that a container does not become a child on drop.
+- Alt+drag onto an actor, onto a descendant, or onto a second drawing of the same node: refuse, as `planDrop` does today.
+- Alt+drag of a container into another container follows today's drop rule: the container nests, unless that would put it into its own member.
 - The dialog opens and the user presses Ctrl+Z. The drag has not been committed yet, so undo is unchanged.
 - Both variants already list the node (`both` in `containment-membership.ts`). Alt+drag out removes it from the variant that is drawn. The properties membership field remains the way to leave the other variant.
 - Read-only drill ignores Alt.
