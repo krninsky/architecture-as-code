@@ -15,6 +15,25 @@ export function nodesOfArchitecture(text: string, path: string): TreeNode[] {
     }
 }
 
+export const WORKSPACE_NODE_MIME = 'application/calm-workspace-node';
+
+export function workspaceNodePayload(node: TreeNode): string {
+    return JSON.stringify({ path: node.path, uniqueId: node.uniqueId, name: node.name, nodeType: node.nodeType, description: node.description });
+}
+
+export class WorkspaceNodeDrag implements vscode.TreeDragAndDropController<string | TreeNode> {
+    readonly dropMimeTypes = [];
+    readonly dragMimeTypes = [WORKSPACE_NODE_MIME, 'text/plain'];
+    handleDrag(source: readonly (string | TreeNode)[], dataTransfer: vscode.DataTransfer): void {
+        const node = source.find((item): item is TreeNode => typeof item !== 'string');
+        if (!node) return;
+        const payload = workspaceNodePayload(node);
+        const item = { value: payload } as vscode.DataTransferItem;
+        dataTransfer.set(WORKSPACE_NODE_MIME, item);
+        dataTransfer.set('text/plain', item);
+    }
+}
+
 export class WorkspaceArchitectureTree implements vscode.TreeDataProvider<string | TreeNode> {
     constructor(private readonly files: () => Promise<Array<{ path: string; text: string }>>, private readonly openPath: () => string | undefined) {}
     getTreeItem(element: string | TreeNode): vscode.TreeItem {

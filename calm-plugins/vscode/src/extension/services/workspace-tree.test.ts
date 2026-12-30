@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { nodesOfArchitecture, WorkspaceArchitectureTree } from './workspace-tree';
+import { nodesOfArchitecture, WorkspaceArchitectureTree, WorkspaceNodeDrag, workspaceNodePayload } from './workspace-tree';
+import * as vscode from 'vscode';
 
 describe('workspace architecture tree', () => {
     it('lists nodes and omits the open file', async () => {
@@ -12,5 +13,13 @@ describe('workspace architecture tree', () => {
             { path: '/ws/payments.architecture.json', uniqueId: 'payments-api', name: 'Payments', nodeType: 'service', description: '' },
         ]);
         expect(nodesOfArchitecture('{"nodes":[{"name":"no id"}]}', '/x')).toEqual([]);
+    });
+
+    it('puts the node payload on the drag', () => {
+        const node = { path: '/ws/payments.architecture.json', uniqueId: 'payments-api', name: 'Payments', nodeType: 'service', description: 'p' };
+        const stored = new Map<string, { value: string }>();
+        const drag = new WorkspaceNodeDrag();
+        drag.handleDrag([node], { set: (type: string, item: { value: string }) => stored.set(type, item) } as unknown as vscode.DataTransfer);
+        expect(stored.get('application/calm-workspace-node')?.value).toBe(workspaceNodePayload(node));
     });
 });

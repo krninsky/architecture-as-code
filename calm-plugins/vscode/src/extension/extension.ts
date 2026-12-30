@@ -21,7 +21,7 @@ import { isCalmDocument, trackCalmDocuments } from './services/calm-document';
 import { CalmHoverProvider } from './services/hover-provider';
 import { ReferenceDefinitionProvider } from './services/reference-definition';
 import { CalmReferenceProvider } from './services/calm-references';
-import { WorkspaceArchitectureTree } from './services/workspace-tree';
+import { WorkspaceArchitectureTree, WorkspaceNodeDrag } from './services/workspace-tree';
 import { listTemplates } from './services/template-scan';
 import { findNeighbors } from './services/workspace-scan';
 import { ValidationDiagnostics } from './services/validation-diagnostics';
@@ -246,14 +246,17 @@ export function activate(context: vscode.ExtensionContext): void {
         const doc = await vscode.workspace.openTextDocument({ content: picked.text, language: 'json' });
         await vscode.window.showTextDocument(doc);
     }));
-    context.subscriptions.push(vscode.window.registerTreeDataProvider('calm.workspaceArchitectures', new WorkspaceArchitectureTree(async () => {
-        const files: Array<{ path: string; text: string }> = [];
-        for (const folder of vscode.workspace.workspaceFolders ?? []) {
-            const found = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, '**/*.{calm,architecture}.json'), '**/node_modules/**');
-            for (const uri of found) files.push({ path: uri.fsPath, text: Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8') });
-        }
-        return files;
-    }, () => vscode.window.activeTextEditor?.document.uri.fsPath)));
+    context.subscriptions.push(vscode.window.createTreeView('calm.workspaceArchitectures', {
+        treeDataProvider: new WorkspaceArchitectureTree(async () => {
+            const files: Array<{ path: string; text: string }> = [];
+            for (const folder of vscode.workspace.workspaceFolders ?? []) {
+                const found = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, '**/*.{calm,architecture}.json'), '**/node_modules/**');
+                for (const uri of found) files.push({ path: uri.fsPath, text: Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8') });
+            }
+            return files;
+        }, () => vscode.window.activeTextEditor?.document.uri.fsPath),
+        dragAndDropController: new WorkspaceNodeDrag(),
+    }));
     context.subscriptions.push(vscode.commands.registerCommand('calm.findNeighbors', async () => {
         const session = activeCanvasSession();
         const focus = session?.focusedElement();

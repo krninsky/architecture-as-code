@@ -213,6 +213,7 @@ function createMockStatusBarItem(): StatusBarItem {
 export const window = {
     registerCustomEditorProvider: (_id: string, _provider: unknown, _options?: unknown) => ({ dispose: () => {} }),
     registerTreeDataProvider: (_id: string, _provider: unknown) => ({ dispose: () => {} }),
+    createTreeView: (_id: string, _options: unknown) => ({ dispose: () => {} }),
     onDidChangeActiveTextEditor: (_listener: unknown) => disposable(),
     onDidChangeTextEditorSelection: (_listener: unknown) => disposable(),
     createTextEditorDecorationType: (_options: unknown) => disposable(),

@@ -1298,8 +1298,8 @@ function CanvasApp() {
         e.stopPropagation();
         setDrop(null);
         if (store.readonlyMode) return;
-        const workspaceNode = e.dataTransfer.getData('application/calm-workspace-node');
-        if (workspaceNode) {
+        const workspaceNode = e.dataTransfer.getData('application/calm-workspace-node') || e.dataTransfer.getData('text/plain');
+        if (workspaceNode.includes('"uniqueId"')) {
             const stub = JSON.parse(workspaceNode) as { uniqueId: string; name: string; nodeType: string; description: string; path: string };
             const dropped = dropWorkspaceNode(JSON.parse(doc.text || '{}'), { ...stub, definingPath: stub.path });
             if (dropped.refused) { refuseEdit(dropped.refused); return; }
