@@ -103,6 +103,7 @@ import {
     labelOf,
     newRelationshipId,
     relationshipTypeChoices,
+    replaceTypeBoundMetadata,
     reconnect,
     repointFlows,
     reverseFlows,
@@ -1336,6 +1337,9 @@ function CanvasApp() {
         let changed = swap ? reverseFlows(flows, relId) : flows;
         if (joinRelId && !next.some((e) => e.data?.calmRelId === relId)) changed = repointFlows(changed, relId, joinRelId);
         if (changed.some((flow, i) => flow !== flows[i])) setFlows(changed);
+        next = next.map((edge) => edge.id === edgeId
+            ? { ...edge, data: replaceTypeBoundMetadata((edge.data ?? {}) as Record<string, unknown>, {}, undefined) }
+            : edge);
         flushSync(() => setEdges(next));
         setSelectedEdge((current) => (current?.id === edgeId ? next.find((e) => e.id === edgeId) ?? null : current));
         setTimeout(() => emitChange(true), 0);

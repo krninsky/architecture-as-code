@@ -23,6 +23,23 @@ describe('options relationships', () => {
         expect(relationship?.['relationship-type']).toEqual({ options: [{ description: 'pick', relationships: [], nodes: ['a', 'b', 'c'] }] });
     });
 
+    it('does not rename an existing xy-edge id when another node moves', () => {
+        const arch = {
+            nodes: [
+                { 'unique-id': 'a', 'node-type': 'system', name: 'A', description: 'A' },
+                { 'unique-id': 'b', 'node-type': 'system', name: 'B', description: 'B' },
+            ],
+            relationships: [{
+                'unique-id': 'xy-edge__ab',
+                'relationship-type': { connects: { source: { node: 'a' }, destination: { node: 'b' } } },
+            }],
+        };
+        setLastParsedArch(arch);
+        const parsed = parseCALMData(arch);
+        const moved = parsed.nodes.map((node) => node.id === 'a' ? { ...node, position: { x: 12, y: 8 } } : node);
+        expect(flowToCalm(moved, parsed.edges).relationships?.[0]?.['unique-id']).toBe('xy-edge__ab');
+    });
+
     it('writes a pack connects marker and keeps a custom relationship after an unrelated move', () => {
         const arch = {
             nodes: [

@@ -111,6 +111,31 @@ export function relationshipTypeChoices(
     return choices;
 }
 
+const APPEARANCE = ['lineStyle', 'routing', 'lineColor', 'textColor', 'descriptionDisplay'] as const;
+
+/** Replaces the pack marker and drops appearance values that only matched the old pack default. */
+export function replaceTypeBoundMetadata(
+    data: Record<string, unknown>,
+    next: { packId?: string; relationship?: string },
+    oldPack?: { lineStyle?: string; routing?: string; lineColor?: string; textColor?: string; descriptionDisplay?: string },
+): Record<string, unknown> {
+    const updated = { ...data };
+    if (oldPack) {
+        for (const key of APPEARANCE) {
+            if (updated[key] && updated[key] === oldPack[key]) delete updated[key];
+        }
+    }
+    if (next.packId && next.relationship) {
+        updated.packId = next.packId;
+        updated.packRelationship = next.relationship;
+    } else {
+        delete updated.packId;
+        delete updated.packRelationship;
+    }
+    if (updated.calmVariant !== 'connects' && updated.calmVariant !== 'interacts') delete updated.protocol;
+    return updated;
+}
+
 export function packRelationshipMarker(metadata: unknown): { packId: string; relationship: string } | undefined {
     if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return undefined;
     for (const [packId, value] of Object.entries(metadata as Record<string, unknown>)) {

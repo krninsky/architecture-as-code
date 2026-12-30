@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Edge, Node } from 'reactflow';
-import { changeType, combineCandidates, decisionNaming, labelOf, newRelationshipId, relationshipTypeChoices, repointFlows } from './relationship-type';
+import { changeType, combineCandidates, decisionNaming, labelOf, newRelationshipId, relationshipTypeChoices, replaceTypeBoundMetadata, repointFlows } from './relationship-type';
 
 const node = (id: string, data: Record<string, unknown> = {}): Node => ({ id, position: { x: 0, y: 0 }, data });
 const edge = (id: string, source: string, target: string, data: Record<string, unknown>): Edge =>
@@ -31,6 +31,26 @@ describe('relationshipTypeChoices', () => {
         expect(choices.map((choice) => choice.id)).toEqual([
             'connects', 'interacts', 'composed-of', 'deployed-in', 'options', 'archimate:flow', 'bespoke',
         ]);
+    });
+});
+
+describe('replaceTypeBoundMetadata', () => {
+    it('keeps a user color and drops a color that matched the old pack default', () => {
+        const kept = replaceTypeBoundMetadata(
+            { calmVariant: 'connects', lineColor: '#111111', description: 'keep' },
+            { packId: 'next', relationship: 'next:flow' },
+            { lineColor: '#a9e22c' },
+        );
+        expect(kept.lineColor).toBe('#111111');
+        expect(kept.description).toBe('keep');
+        expect(kept.packRelationship).toBe('next:flow');
+        const dropped = replaceTypeBoundMetadata(
+            { calmVariant: 'composed-of', lineColor: '#a9e22c', protocol: 'HTTPS' },
+            {},
+            { lineColor: '#a9e22c' },
+        );
+        expect(dropped.lineColor).toBeUndefined();
+        expect(dropped.protocol).toBeUndefined();
     });
 });
 
