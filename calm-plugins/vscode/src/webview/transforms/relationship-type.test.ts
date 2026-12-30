@@ -13,6 +13,13 @@ describe('newRelationshipId', () => {
         expect(next).not.toBe(first);
         expect(next).toMatch(/^[0-9a-z-]+$/);
     });
+
+    it('names a new line from its ends and type', () => {
+        expect(newRelationshipId([], '', { source: 'payments-api', type: 'connects', target: 'ledger' }))
+            .toBe('payments-api-connects-ledger');
+        expect(newRelationshipId([], '"payments-api-connects-ledger"', { source: 'payments-api', type: 'connects', target: 'ledger' }))
+            .toBe('payments-api-connects-ledger-2');
+    });
 });
 
 describe('changeType', () => {

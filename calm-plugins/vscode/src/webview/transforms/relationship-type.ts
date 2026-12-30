@@ -74,9 +74,15 @@ export function drawn(edge: Edge, data: Data): Edge {
     };
 }
 
-export function newRelationshipId(edges: Edge[], documentText: string): string {
+const slug = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'rel';
+
+export function newRelationshipId(
+    edges: Edge[],
+    documentText: string,
+    parts?: { source: string; type: string; target: string },
+): string {
     const used = new Set(edges.flatMap((e) => [e.id, relIdOf(e)]));
-    const base = `rel-${Date.now()}`;
+    const base = parts ? `${slug(parts.source)}-${slug(parts.type)}-${slug(parts.target)}` : `rel-${Date.now()}`;
     let id = base;
     for (let n = 2; used.has(id) || documentText.includes(`"${id}"`); n++) id = `${base}-${n}`;
     return id;

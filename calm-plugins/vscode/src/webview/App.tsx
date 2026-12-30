@@ -772,9 +772,13 @@ function CanvasApp() {
     const onConnect = useCallback((connection: Connection) => {
         if (store.readonlyMode) return;
         const current = edgesRef.current;
-        const id = newRelationshipId(current, doc.text ?? '');
         const actor = connection.source!;
         const variant = isActor(nodesRef.current, actor) ? 'interacts' : 'connects';
+        const id = newRelationshipId(current, doc.text ?? '', {
+            source: calmIdOf(nodesRef.current.find((n) => n.id === actor) ?? { id: actor, position: { x: 0, y: 0 }, data: {} }),
+            type: variant,
+            target: calmIdOf(nodesRef.current.find((n) => n.id === connection.target) ?? { id: connection.target!, position: { x: 0, y: 0 }, data: {} }),
+        });
         // An actor cannot interact with itself
         if (variant === 'interacts' && isSameNode(nodesRef.current, actor, connection.target!)) return;
         // A line between the same points as one on the canvas is not a new one
