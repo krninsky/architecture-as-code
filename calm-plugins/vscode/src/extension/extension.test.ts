@@ -209,6 +209,12 @@ describe('CALM documents with other file names (#3678)', () => {
         (vscode.window as { visibleTextEditors: unknown[] }).visibleTextEditors = [];
         await registeredCommands.get('calm.showJson')!();
         expect(vscode.commands.executeCommand).toHaveBeenCalledWith('vscode.openWith', uri, 'default');
+        const canvasTab = { input: { uri, viewType: 'calm.canvas' } };
+        const jsonTab = { input: { uri } };
+        vscode.window.tabGroups.all = [{ tabs: [canvasTab, jsonTab] }] as never;
+        const close = vi.spyOn(vscode.window.tabGroups, 'close');
+        await registeredCommands.get('calm.showJson')!();
+        expect(close).toHaveBeenCalledWith(canvasTab);
         await registeredCommands.get('calm.toggleCanvasJson')!();
         expect(opened).toContain('/w/payments.architecture.json');
     });

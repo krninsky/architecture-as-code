@@ -88,6 +88,7 @@ export function activate(context: vscode.ExtensionContext): void {
         const focused = session?.focusedElement();
         await session?.flushPendingWrites();
         await vscode.commands.executeCommand('vscode.openWith', uri, 'default');
+        await closeOtherEditorTabs(uri, false);
         const editor = vscode.window.visibleTextEditors.find((item) => item.document.uri.toString() === uri.toString());
         if (editor) focusJsonElement(editor, focused);
     };
@@ -97,6 +98,7 @@ export function activate(context: vscode.ExtensionContext): void {
         if (!uri) return;
         const element = editor ? elementUnderCursor(editor) : undefined;
         await openCanvasEditor(uri);
+        await closeOtherEditorTabs(uri, true);
         if (element) canvasSession(uri)?.selectElement(element);
     };
     context.subscriptions.push(
@@ -112,6 +114,19 @@ export function activate(context: vscode.ExtensionContext): void {
     );
 
     context.subscriptions.push(openCanvas);
+
+async function closeOtherEditorTabs(uri: vscode.Uri, keepCanvas: boolean): Promise<void> {
+    const groups = vscode.window.tabGroups;
+    if (!groups?.close) return;
+    for (const group of groups.all) {
+        for (const tab of group.tabs) {
+            const input = tab.input as { uri?: vscode.Uri; viewType?: string };
+            if (input?.uri?.toString() !== uri.toString()) continue;
+            const canvas = input.viewType === CANVAS_EDITOR_ID;
+            if (keepCanvas ? !canvas : canvas) await groups.close(tab);
+        }
+    }
+}
     context.subscriptions.push(
         vscode.commands.registerCommand('calm.saveDocument', () => activeCanvasSession()?.requestSave())
     );

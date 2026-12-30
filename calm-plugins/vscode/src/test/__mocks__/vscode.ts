@@ -221,6 +221,7 @@ export const window = {
         all: [] as Array<{ tabs: Array<{ input: unknown }> }>,
         activeTabGroup: { tabs: [] as Array<{ input: unknown }> },
         onDidChangeTabs: (_listener: unknown) => disposable(),
+        close: async (_tab: unknown) => true,
     },
     visibleTextEditors: [] as Array<{ document: { uri: Uri }; viewColumn?: ViewColumn }>,
     activeTextEditor: undefined as { document: { uri: Uri }; viewColumn?: ViewColumn } | undefined,
