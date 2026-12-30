@@ -3,7 +3,7 @@ import * as path from 'path';
 
 export class DiagramExportService {
     async exportDiagram(
-        format: 'svg' | 'png',
+        format: 'svg' | 'png' | 'mermaid-mmd' | 'mermaid-md',
         data: string,
         currentDocumentUri?: vscode.Uri,
     ): Promise<void> {
@@ -16,7 +16,11 @@ export class DiagramExportService {
             defaultUri,
             filters: format === 'svg'
                 ? { 'SVG Image': ['svg'] }
-                : { 'PNG Image': ['png'] },
+                : format === 'png'
+                    ? { 'PNG Image': ['png'] }
+                    : format === 'mermaid-md'
+                        ? { Markdown: ['md'] }
+                        : { Mermaid: ['mmd'] },
             title: `Export Diagram as ${format.toUpperCase()}`,
         });
 
@@ -30,11 +34,12 @@ export class DiagramExportService {
     private computeDefaultName(uri: vscode.Uri | undefined, format: string): string {
         if (!uri) return `architecture.${format}`;
         const stem = path.basename(uri.fsPath, path.extname(uri.fsPath));
-        return `${stem}-diagram.${format}`;
+        const extension = format === 'mermaid-md' ? 'md' : format === 'mermaid-mmd' ? 'mmd' : format;
+        return `${stem}-diagram.${extension}`;
     }
 
     private decodeData(format: string, data: string): Uint8Array {
-        if (format === 'svg') {
+        if (format !== 'png') {
             return Buffer.from(data, 'utf-8');
         }
         return Buffer.from(data, 'base64');

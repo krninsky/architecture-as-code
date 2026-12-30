@@ -130,7 +130,9 @@ export type WebviewToExtMessage =
     | { type: 'drillUp'; index: number; filePath?: string; readonly?: boolean }
     | { type: 'requestGenerateSpec' }
     | { type: 'saveStandardNode'; filename: string; content: string }
-    | { type: 'exportDiagram'; format: 'svg' | 'png'; data: string }
+    | { type: 'exportDiagram'; format: 'svg' | 'png' | 'mermaid-mmd' | 'mermaid-md'; data: string }
+    | { type: 'copyMermaid'; text: string }
+    | { type: 'openMermaid'; text: string; markdown?: boolean }
     | { type: 'resolveDefinitionId'; nodeId: string; curie: string; hubId?: string; path?: string; variant?: string }
     | { type: 'requestImportSvg' }
     | { type: 'requestExportBundle' }

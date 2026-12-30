@@ -470,6 +470,11 @@ export class CanvasPanel {
             case 'canvasChanged':
                 this.handleCanvasChanged(message.json, message.base);
                 break;
+            case 'copyMermaid':
+                return vscode.env.clipboard.writeText(message.text);
+            case 'openMermaid':
+                return vscode.workspace.openTextDocument({ content: message.text, language: message.markdown ? 'markdown' : 'plaintext' })
+                    .then((doc) => vscode.window.showTextDocument(doc));
             case 'exportDiagram':
                 return this.exportService.exportDiagram(
                     message.format,
