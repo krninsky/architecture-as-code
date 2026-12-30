@@ -140,6 +140,7 @@ export type WebviewToExtMessage =
     | { type: 'requestExportBundle' }
     | { type: 'requestImportBundle' }
     | { type: 'requestExtractDiagram'; rootId: string; document: string }
+    | { type: 'writeExtractFile' }
     | { type: 'openAdr'; ref: string }
     | { type: 'adrPreviewResult'; ref: string; body: string }
     | { type: 'requestControlBrowse'; requestId: string }

@@ -605,8 +605,9 @@ function CanvasApp() {
         setExtractResultCallback((result) => {
             if (!result.ok || !result.relativePath || !selectedNode) return;
             const next = applyExtractToParent(JSON.parse(doc.text || '{}'), selectedNode.id, result.relativePath);
-            doc.changeDocument(JSON.stringify(next, null, 2), { check: true });
+            if (!doc.changeDocument(JSON.stringify(next, null, 2), { check: true })) return;
             loadArchitecture(doc.text);
+            postMessage({ type: 'writeExtractFile' });
         });
         setInsertNeighborsCallback((hits) => {
             let arch = JSON.parse(doc.text || '{}');

@@ -112,6 +112,7 @@ export class CanvasPanel {
     private parentUri: vscode.Uri | undefined;
     private pendingSelect: ModelElement | undefined;
     private pendingFocus: string | undefined;
+    private pendingExtract: { uri: vscode.Uri; rootId: string; documentText: string } | undefined;
     private textChangeTimer: ReturnType<typeof setTimeout> | undefined;
     /** Resolves once the initial local asset scan completes. */
     private scanReadyPromise: Promise<void> = Promise.resolve();
@@ -481,6 +482,8 @@ export class CanvasPanel {
                     .then((doc) => vscode.window.showTextDocument(doc));
             case 'openAdr':
                 return this.openAdr(message.ref);
+            case 'writeExtractFile':
+                return this.writeExtractFile();
             case 'requestExtractDiagram':
                 return this.extractDiagram(message.rootId, message.document);
             case 'exportDiagram':
@@ -745,6 +748,16 @@ export class CanvasPanel {
         await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(target), 'vscode.markdown.preview.editor');
     }
 
+    private async writeExtractFile(): Promise<void> {
+        const pending = this.pendingExtract;
+        this.pendingExtract = undefined;
+        if (!pending) return;
+        const { extractedDocument } = await import('../../webview/transforms/extract-subgraph');
+        const child = extractedDocument(JSON.parse(pending.documentText), pending.rootId);
+        await vscode.workspace.fs.writeFile(pending.uri, Buffer.from(JSON.stringify(child, null, 2)));
+        vscode.window.showInformationMessage('The new file stays after undo.');
+    }
+
     private async extractDiagram(rootId: string, documentText: string): Promise<void> {
         const uri = await vscode.window.showSaveDialog({
             defaultUri: this.currentDocument ? vscode.Uri.file(nodePath.join(nodePath.dirname(this.currentDocument.uri.fsPath), `${rootId}.architecture.json`)) : undefined,
@@ -755,20 +768,16 @@ export class CanvasPanel {
             return;
         }
         const roots = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
-        const inside = roots.some((root) => uri.fsPath === root || uri.fsPath.startsWith(root + nodePath.sep));
-        if (!inside) {
-            this.postMessage({ type: 'extractDiagramResult', ok: false, error: 'Path is outside the workspace' });
+        let exists = false;
+        try { await vscode.workspace.fs.stat(uri); exists = true; } catch { exists = false; }
+        const { extractPathError } = await import('../services/extract-path');
+        const refused = extractPathError(uri.fsPath, roots, exists);
+        if (refused) {
+            this.postMessage({ type: 'extractDiagramResult', ok: false, error: refused });
             return;
         }
-        try {
-            await vscode.workspace.fs.stat(uri);
-            this.postMessage({ type: 'extractDiagramResult', ok: false, error: 'File already exists' });
-            return;
-        } catch { /* missing file is the path we write */ }
-        const { extractedDocument } = await import('../../webview/transforms/extract-subgraph');
-        const child = extractedDocument(JSON.parse(documentText), rootId);
-        await vscode.workspace.fs.writeFile(uri, Buffer.from(JSON.stringify(child, null, 2)));
         const relativePath = nodePath.relative(nodePath.dirname(this.currentDocument.uri.fsPath), uri.fsPath).replace(/\\/g, '/');
+        this.pendingExtract = { uri, rootId, documentText };
         this.postMessage({ type: 'extractDiagramResult', ok: true, relativePath });
     }
 
