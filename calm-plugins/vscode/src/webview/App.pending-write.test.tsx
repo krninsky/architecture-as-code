@@ -10,9 +10,11 @@ type FlowProps = {
     onNodesChange: (changes: NodeChange[]) => void;
     onNodeClick: (event: unknown, node: Node) => void;
     onNodeDoubleClick: (event: unknown, node: Node) => void;
-    onNodeDragStop: (event: unknown, node: Node) => void;
+    onNodeDragStop: (event: unknown, node: Node, dragged: Node[]) => void;
 };
 let flow: FlowProps;
+// ReactFlow also gives the nodes that are dragged
+const dragging = (callback: FlowProps['onNodeDragStop']) => (event: unknown, node: Node) => callback(event, node, [node]);
 vi.mock('reactflow', async () => {
     const actual = await vi.importActual<typeof import('reactflow')>('reactflow');
     return {
@@ -64,7 +66,9 @@ const click = (label: string) => {
     if (!match) throw new Error(`No "${label}"`);
     act(() => match.click());
 };
-const inputWith = (value: string) => [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')]
+const inputWith = (value: string) => [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:not([aria-label="unique-id"]), textarea')]
+    .find((el) => el.value === value)!;
+const idWith = (value: string) => [...document.querySelectorAll<HTMLInputElement>('input[aria-label="unique-id"]')]
     .find((el) => el.value === value)!;
 /** Types without waiting, so that the write is still to come. */
 const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => act(() => {
@@ -142,7 +146,7 @@ describe('App: an edit that is not yet written', () => {
     it('keeps the focus while an interface ID is typed (#4275)', () => {
         select('a');
         click('a-public');
-        const id = inputWith('a-public');
+        const id = idWith('a-public');
         type(id, 'a-publi');
         settle();
 
@@ -194,7 +198,7 @@ describe('App: an edit that is not yet written', () => {
         blur((() => { const name = inputWith('a'); act(() => name.focus()); return name; })());
         const moved = { x: 700, y: 500 };
         act(() => flow.onNodesChange([{ id: 'a', type: 'position', position: moved, dragging: false }]));
-        act(() => flow.onNodeDragStop({ clientX: 700, clientY: 500 }, { ...flow.nodes[0]!, position: moved }));
+        act(() => dragging(flow.onNodeDragStop)({ clientX: 700, clientY: 500 }, { ...flow.nodes[0]!, position: moved }));
         settle();
 
         expect(saved().metadata._layout.a).toMatchObject(moved);

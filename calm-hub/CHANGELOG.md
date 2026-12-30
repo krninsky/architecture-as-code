@@ -5,6 +5,39 @@ All notable changes to the CALM Hub will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.7](https://github.com/finos/architecture-as-code/compare/calm-hub-v0.13.6...calm-hub-v0.13.7) (2026-12-29)
+
+### 🐛 Bug Fixes
+
+* **calm-hub:** list only the domains that the caller can read ([e8eb61a](https://github.com/finos/architecture-as-code/commit/e8eb61a13055092231516db57990f2be4bdd2ad3))
+* **calm-hub:** refuse a change of ADR status that a web page on another site sends ([4ff3d94](https://github.com/finos/architecture-as-code/commit/4ff3d94a850d32c518c46bb2f50e47d5ad6f4111))
+
+## [0.13.6](https://github.com/finos/architecture-as-code/compare/calm-hub-v0.13.5...calm-hub-v0.13.6) (2026-12-29)
+
+### 🐛 Bug Fixes
+
+* limit schema version depth so NitriteDB keeps saving ([#4365](https://github.com/finos/architecture-as-code/issues/4365)) ([91006dc](https://github.com/finos/architecture-as-code/commit/91006dc732a61a4f052eac86cbe0cd326af7aac0))
+## [0.13.5](https://github.com/finos/architecture-as-code/compare/calm-hub-v0.13.4...calm-hub-v0.13.5) (2026-12-29)
+
+### 🐛 Bug Fixes
+
+* **calm-hub:** refuse a decorator key that ends in a dot, which could bypass the reserved type check ([c9cc047](https://github.com/finos/architecture-as-code/commit/c9cc04703e46d296abe574ceb0d9fbbd51a541d7))
+* **calm-hub:** limit the depth of dotted keys, so that a deep value cannot stop NitriteDB saving later changes ([6ef74a3](https://github.com/finos/architecture-as-code/commit/6ef74a3d944949942b914a2c3ab673fbcc4d1d94))
+
+## [0.13.4](https://github.com/finos/architecture-as-code/compare/calm-hub-v0.13.3...calm-hub-v0.13.4) (2026-12-29)
+
+### ⚠ Before you upgrade
+
+* Native images now read the settings file of the profile that you set in `QUARKUS_PROFILE`. Before, they ignored it. If you run a native image with one of these profiles, check it before you upgrade. If you want sign-in, also remove `CALM_AUTH_ENABLED=false`. See [Upgrade and Rollback Notes](https://github.com/finos/architecture-as-code/blob/main/docs/docs/calm-hub/developer-guide.md#upgrade-and-rollback-notes).
+  * `no-auth` on its own now gives every caller full access. It used to refuse every request.
+  * `secure` now needs a certificate and a key, and turns off plain HTTP. CALM Hub does not start without them.
+  * `oidc` now needs `CALM_OIDC_ISSUER_URL` and `CALM_OIDC_CLIENT_ID`. CALM Hub does not start without them.
+
+### 🐛 Bug Fixes
+
+* apply the profile chosen at startup in native images ([#4330](https://github.com/finos/architecture-as-code/issues/4330)) ([aef977a](https://github.com/finos/architecture-as-code/commit/aef977ac8bebd507a15d7678292b9bdfe526d4bf))
+* let anyone who can write to a namespace read it ([#4320](https://github.com/finos/architecture-as-code/issues/4320)) ([770f93c](https://github.com/finos/architecture-as-code/commit/770f93cc2585c9182f5cad30251c333eb314e037))
+* return decorators and documents from native images ([#4333](https://github.com/finos/architecture-as-code/issues/4333)) ([2180c48](https://github.com/finos/architecture-as-code/commit/2180c487ea4827fe589acad4da63cf105af3305a))
 ## [0.13.3](https://github.com/finos/architecture-as-code/compare/calm-hub-v0.13.2...calm-hub-v0.13.3) (2026-12-28)
 
 ### ⚠ Before you upgrade

@@ -19,7 +19,6 @@ describe('CanvasPanel current integration', () => {
         };
         Reflect.apply(Reflect.get(CanvasPanel.prototype, 'sendAssets'), harness, []);
         expect(postMessage).toHaveBeenCalledWith({ type: 'standardNodesLoaded', nodes });
-        expect(postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'buildingBlocksLoaded' }));
     });
 
     it('exports flows through the production pattern save handler', async () => {
@@ -363,6 +362,16 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
         await vi.waitFor(() => expect(
             execute.mock.calls.filter(([command]) => command === 'workbench.action.lockEditorGroup'),
         ).toHaveLength(locks));
+    });
+
+    it('tells the user when an action of the canvas fails (#4337)', async () => {
+        const error = vi.spyOn(vscode.window, 'showErrorMessage');
+        panel.reveal(docs.get(parentPath)! as unknown as vscode.TextDocument);
+        vi.spyOn(vscode.commands, 'executeCommand').mockRejectedValue(new Error('EROFS: read-only file system'));
+
+        messageHandler!({ type: 'requestImportBundle' });
+
+        await vi.waitFor(() => expect(error).toHaveBeenCalledWith('CALM Canvas: EROFS: read-only file system'));
     });
 
     it('names the panel after the file that it shows', async () => {

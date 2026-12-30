@@ -123,3 +123,6 @@ export const useCanvasStore = create<CanvasState>((set) => ({
     setResolvedRequirement: (url, parsed) =>
         set((s) => ({ resolvedRequirements: { ...s.resolvedRequirements, [url]: parsed } })),
 }));
+
+/** Tells the user why an edit was not made. */
+export const refuseEdit = (reason: string) => useCanvasStore.setState({ rejectedEdit: [reason] });
