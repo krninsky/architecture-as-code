@@ -4,14 +4,13 @@ import { relationshipDrawFeature } from './relationship-draw/feature';
 import { metadataEditorFeature } from './metadata-editor/feature';
 import { diagramFilterFeature } from './diagram-filter/feature';
 import { alignSelectionFeature } from './align-selection/feature';
-import { layoutExtraFeature } from './layout-extra/feature';
 import { duplicateNodeFeature } from './duplicate-node/feature';
 
 // Vite expands this glob at build time; adding a feature folder needs no core import change.
 const featureModules = import.meta.glob<Record<string, CanvasFeatureDefinition>>('./**/feature.ts', {
     eager: true,
 });
-const explicitFeatures = [relationshipDrawFeature, metadataEditorFeature, diagramFilterFeature, alignSelectionFeature, layoutExtraFeature, duplicateNodeFeature];
+const explicitFeatures = [relationshipDrawFeature, metadataEditorFeature, diagramFilterFeature, alignSelectionFeature, duplicateNodeFeature];
 
 export function validateFeatureDefinitions(
     definitions: readonly CanvasFeatureDefinition[],
