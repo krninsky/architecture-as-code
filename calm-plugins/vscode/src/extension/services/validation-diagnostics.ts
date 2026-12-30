@@ -316,7 +316,12 @@ export class ValidationDiagnostics implements vscode.Disposable {
         // The document changed or closed while its references loaded.
         if (this.runs.get(key) !== run) return;
 
+        const schemaRef = (architecture as Record<string, unknown>).$schema;
+        const unmapped = typeof schemaRef === 'string' && /^https:\/\//i.test(schemaRef) && namesPattern(schemaRef) && !patternSchema
+            ? [{ severity: 'error' as const, message: `Schema URL is not mapped: ${schemaRef}`, path: '/$schema' }]
+            : [];
         const issues = [
+            ...unmapped,
             ...validateArchitecture(architecture, requirements, { patternSchema, localSchemas }),
             ...inheritedIssues(inherited, requirements),
         ];

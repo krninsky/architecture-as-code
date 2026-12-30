@@ -242,6 +242,16 @@ describe('ValidationDiagnostics', () => {
         await vi.waitFor(async () => expect(await messages(document)).toEqual([]));
     });
 
+    it('reports an unmapped https schema and does not fetch it', async () => {
+        const fetched = vi.fn();
+        vi.stubGlobal('fetch', fetched);
+        const document = open(architecture('db', { $schema: 'https://example.com/schema.json' }));
+        await vi.waitFor(async () => expect(await messages(document)).toContain('Schema URL is not mapped: https://example.com/schema.json'));
+        const diagnostic = (await results(document))!.find((item) => item.message.includes('not mapped'))!;
+        expect(diagnostic.range).toMatchObject({ startLine: document.text.indexOf('"$schema"') });
+        expect(fetched).not.toHaveBeenCalled();
+    });
+
     it('keeps the results of the canvas document when it has no tab', async () => {
         const document = open(architecture('nope'));
         service.setCanvasDocument(document as unknown as vscode.TextDocument);
