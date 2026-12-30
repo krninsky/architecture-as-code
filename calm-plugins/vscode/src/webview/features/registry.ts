@@ -3,12 +3,13 @@ import type { NodeTypes } from 'reactflow';
 import { relationshipDrawFeature } from './relationship-draw/feature';
 import { metadataEditorFeature } from './metadata-editor/feature';
 import { diagramFilterFeature } from './diagram-filter/feature';
+import { alignSelectionFeature } from './align-selection/feature';
 
 // Vite expands this glob at build time; adding a feature folder needs no core import change.
 const featureModules = import.meta.glob<Record<string, CanvasFeatureDefinition>>('./**/feature.ts', {
     eager: true,
 });
-const explicitFeatures = [relationshipDrawFeature, metadataEditorFeature, diagramFilterFeature];
+const explicitFeatures = [relationshipDrawFeature, metadataEditorFeature, diagramFilterFeature, alignSelectionFeature];
 
 export function validateFeatureDefinitions(
     definitions: readonly CanvasFeatureDefinition[],
