@@ -172,6 +172,9 @@ export function initBridge(): void {
                 case 'extractDiagramResult':
                     extractResultCallback?.(msg);
                     break;
+                case 'adrPreviewResult':
+                    window.dispatchEvent(new CustomEvent('calm-adr-preview', { detail: msg.body }));
+                    break;
                 case 'drillResult':
                     drillResultCallback?.(
                         msg.json,

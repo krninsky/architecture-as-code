@@ -1,10 +1,20 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type { CanvasFeatureRuntime } from '../types';
+import { renderSafeMarkdown } from './safe-markdown';
 
 export function AdrList({ runtime }: { runtime: CanvasFeatureRuntime }) {
+    const [draft, setDraft] = useState('');
+    const [preview, setPreview] = useState<string | null>(null);
+    useEffect(() => {
+        const show = (event: Event) => setPreview((event as CustomEvent<string>).detail);
+        window.addEventListener('calm-adr-preview', show);
+        return () => window.removeEventListener('calm-adr-preview', show);
+    }, []);
     if (runtime.selectedNode || runtime.selectedEdge) return null;
-    let adrs: string[] = [];
-    try { adrs = (JSON.parse(runtime.documentText() || '{}') as { adrs?: string[] }).adrs ?? []; } catch { adrs = []; }
+    let raw: unknown;
+    try { raw = (JSON.parse(runtime.documentText() || '{}') as { adrs?: unknown }).adrs; } catch { raw = undefined; }
+    if (raw !== undefined && !Array.isArray(raw)) return <pre>{JSON.stringify(raw, null, 2)}</pre>;
+    const adrs = (raw as string[] | undefined) ?? [];
     const write = (next: string[]) => {
         const arch = JSON.parse(runtime.documentText() || '{}') as { adrs?: string[] };
         arch.adrs = next;
@@ -13,18 +23,50 @@ export function AdrList({ runtime }: { runtime: CanvasFeatureRuntime }) {
     return (
         <div aria-label="ADRs" style={{ padding: 12 }}>
             <strong>ADRs</strong>
-            {adrs.map((adr) => (
-                <div key={adr}>
-                    <span>{adr}</span>
+            {adrs.map((adr, index) => (
+                <div key={`${adr}-${index}`}>
+                    {runtime.readonlyMode ? <span>{adr}</span> : (
+                        <input aria-label={`ADR ${index}`} defaultValue={adr} onBlur={(e) => {
+                            const value = e.target.value.trim();
+                            if (!value || (value !== adr && adrs.includes(value))) { e.target.value = adr; return; }
+                            write(adrs.map((item, at) => at === index ? value : item));
+                        }} />
+                    )}
                     <button type="button" onClick={() => runtime.postMessage({ type: 'openAdr', ref: adr })}>View</button>
-                    {!runtime.readonlyMode && <button type="button" onClick={() => write(adrs.filter((item) => item !== adr))}>Remove</button>}
+                    {!runtime.readonlyMode && <button type="button" onClick={() => write(adrs.filter((_, at) => at !== index))}>Remove</button>}
+                    {!runtime.readonlyMode && index > 0 && <button type="button" onClick={() => {
+                        const next = [...adrs];
+                        [next[index - 1], next[index]] = [next[index]!, next[index - 1]!];
+                        write(next);
+                    }}>Up</button>}
                 </div>
             ))}
-            {!runtime.readonlyMode && <button type="button" onClick={() => {
-                const value = 'adr.md';
-                if (adrs.includes(value)) return;
-                write([...adrs, value]);
-            }}>Add</button>}
+            {!runtime.readonlyMode && (
+                <>
+                    <input aria-label="New ADR" value={draft} onChange={(e) => setDraft(e.target.value)} />
+                    <button type="button" onClick={() => {
+                        const value = draft.trim();
+                        if (!value || adrs.includes(value)) return;
+                        write([...adrs, value]);
+                        setDraft('');
+                    }}>Add</button>
+                </>
+            )}
+            {preview && (
+                <div role="dialog" aria-label="ADR preview" onKeyDown={(e) => { if (e.key === 'Escape') setPreview(null); }}>
+                    {renderSafeMarkdown(preview).map((node, index) => {
+                        if (node.kind === 'table') return <table key={index}><tbody>{node.rows.map((row, r) => <tr key={r}>{row.map((cell) => <td key={cell}>{cell}</td>)}</tr>)}</tbody></table>;
+                        if (node.kind === 'heading') return <h3 key={index}>{node.text}</h3>;
+                        if (node.kind === 'list') return <ul key={index}>{node.items.map((item) => <li key={item}>{item}</li>)}</ul>;
+                        return <p key={index}>{node.kind === 'text' ? node.text : node.text}</p>;
+                    })}
+                    <button type="button" onClick={() => setPreview(null)}>Close</button>
+                </div>
+            )}
         </div>
     );
+}
+
+export function showAdrPreview(text: string): void {
+    window.dispatchEvent(new CustomEvent('calm-adr-preview', { detail: text }));
 }

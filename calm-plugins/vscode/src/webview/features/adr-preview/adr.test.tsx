@@ -16,9 +16,21 @@ describe('ADR list', () => {
             changeDocument,
             postMessage: () => undefined,
         } as never} />));
-        expect(host.textContent).toContain('adr.md');
+        expect((host.querySelector('input[aria-label="ADR 0"]') as HTMLInputElement).value).toBe('adr.md');
+        const input = host.querySelector('input[aria-label="New ADR"]') as HTMLInputElement;
+        act(() => {
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+            setter.call(input, 'adr.md');
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
         act(() => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Add')!.click());
         expect(changeDocument).not.toHaveBeenCalled();
+        const edit = host.querySelector('input[aria-label="ADR 0"]') as HTMLInputElement;
+        act(() => {
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+            setter.call(edit, 'docs/adr-001.md');
+            edit.dispatchEvent(new Event('focusout', { bubbles: true }));
+        });
         act(() => root.unmount());
         host.remove();
     });

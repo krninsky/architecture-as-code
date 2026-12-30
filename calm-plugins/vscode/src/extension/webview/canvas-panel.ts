@@ -718,8 +718,30 @@ export class CanvasPanel {
     }
 
     private async openAdr(ref: string): Promise<void> {
-        if (!this.currentDocument || /^https?:/i.test(ref)) return;
+        if (!this.currentDocument) return;
+        const hub = /\/namespaces\/([^/]+)\/adrs\/([^/?#]+)/.exec(ref);
+        if (hub && this.hubClient) {
+            const adr = await this.hubClient.getAdr(decodeURIComponent(hub[1]!), decodeURIComponent(hub[2]!));
+            const body = [adr.adr?.contextAndProblemStatement, ...(adr.adr?.consideredOptions ?? []).map((option) => typeof option === 'string' ? option : JSON.stringify(option))].filter(Boolean).join('\n');
+            this.postMessage({ type: 'adrPreviewResult', ref, body });
+            return;
+        }
+        if (/^https?:/i.test(ref)) {
+            this.postMessage({ type: 'adrPreviewResult', ref, body: ref });
+            return;
+        }
+        if (!/\.(md|markdown)$/i.test(ref)) {
+            this.postMessage({ type: 'adrPreviewResult', ref, body: ref });
+            return;
+        }
         const target = nodePath.resolve(nodePath.dirname(this.currentDocument.uri.fsPath), ref);
+        const roots = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
+        if (!roots.some((root) => target === root || target.startsWith(root + nodePath.sep))) {
+            vscode.window.showWarningMessage(`ADR path is outside the workspace: ${ref}`);
+            return;
+        }
+        try { await vscode.workspace.fs.stat(vscode.Uri.file(target)); }
+        catch { vscode.window.showWarningMessage(`Cannot find ADR: ${ref}`); return; }
         await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(target), 'vscode.markdown.preview.editor');
     }
 
