@@ -39,7 +39,8 @@ vi.mock('reactflow', async () => {
 });
 vi.mock('html-to-image', () => ({ toSvg: vi.fn() }));
 
-const posted: { type: string; json?: string }[] = [];
+const posted: { type: string; json?: string; base?: string }[] = [];
+const send = (data: unknown) => act(() => { window.dispatchEvent(new MessageEvent('message', { data })); });
 vi.stubGlobal('acquireVsCodeApi', () => ({
     postMessage: (m: { type: string }) => posted.push(m),
     getState: () => undefined,
@@ -124,9 +125,9 @@ describe('App: a delete that a flow step uses (#4299)', () => {
 
         expect(saved().relationships.map((r: any) => r['unique-id'])).toEqual(['bc']);
         expect(saved().flows).toEqual([{ 'unique-id': 'both', name: 'Checkout', description: 'd', transitions: [step('bc', 2, { note: 'kept' })] }]);
-        act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true })); });
+        send({ type: 'modelUpdated', json: posted.filter((m) => m.type === 'canvasChanged').at(-1)?.base, source: 'text-editor' });
         await settle();
-        expect(saved()).toEqual(arch());
+        expect(JSON.parse(useCanvasStore.getState().documentText)).toEqual(arch());
     });
 
     it('warns for a picked line, and keeps the other steps after a later edit', async () => {
@@ -264,7 +265,7 @@ describe('App: the canvas keys while a dialog is open', () => {
         await key('Delete');
         posted.length = 0;
 
-        act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true })); });
+        await key('z');
         await settle();
 
         expect(dialog()).not.toBeNull();

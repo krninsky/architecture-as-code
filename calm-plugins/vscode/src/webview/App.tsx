@@ -563,7 +563,8 @@ function CanvasApp() {
 
     // --- Bridge setup ---
     useEffect(() => {
-        setModelUpdateCallback((json, source) => {
+        setModelUpdateCallback((json, source, readonly) => {
+            if (readonly) store.setReadonlyMode(true);
             if (source !== 'import') {
                 if (source === 'file' && doc.isEcho()) return;
                 if (doc.text !== null && json === doc.text) return;
@@ -667,36 +668,7 @@ function CanvasApp() {
     useEffect(() => {
         const handleKeydown = (e: KeyboardEvent) => {
             if (dialogOpen()) return;
-            if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey && !isInputDOMNode(e)) {
-                if (useCanvasStore.getState().drillReadonly) return;
-                e.preventDefault();
-                pendingWrite.after(() => {
-                    if (undoingOrRedoing.current) return;
-                    const prev = doc.undo();
-                    if (prev === null) return;
-                    undoingOrRedoing.current = true;
-                    loadArchitecture(prev);
-                    setTimeout(() => { undoingOrRedoing.current = false; }, 100);
-                });
-            }
-            if ((e.ctrlKey || e.metaKey) && ((e.shiftKey && e.key.toLowerCase() === 'z') || (!e.shiftKey && e.key === 'y')) && !isInputDOMNode(e)) {
-                if (useCanvasStore.getState().drillReadonly) return;
-                e.preventDefault();
-                pendingWrite.after(() => {
-                    if (undoingOrRedoing.current) return;
-                    const next = doc.redo();
-                    if (next === null) return;
-                    undoingOrRedoing.current = true;
-                    loadArchitecture(next);
-                    setTimeout(() => { undoingOrRedoing.current = false; }, 100);
-                });
-            }
-            if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'u' && !isInputDOMNode(e)) {
-                if (store.readonlyMode) return;
-                e.preventDefault();
-                const live = resolveLiveSelectedNode(selectedNode, nodes, selectedPlace);
-                if (live?.parentId) unparentNode(live.id);
-            }
+            // Undo and redo are the TextDocument stack. The webview does not take Ctrl+Z or Ctrl+Y.
             // Copy
             if ((e.ctrlKey || e.metaKey) && e.key === 'c' && !e.shiftKey && !isInputDOMNode(e)) {
                 const live = resolveLiveSelectedNode(selectedNode, nodes, selectedPlace);

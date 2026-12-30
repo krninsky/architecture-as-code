@@ -36,7 +36,7 @@ you why.
 | Problem | What to do |
 |---|---|
 | Items with no `unique-id` | Select **Add IDs**. You can undo it. |
-| Duplicate `unique-id`s | Change them in the text editor. |
+| Duplicate `unique-id`s | Switch to **JSON** and change them there. |
 
 ## Change an ID
 

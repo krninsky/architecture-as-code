@@ -72,6 +72,7 @@ export type ExtToWebviewMessage =
           type: 'modelUpdated';
           json: string;
           source: 'file' | 'ai' | 'text-editor' | 'import';
+          readonly?: boolean;
       }
     | { type: 'hubLoading'; loading: boolean }
     | { type: 'patternsLoaded'; patterns: unknown[] }

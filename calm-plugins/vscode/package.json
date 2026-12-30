@@ -21,10 +21,22 @@
   "activationEvents": [
     "workspaceContains:**/*.calm.json",
     "workspaceContains:**/*.architecture.json",
-    "onLanguage:json"
+    "onLanguage:json",
+    "onCustomEditor:calm.canvas"
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "customEditors": [
+      {
+        "viewType": "calm.canvas",
+        "displayName": "CALM Canvas",
+        "priority": "default",
+        "selector": [
+          { "filenamePattern": "*.calm.json" },
+          { "filenamePattern": "*.architecture.json" }
+        ]
+      }
+    ],
     "commands": [
       {
         "command": "calm.openCanvas",
@@ -38,6 +50,21 @@
       {
         "command": "calm.saveDocument",
         "title": "Save CALM Document",
+        "category": "CALM"
+      },
+      {
+        "command": "calm.showJson",
+        "title": "JSON",
+        "category": "CALM"
+      },
+      {
+        "command": "calm.showCanvas",
+        "title": "Canvas",
+        "category": "CALM"
+      },
+      {
+        "command": "calm.toggleCanvasJson",
+        "title": "Toggle CALM Canvas and JSON",
         "category": "CALM"
       },
       {
@@ -72,16 +99,10 @@
     ],
     "keybindings": [
       {
-        "command": "calm.openCanvas",
-        "key": "ctrl+shift+k",
-        "mac": "cmd+shift+k",
-        "when": "resourcePath in calm.documentPaths"
-      },
-      {
-        "command": "calm.saveDocument",
-        "key": "ctrl+s",
-        "mac": "cmd+s",
-        "when": "activeWebviewPanelId == 'calmCanvas'"
+        "command": "calm.toggleCanvasJson",
+        "key": "ctrl+shift+v",
+        "mac": "cmd+shift+v",
+        "when": "resourcePath in calm.documentPaths || activeCustomEditorId == 'calm.canvas'"
       }
     ],
     "menus": {
@@ -93,8 +114,13 @@
       ],
       "editor/title": [
         {
-          "command": "calm.openCanvas",
-          "when": "resourcePath in calm.documentPaths",
+          "command": "calm.showJson",
+          "when": "activeCustomEditorId == 'calm.canvas'",
+          "group": "navigation"
+        },
+        {
+          "command": "calm.showCanvas",
+          "when": "resourcePath in calm.documentPaths && activeCustomEditorId != 'calm.canvas'",
           "group": "navigation"
         }
       ],

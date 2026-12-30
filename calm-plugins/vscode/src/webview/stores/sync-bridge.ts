@@ -24,7 +24,8 @@ export type SaveControlResult = { ok: true } | { ok: false; error: string };
 
 type ModelUpdateCallback = (
     json: string,
-    source: 'file' | 'ai' | 'text-editor' | 'import'
+    source: 'file' | 'ai' | 'text-editor' | 'import',
+    readonly?: boolean,
 ) => void;
 type PatternsLoadedCallback = (patterns: unknown[]) => void;
 type StandardNodesLoadedCallback = (nodes: unknown[]) => void;
@@ -143,7 +144,7 @@ export function initBridge(): void {
             const msg = event.data;
             switch (msg.type) {
                 case 'modelUpdated':
-                    modelUpdateCallback?.(msg.json, msg.source);
+                    modelUpdateCallback?.(msg.json, msg.source, msg.readonly);
                     break;
                 case 'patternsLoaded':
                     patternsLoadedCallback?.(msg.patterns);

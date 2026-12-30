@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import manifest from '../../package.json';
 
 const revealed: string[] = [];
+const opened: string[] = [];
 
 vi.mock('./webview/canvas-panel', () => ({
     CanvasPanel: class {
@@ -178,6 +179,11 @@ describe('CALM documents with other file names (#3678)', () => {
 
     beforeEach(() => {
         revealed.length = 0;
+        opened.length = 0;
+        vi.spyOn(vscode.commands, 'executeCommand').mockImplementation(async (command: string, uri?: vscode.Uri) => {
+            if (command === 'vscode.openWith' && uri) opened.push(uri.fsPath);
+            return undefined;
+        });
     });
 
     afterEach(() => {
@@ -196,7 +202,7 @@ describe('CALM documents with other file names (#3678)', () => {
     it('opens the canvas for a CALM architecture', async () => {
         await open(architecture);
 
-        expect(revealed).toEqual(['/w/system.json']);
+        expect(opened).toEqual(['/w/system.json']);
     });
 
     it('warns for JSON that is not CALM', async () => {
@@ -204,7 +210,7 @@ describe('CALM documents with other file names (#3678)', () => {
 
         await open('{"name":"app"}');
 
-        expect(revealed).toEqual([]);
+        expect(opened).toEqual([]);
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('calm.files.globs'));
     });
 
@@ -216,7 +222,7 @@ describe('CALM documents with other file names (#3678)', () => {
         await open('{}');
         (vscode.window as { activeTextEditor: unknown }).activeTextEditor = undefined;
 
-        expect(revealed).toEqual([]);
+        expect(opened).toEqual([]);
     });
 
     it('publishes the files that match the globs, open or not', async () => {

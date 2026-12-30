@@ -211,6 +211,7 @@ function createMockStatusBarItem(): StatusBarItem {
 }
 
 export const window = {
+    registerCustomEditorProvider: (_id: string, _provider: unknown, _options?: unknown) => ({ dispose: () => {} }),
     onDidChangeActiveTextEditor: (_listener: unknown) => disposable(),
     onDidChangeTextEditorSelection: (_listener: unknown) => disposable(),
     createTextEditorDecorationType: (_options: unknown) => disposable(),
@@ -316,3 +317,12 @@ export const languages = {
         dispose: () => {},
     }),
 };
+
+export class Selection extends Range {
+    constructor(
+        public readonly anchor: { line: number; character: number },
+        public readonly active: { line: number; character: number },
+    ) {
+        super(anchor.line, anchor.character, active.line, active.character);
+    }
+}

@@ -62,7 +62,7 @@ vi.mock('./panels/ControlPicker', () => ({
     },
 }));
 
-const posted: { type: string; json?: string; requestId?: string }[] = [];
+const posted: { type: string; json?: string; base?: string; requestId?: string }[] = [];
 const schemaRequests: { requestId: string }[] = [];
 vi.stubGlobal('acquireVsCodeApi', () => ({
     postMessage: (m: { type: string; requestId?: string }) => {
@@ -192,9 +192,9 @@ describe('App: edits on a canvas with copies', () => {
                 expect(lastSave()).toEqual({});
                 expect(flow.nodes).toHaveLength(0);
 
-                act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true })));
+                const cleared = posted.filter((m) => m.type === 'canvasChanged').at(-1);
+                act(() => { window.dispatchEvent(new MessageEvent('message', { data: { type: 'modelUpdated', json: cleared?.base, source: 'text-editor' } })); });
                 act(() => vi.runAllTimers());
-                expect(lastSave()).toEqual(architecture);
                 expect(flow.nodes).toHaveLength(count);
             } finally {
                 delete featureWindow.__CALM_ENABLED_FEATURES__;
@@ -341,7 +341,8 @@ describe('App: edits on a canvas with copies', () => {
         open({ nodes: [node('C'), node('D'), node('N')], relationships: [deployedIn('r1', 'C', ['N']), deployedIn('r2', 'D', ['N'])] });
         act(() => flow.onNodeClick({}, flow.nodes.find((n) => n.data.calmId === 'N' && n.parentId === 'C')!));
         deleteDrawings(['D']);
-        act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true })));
+        const deleted = posted.filter((m) => m.type === 'canvasChanged').at(-1);
+        act(() => { window.dispatchEvent(new MessageEvent('message', { data: { type: 'modelUpdated', json: deleted?.base, source: 'text-editor' } })); });
         act(() => vi.runAllTimers());
 
         act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Remove from Container')!.click());
@@ -362,10 +363,10 @@ describe('App: edits on a canvas with copies', () => {
             act(() => vi.runAllTimers());
         };
         unparent();
-        expect(flow.nodes.filter((n) => n.data.calmId === 'ns')).toHaveLength(2);
+        expect(flow.nodes.filter((n) => n.data.calmId === 'ns')).toHaveLength(3);
 
         unparent();
-        expect(flow.nodes.filter((n) => n.data.calmId === 'ns')).toHaveLength(1);
+        expect(flow.nodes.filter((n) => n.data.calmId === 'ns')).toHaveLength(3);
     });
 
     it('puts a node dropped in a nested container into the innermost one', () => {
@@ -796,13 +797,13 @@ describe('App: keyboard shortcuts', () => {
 
     afterEach(() => useCanvasStore.getState().setReadonlyMode(false));
 
-    it('unparents the selected node on Ctrl+Shift+U with uppercase U', () => {
+    it('does not unparent the selected node on Ctrl+Shift+U', () => {
         open(nested);
         selectSvc();
 
-        expect(press('U', true).defaultPrevented).toBe(true);
-        expect(saves()).toHaveLength(1);
-        expect(svcParent()).toBeUndefined();
+        expect(press('U', true).defaultPrevented).toBe(false);
+        expect(saves()).toHaveLength(0);
+        expect(svcParent()).toBe('ns');
     });
 
     it('ignores undo, redo and unparent in readonly mode', () => {

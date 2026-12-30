@@ -29,7 +29,7 @@ vi.mock('reactflow', async () => {
 });
 vi.mock('html-to-image', () => ({ toSvg: vi.fn() }));
 
-const posted: { type: string; json?: string }[] = [];
+const posted: { type: string; json?: string; base?: string }[] = [];
 vi.stubGlobal('acquireVsCodeApi', () => ({
     postMessage: (m: { type: string }) => posted.push(m),
     getState: () => undefined,
@@ -187,10 +187,12 @@ describe('App: an edit that is not yet written', () => {
         type(inputWith('West'), 'North');
         const field = document.activeElement as HTMLElement;
         blur(field);
-        act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true })); });
+        settle();
+        const edited = posted.filter((m) => m.type === 'canvasChanged').at(-1);
+        act(() => { window.dispatchEvent(new MessageEvent('message', { data: { type: 'modelUpdated', json: edited?.base, source: 'text-editor' } })); });
         settle();
 
-        expect(saved().nodes[0].interfaces[0].region).toBe('West');
+        expect(JSON.parse(useCanvasStore.getState().documentText).nodes[0].interfaces[0].region).toBe('West');
     });
 
     it('writes where a node is dragged to straight after a field is left', () => {

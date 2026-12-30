@@ -36,8 +36,9 @@ src/
 
 `package.json` is the source of truth for the public surface:
 
-- Command: `calm.openCanvas` (**CALM: View in CALM Canvas**).
-- Command: `calm.saveDocument` (Ctrl+S or Cmd+S in the canvas). It saves the file that the canvas shows.
+- Command: `calm.openCanvas` (**CALM: View in CALM Canvas**). It opens the `calm.canvas` custom editor.
+- Commands: `calm.showJson`, `calm.showCanvas`, and `calm.toggleCanvasJson` (`Ctrl+Shift+V`). They switch the same tab.
+- Command: `calm.saveDocument`. It saves the file that the canvas shows.
 - CALM documents: files that `calm.files.globs` matches, and other JSON files that
   `src/extension/services/calm-document.ts` identifies from their content.
 - Settings: `calm.files.globs`, `calm.externalAssetsPath`, `calm.packs.enabled`,
@@ -63,8 +64,9 @@ The editor title, context menus, keybinding, and CodeLens open the same canvas.
 - The canvas edits only a document in which each item has its own `unique-id` (`src/core/ids.ts`),
   so code that writes does not handle missing ones. `acceptEdit` refuses a write that breaks this.
   A new ID uses only `a-z`, `0-9` and `-`, and differs from each ID of the file.
-- `src/webview/stores/canvas-document.ts` holds the text of the document and the undo steps.
-  Replace the document with `changeDocument`, so that it is one undo step.
+- `src/webview/stores/canvas-document.ts` holds the text of the document. Undo and redo are the
+  `TextDocument` stack. The webview does not take `Ctrl+Z` or `Ctrl+Y`.
+  Replace the document with `changeDocument`, so that a canvas write is one `WorkspaceEdit`.
 - What the canvas writes must pass the schema. A containment relationship needs a
   member, so `metadata._layout` records a container that has none. `metadata` can be an object
   or a list: read and write tool keys with `src/webview/transforms/metadata-key.ts`. A container

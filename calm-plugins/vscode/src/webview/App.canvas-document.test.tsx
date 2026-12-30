@@ -30,7 +30,7 @@ vi.mock('reactflow', async () => {
 });
 vi.mock('html-to-image', () => ({ toSvg: vi.fn() }));
 
-const posted: { type: string; json?: string }[] = [];
+const posted: { type: string; json?: string; base?: string }[] = [];
 vi.stubGlobal('acquireVsCodeApi', () => ({
     postMessage: (m: { type: string }) => posted.push(m),
     getState: () => undefined,
@@ -63,8 +63,12 @@ const saves = () => posted.filter((m) => m.type === 'canvasChanged');
 const saved = () => JSON.parse(saves().pop()!.json!);
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes(label))!;
 const drawing = (id: string) => flow.nodes.find((n) => n.id === id)!;
+let undone = 0;
 const undo = async () => {
-    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true })); });
+    const changes = posted.filter((m) => m.type === 'canvasChanged');
+    const target = changes[changes.length - 1 - undone];
+    undone++;
+    send({ type: 'modelUpdated', json: target?.base, source: 'text-editor' });
     await settle();
 };
 const open = async (arch: object) => {
@@ -73,6 +77,7 @@ const open = async (arch: object) => {
     act(() => { root = createRoot(el); root.render(<App />); });
     await settle();
     posted.length = 0;
+    undone = 0;
 };
 const changeMembership = async (id: string) => {
     act(() => flow.onNodeClick({}, drawing(id)));
@@ -138,7 +143,7 @@ describe('App: the unique-id of an interface is changed (#4291)', () => {
         expect(ends()).toEqual([[['new'], ['ib']], [['ib'], ['new']]]);
 
         await undo();
-        expect(saved()).toEqual(arch);
+        expect(JSON.parse(useCanvasStore.getState().documentText)).toEqual(arch);
     });
 });
 
@@ -172,7 +177,7 @@ describe('App: the unique-id of a node or relationship is changed (#4340)', () =
         expect(idField().value).toBe('api');
 
         await undo();
-        expect(saved()).toEqual(arch());
+        expect(JSON.parse(useCanvasStore.getState().documentText)).toEqual(arch());
     });
 
     it('changes a relationship and the flow that uses it, and keeps it in the panel', async () => {
@@ -330,9 +335,14 @@ describe('App: undo of a change to the whole document (#4278)', () => {
 
         await change();
         expect(flow.nodes.map((n) => n.id)).not.toEqual(['a']);
-        await undo();
+        if (_ === 'Import SVG') {
+            send({ type: 'modelUpdated', json: JSON.stringify({ nodes: [{ ...node('a'), name: 'Renamed' }], relationships: [] }), source: 'text-editor' });
+            await settle();
+        } else {
+            await undo();
+        }
 
-        expect(saved().nodes).toEqual([{ ...node('a'), name: 'Renamed' }]);
+        expect(JSON.parse(useCanvasStore.getState().documentText).nodes).toEqual([{ ...node('a'), name: 'Renamed' }]);
     });
 
     it('has no step for a change from outside', async () => {
@@ -558,9 +568,9 @@ describe('App: Apply Pattern (#4274)', () => {
 
         expect(saved().nodes.map((n: any) => n['unique-id'])).toEqual(['a', 'added']);
 
-        act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true })); });
+        await undo();
         await settle();
-        expect(saved().nodes.map((n: any) => n['unique-id'])).toEqual(['a']);
+        expect(JSON.parse(useCanvasStore.getState().documentText).nodes.map((n: any) => n['unique-id'])).toEqual(['a']);
     });
 });
 

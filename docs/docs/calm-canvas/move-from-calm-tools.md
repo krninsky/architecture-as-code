@@ -17,7 +17,7 @@ CALM Canvas replaces CALM Tools (0.6) under the same Marketplace ID. It is an ed
 | Validation | The [**Problems** panel and the canvas](validation.md) |
 | Hover and file globs | [The same](navigate.md#in-the-json-editor), with `calm.files.globs` |
 | Local schema folders | `calm.schemas.additionalFolders` |
-| `Ctrl+Shift+C` | `Ctrl+Shift+K` |
+| `Ctrl+Shift+C` | `Ctrl+Shift+V` |
 
 ## Not available yet
 

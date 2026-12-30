@@ -1,6 +1,15 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
-import { CanvasPanel } from './webview/canvas-panel';
+import {
+    CanvasEditorProvider,
+    CANVAS_EDITOR_ID,
+    activeCanvasSession,
+    canvasSession,
+    eachCanvasSession,
+    elementUnderCursor,
+    focusJsonElement,
+    openCanvasEditor,
+} from './webview/canvas-editor';
 import { CalmCanvasCodeLensProvider } from './services/codelens-provider';
 import { HubClient } from './services/hub-client';
 import { HubAuthService } from './services/hub-auth-service';
@@ -12,7 +21,6 @@ import { isCalmDocument, trackCalmDocuments } from './services/calm-document';
 import { CalmHoverProvider } from './services/hover-provider';
 import { ValidationDiagnostics } from './services/validation-diagnostics';
 
-let canvasPanel: CanvasPanel | undefined;
 let outputChannel: vscode.OutputChannel;
 let hubStatusBar: HubStatusBar | undefined;
 let hubClient: HubClient | undefined;
@@ -51,23 +59,56 @@ export function activate(context: vscode.ExtensionContext): void {
                 return;
             }
 
-            if (!canvasPanel) {
-                canvasPanel = new CanvasPanel(context, outputChannel, diagnostics);
-                canvasPanel.onDispose(() => {
-                    canvasPanel = undefined;
-                });
-                // If the Hub is already connected, wire the panel immediately.
-                if (hubClient) {
-                    void canvasPanel.setHubConnection(hubClient);
-                }
-            }
-            canvasPanel.reveal(document);
+            await openCanvasEditor(document.uri);
         }
+    );
+
+    const editorProvider = new CanvasEditorProvider(
+        context,
+        outputChannel,
+        diagnostics,
+        () => hubClient,
+    );
+    context.subscriptions.push(
+        vscode.window.registerCustomEditorProvider(CANVAS_EDITOR_ID, editorProvider, {
+            webviewOptions: { retainContextWhenHidden: true },
+            supportsMultipleEditorsPerDocument: false,
+        })
+    );
+
+    const showJson = async () => {
+        const session = activeCanvasSession();
+        const uri = session?.documentUri() ?? vscode.window.activeTextEditor?.document.uri;
+        if (!uri) return;
+        const focused = session?.focusedElement();
+        await session?.flushPendingWrites();
+        await vscode.commands.executeCommand('vscode.openWith', uri, 'default');
+        const editor = vscode.window.visibleTextEditors.find((item) => item.document.uri.toString() === uri.toString());
+        if (editor) focusJsonElement(editor, focused);
+    };
+    const showCanvas = async () => {
+        const editor = vscode.window.activeTextEditor;
+        const uri = editor?.document.uri ?? activeCanvasSession()?.documentUri();
+        if (!uri) return;
+        const element = editor ? elementUnderCursor(editor) : undefined;
+        await openCanvasEditor(uri);
+        if (element) canvasSession(uri)?.selectElement(element);
+    };
+    context.subscriptions.push(
+        vscode.commands.registerCommand('calm.showJson', () => showJson()),
+        vscode.commands.registerCommand('calm.showCanvas', () => showCanvas()),
+        vscode.commands.registerCommand('calm.toggleCanvasJson', async () => {
+            if (vscode.window.activeTextEditor && isCalm(vscode.window.activeTextEditor.document)) {
+                await showCanvas();
+            } else {
+                await showJson();
+            }
+        }),
     );
 
     context.subscriptions.push(openCanvas);
     context.subscriptions.push(
-        vscode.commands.registerCommand('calm.saveDocument', () => canvasPanel?.requestSave())
+        vscode.commands.registerCommand('calm.saveDocument', () => activeCanvasSession()?.requestSave())
     );
 
     const svgImportService = new SvgImportService(outputChannel);
@@ -188,7 +229,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
     diagnostics = new ValidationDiagnostics(
         (message) => outputChannel.appendLine(`[Validation] ${message}`),
-        () => canvasPanel?.getHubStandardNodes() ?? [],
+        () => activeCanvasSession()?.getHubStandardNodes() ?? [],
     );
     context.subscriptions.push(diagnostics);
     diagnostics.start();
@@ -351,9 +392,9 @@ async function connectToHub(
 
         // Hand the authenticated client to the canvas panel — this refreshes
         // Hub assets and posts them to the webview.
-        if (canvasPanel) {
-            void canvasPanel.setHubConnection(hubClient);
-        }
+        eachCanvasSession((panel) => {
+            void panel.setHubConnection(hubClient);
+        });
 
         outputChannel.appendLine(
             `[INFO] Connected to ${url} — ${availableNames.length} available, ${validSelection.length} selected`
@@ -392,7 +433,9 @@ export async function disconnectFromHub(
     hubAuthService = undefined;
     hubStatusBar?.setState('disconnected');
     diagnostics?.setHubClient(undefined);
-    void canvasPanel?.setHubConnection(undefined);
+    eachCanvasSession((panel) => {
+        void panel.setHubConnection(undefined);
+    });
     if (options.clearUrl) {
         await vscode.workspace
             .getConfiguration('calm.hub')
@@ -423,7 +466,9 @@ async function refreshFromHub(): Promise<void> {
         const validSelection = savedSelection.filter(ns => availableNames.includes(ns));
         hubStatusBar.setState('connected', availableNames.length);
         hubStatusBar.setAvailableAndSelected(availableNames, validSelection);
-        void canvasPanel?.setHubConnection(hubClient, true);
+        eachCanvasSession((panel) => {
+            void panel.setHubConnection(hubClient, true);
+        });
         diagnostics?.setHubClient(hubClient);
         outputChannel.appendLine(
             `[INFO] Refreshed from CalmHub (clean) — ${availableNames.length} namespace(s)`
@@ -471,9 +516,7 @@ async function selectNamespaces(): Promise<void> {
         );
 
         // Refresh palette with new namespace filter
-        if (canvasPanel) {
-            canvasPanel.refreshAssets();
-        }
+        eachCanvasSession((panel) => panel.refreshAssets());
     } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         outputChannel.appendLine(`[ERROR] Failed to list namespaces: ${message}`);
@@ -481,5 +524,5 @@ async function selectNamespaces(): Promise<void> {
 }
 
 export function deactivate(): void {
-    canvasPanel?.dispose();
+    eachCanvasSession((panel) => panel.dispose());
 }

@@ -31,6 +31,7 @@ import { resolveRequirement } from '../services/requirement-resolver';
 import type { StandardControls, ValidationDiagnostics } from '../services/validation-diagnostics';
 import type {
     ExtToWebviewMessage,
+    ModelElement,
     StandardIdentity,
     WebviewToExtMessage,
 } from '../types/messages';
@@ -98,8 +99,6 @@ export class CanvasPanel {
     private disposed = false;
     private scanReady = false;
     private webviewReady = false;
-    private applyLayoutWhenReady = false;
-    private lockGroupWhenReady = false;
     private hubRefreshing = false;
     /** Canvas changes waiting to be written, applied one at a time (#3972). */
     private pendingCanvasEdits: Array<{ document: vscode.TextDocument; base: string; json: string }> = [];
@@ -108,6 +107,8 @@ export class CanvasPanel {
     /** The document of each save that the canvas has not answered, as the canvas can show another one by then. */
     private readonly saveRequests = new Map<number, vscode.Uri>();
     private lastSaveRequest = 0;
+    private lastFocused: ModelElement | undefined;
+    private parentUri: vscode.Uri | undefined;
     private textChangeTimer: ReturnType<typeof setTimeout> | undefined;
     /** Resolves once the initial local asset scan completes. */
     private scanReadyPromise: Promise<void> = Promise.resolve();
@@ -236,13 +237,10 @@ export class CanvasPanel {
 
         if (!this.panel) {
             const docFileName = nodePath.basename(document.uri.fsPath);
-            // A layout that the user arranged is left as it is
-            this.applyLayoutWhenReady = vscode.window.tabGroups.all.length <= 1;
-            this.lockGroupWhenReady = true;
             this.panel = vscode.window.createWebviewPanel(
                 'calmCanvas',
                 `CALM Canvas — ${docFileName}`,
-                vscode.ViewColumn.Beside,
+                vscode.ViewColumn.Active,
                 {
                     enableScripts: true,
                     retainContextWhenHidden: true,
@@ -276,25 +274,45 @@ export class CanvasPanel {
             document
         );
         this.panel.title = `CALM Canvas — ${nodePath.basename(document.uri.fsPath)}`;
-        this.panel.reveal(vscode.ViewColumn.Beside);
+        this.panel.reveal(vscode.ViewColumn.Active);
     }
 
-    /** Once for each new panel, so that a later change by the user stays. */
-    private async arrangeEditorGroups(): Promise<void> {
-        const applyLayout = this.applyLayoutWhenReady;
-        const lockGroup = this.lockGroupWhenReady;
-        this.applyLayoutWhenReady = this.lockGroupWhenReady = false;
-        if (applyLayout) {
-            await vscode.commands.executeCommand('vscode.setEditorLayout', {
-                orientation: 0,
-                groups: [{ size: 0.3 }, { size: 0.7 }],
-            });
-        }
-        // A locked group does not take the files that the user opens while the canvas has the focus.
-        // The command locks the active group. A group that has other tabs is the user's own.
-        if (lockGroup && this.panel?.active && vscode.window.tabGroups.activeTabGroup.tabs.length === 1) {
-            await vscode.commands.executeCommand('workbench.action.lockEditorGroup');
-        }
+    /** Binds this session to the webview of a custom editor tab. */
+    attach(document: vscode.TextDocument, panel: vscode.WebviewPanel): void {
+        this.rootDocument = document;
+        this.currentDocument = document;
+        this.currentReadonly = document.uri.fsPath.includes(`${nodePath.sep}standard-nodes${nodePath.sep}`)
+            || document.uri.fsPath.includes('/standard-nodes/');
+        this.panel = panel;
+        panel.webview.options = {
+            enableScripts: true,
+            localResourceRoots: [
+                vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'webview'),
+            ],
+        };
+        panel.onDidDispose(() => this.dispose(), null, this.disposables);
+        panel.webview.onDidReceiveMessage(
+            (msg: WebviewToExtMessage) => this.report(this.handleMessage(msg)),
+            null,
+            this.disposables
+        );
+        this.registerFileWatcher(document);
+        panel.webview.html = getWebviewHtml(panel.webview, this.context, document);
+        panel.title = nodePath.basename(document.uri.fsPath);
+    }
+
+    /** The element the canvas last asked the host to reveal. */
+    focusedElement(): ModelElement | undefined {
+        return this.lastFocused;
+    }
+
+    /** Sends the canvas selection after the custom editor has loaded. */
+    selectElement(element: ModelElement): void {
+        this.postMessage({ type: 'selectElement', element });
+    }
+
+    documentUri(): vscode.Uri | undefined {
+        return this.currentDocument?.uri;
     }
 
     onDispose(callback: () => void): void {
@@ -327,6 +345,11 @@ export class CanvasPanel {
         const requestId = ++this.lastSaveRequest;
         this.saveRequests.set(requestId, uri);
         this.postMessage({ type: 'saveRequested', requestId });
+    }
+
+    /** Waits until canvas edits already received are in the document. */
+    async flushPendingWrites(): Promise<void> {
+        await this.canvasWrite;
     }
 
     /** Runs `action` once the canvas edits that arrived before it are in the document. */
@@ -411,8 +434,6 @@ export class CanvasPanel {
         switch (message.type) {
             case 'ready':
                 this.webviewReady = true;
-                // Only now is the canvas in its editor group
-                void this.arrangeEditorGroups();
                 this.log.appendLine(
                     `[CanvasPanel] Webview ready. scanReady=${this.scanReady}`
                 );
@@ -491,6 +512,7 @@ export class CanvasPanel {
                     message
                 );
             case 'revealElement':
+                this.lastFocused = message.element;
                 this.selectionSync.reveal(message.element);
                 break;
             case 'saveDocument':
@@ -528,6 +550,7 @@ export class CanvasPanel {
             type: 'modelUpdated',
             json: this.currentDocument.getText(),
             source: 'file',
+            readonly: this.currentReadonly,
         });
     }
 
@@ -592,58 +615,13 @@ export class CanvasPanel {
         filePath?: string,
         readonly = false
     ): Promise<void> {
-        if (index <= 0 || !filePath) {
-            const root = this.rootDocument ?? this.currentDocument;
-            if (!root) return;
-            await vscode.window.showTextDocument(root, this.resolveEditorViewColumn());
-            this.currentDocument = root;
-            this.currentReadonly = false;
-            this.log.appendLine(
-                '[CanvasPanel] drillUp — reloading root document'
-            );
-            this.postMessage({
-                type: 'modelUpdated',
-                json: root.getText(),
-                source: 'file',
-            });
-            return;
-        }
-
-        try {
-            const uri = vscode.Uri.file(filePath);
-            let json: string;
-            if (readonly) {
-                const content = await vscode.workspace.fs.readFile(uri);
-                json = Buffer.from(content).toString('utf-8');
-                this.currentReadonly = true;
-                this.readonlyPath = filePath;
-            } else {
-                const doc = await vscode.workspace.openTextDocument(uri);
-                await vscode.window.showTextDocument(doc, this.resolveEditorViewColumn());
-                this.currentDocument = doc;
-                this.currentReadonly = false;
-                json = doc.getText();
-            }
-            this.log.appendLine(
-                `[CanvasPanel] drillUp — reloading level ${index}: ${filePath}`
-            );
-            this.postMessage({ type: 'modelUpdated', json, source: 'file' });
-        } catch {
-            this.log.appendLine(
-                `[CanvasPanel] drillUp FAILED to reload ${filePath}; falling back to root`
-            );
-            const root = this.rootDocument ?? this.currentDocument;
-            if (root) {
-                await vscode.window.showTextDocument(root, this.resolveEditorViewColumn());
-                this.currentDocument = root;
-                this.currentReadonly = false;
-                this.postMessage({
-                    type: 'modelUpdated',
-                    json: root.getText(),
-                    source: 'file',
-                });
-            }
-        }
+        const target = filePath
+            ? vscode.Uri.file(filePath)
+            : this.parentUri ?? this.rootDocument?.uri;
+        if (!target) return;
+        this.log.appendLine(`[CanvasPanel] drillUp opens ${target.fsPath} (level ${index}, readonly=${readonly})`);
+        const { openCanvasEditor } = await import('./canvas-editor');
+        await openCanvasEditor(target);
     }
 
     private async handleDrillInto(
@@ -699,24 +677,17 @@ export class CanvasPanel {
     private async drillIntoFile(resolvedPath: string, label: string, readonly: boolean): Promise<void> {
         try {
             const uri = vscode.Uri.file(resolvedPath);
-            let json: string;
-            if (readonly) {
-                const content = await vscode.workspace.fs.readFile(uri);
-                json = Buffer.from(content).toString('utf-8');
-                this.currentReadonly = true;
-                this.readonlyPath = resolvedPath;
-            } else {
-                const doc = await vscode.workspace.openTextDocument(uri);
-                await vscode.window.showTextDocument(doc, this.resolveEditorViewColumn());
-                this.currentDocument = doc;
-                this.currentReadonly = false;
-                json = doc.getText();
-            }
-            this.postMessage({ type: 'drillResult', json, label, filePath: resolvedPath, readonly });
-            this.log.appendLine(`[CanvasPanel] drillInto resolved: ${resolvedPath} (readonly=${readonly})`);
+            // The parent tab stays. The target opens as its own canvas editor.
+            const { openCanvasEditor } = await import('./canvas-editor');
+            await openCanvasEditor(uri, this.currentDocument?.uri);
+            this.log.appendLine(`[CanvasPanel] drillInto opened ${label}: ${resolvedPath} (readonly=${readonly})`);
         } catch {
             vscode.window.showWarningMessage(`Cannot read: ${resolvedPath}`);
         }
+    }
+
+    rememberParent(uri: vscode.Uri): void {
+        this.parentUri = uri;
     }
 
     private async handleGenerateSpec(): Promise<void> {
