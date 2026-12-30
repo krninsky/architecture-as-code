@@ -40,10 +40,13 @@ describe('canvas feature registry', () => {
         expect(new Set(actionIds).size).toBe(actionIds.length);
         expect(new Set(featureIds)).toEqual(new Set([
             'appearance',
+            'diagram-filter',
             'export-pattern',
             'generate-spec',
             'import-export',
+            'metadata-editor',
             'patterns',
+            'relationship-draw',
             'standards-controls',
         ]));
     });

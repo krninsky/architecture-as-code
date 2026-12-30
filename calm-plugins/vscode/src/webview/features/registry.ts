@@ -1,10 +1,14 @@
 import type { CanvasFeatureCanvasView, CanvasFeatureDefinition, CanvasFeatureDropContext, CanvasFeatureId } from './types';
 import type { NodeTypes } from 'reactflow';
+import { relationshipDrawFeature } from './relationship-draw/feature';
+import { metadataEditorFeature } from './metadata-editor/feature';
+import { diagramFilterFeature } from './diagram-filter/feature';
 
 // Vite expands this glob at build time; adding a feature folder needs no core import change.
 const featureModules = import.meta.glob<Record<string, CanvasFeatureDefinition>>('./**/feature.ts', {
     eager: true,
 });
+const explicitFeatures = [relationshipDrawFeature, metadataEditorFeature, diagramFilterFeature];
 
 export function validateFeatureDefinitions(
     definitions: readonly CanvasFeatureDefinition[],
@@ -29,9 +33,11 @@ export function validateFeatureDefinitions(
     return definitions;
 }
 
-export const canvasFeatures = validateFeatureDefinitions(
-    Object.values(featureModules).flatMap((featureModule) => Object.values(featureModule)),
-);
+const discoveredFeatures = Object.values(featureModules).flatMap((featureModule) => Object.values(featureModule));
+export const canvasFeatures = validateFeatureDefinitions([
+    ...discoveredFeatures,
+    ...explicitFeatures.filter((feature) => !discoveredFeatures.some((found) => found.id === feature.id)),
+]);
 
 export function resolveEnabledFeatures(
     configured: readonly string[] | undefined,
