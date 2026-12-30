@@ -56,6 +56,7 @@ export interface CanvasState {
     /** The text of the shown document. */
     documentText: string;
     relationshipHover: { edgeId: string; sourceId: string; targetId: string } | null;
+    drawRelationshipTypeId: string | null;
 
     // Actions
     setNodes: (nodes: Node[]) => void;
@@ -67,6 +68,7 @@ export interface CanvasState {
     setIdProblems: (problems: IdProblems | null) => void;
     setLayoutDirection: (dir: 'DOWN' | 'RIGHT') => void;
     setRelationshipHover: (hover: { edgeId: string; sourceId: string; targetId: string } | null) => void;
+    setDrawRelationshipTypeId: (id: string | null) => void;
     pushDrill: (entry: DrillEntry) => void;
     popDrill: (toIndex: number) => void;
     resetDrill: () => void;
@@ -105,6 +107,7 @@ export const useCanvasStore = create<CanvasState>((set) => ({
     layoutNotSaved: false,
     documentText: '',
     relationshipHover: null,
+    drawRelationshipTypeId: null,
 
     setNodes: (nodes) => set({ nodes }),
     setEdges: (edges) => set({ edges }),
@@ -115,6 +118,7 @@ export const useCanvasStore = create<CanvasState>((set) => ({
     setIdProblems: (idProblems) => set((s) => ({ idProblems, readonlyMode: s.drillReadonly || !!idProblems })),
     setLayoutDirection: (dir) => set({ layoutDirection: dir }),
     setRelationshipHover: (relationshipHover) => set({ relationshipHover }),
+    setDrawRelationshipTypeId: (drawRelationshipTypeId) => set({ drawRelationshipTypeId }),
     pushDrill: (entry) =>
         set((s) => ({ drillStack: [...s.drillStack, entry] })),
     popDrill: (toIndex) =>

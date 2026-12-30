@@ -123,7 +123,7 @@ import { persistedStandardIdentity } from '../extension/services/standard-identi
 import { nodeTypes } from './canvas/nodeTypes';
 import { edgeTypes } from './canvas/edgeTypes';
 import { minimapNodeClassName } from './canvas/minimap';
-import { getAbsolutePosition, pointerOf } from './utils/containment';
+import { getAbsolutePosition, makeContainment, pointerOf } from './utils/containment';
 import { planDrop, applyDrop, fitIn, keptInside, makeRoom, type DropPlan } from './utils/drag-drop';
 import { ContainerField } from './panels/ContainerField';
 import { dropMarks, type DropMarks, type DropRefusal } from './utils/drop-marks';
@@ -776,7 +776,20 @@ function CanvasApp() {
         if (store.readonlyMode) return;
         const current = edgesRef.current;
         const actor = connection.source!;
-        const variant = isActor(nodesRef.current, actor) ? 'interacts' : 'connects';
+        const selectedType = useCanvasStore.getState().drawRelationshipTypeId;
+        const choice = selectedType
+            ? relationshipTypeChoices(getAllPacks(), selectedType).find((item) => item.id === selectedType)
+            : undefined;
+        if (choice && (choice.variant === 'composed-of' || choice.variant === 'deployed-in')) {
+            const target = nodesRef.current.find((node) => node.id === connection.target);
+            if (!target || (target.data as { calmType?: string }).calmType === 'actor') return;
+            setNodes(makeContainment(actor, [connection.target!], nodesRef.current, choice.variant));
+            setTimeout(() => emitChange(true), 0);
+            return;
+        }
+        const variant = choice?.variant === 'connects' || choice?.variant === 'interacts'
+            ? choice.variant
+            : (isActor(nodesRef.current, actor) ? 'interacts' : 'connects');
         const id = newRelationshipId(current, doc.text ?? '', {
             source: calmIdOf(nodesRef.current.find((n) => n.id === actor) ?? { id: actor, position: { x: 0, y: 0 }, data: {} }),
             type: variant,
@@ -791,7 +804,7 @@ function CanvasApp() {
         if (repeated) return;
         const edge = drawn(
             { ...connection, id, type: 'tooltip', style: { strokeWidth: 1.5 } } as Edge,
-            { calmRelId: id, calmVariant: variant, description: '', direction: 'source-to-target', lineStyle: 'solid' },
+            { calmRelId: id, calmVariant: variant, description: '', direction: 'source-to-target', lineStyle: 'solid', ...(choice?.packId ? { packId: choice.packId, packRelationship: choice.id } : {}) },
         );
         setEdges((eds) => {
             const next = addEdge(edge, eds);
@@ -1328,6 +1341,7 @@ function CanvasApp() {
         const before = edgesRef.current;
         const line = before.find((e) => e.id === edgeId);
         if (!line) return;
+        if (type === 'interacts' && isSameNode(nodesRef.current, line.source, line.target)) return;
         const relId = (line.data?.calmRelId as string | undefined) ?? line.id;
         let next = type
             ? changeType(before, edgeId, type, { newId: newRelationshipId(before, doc.text ?? ''), swap })
