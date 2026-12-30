@@ -341,6 +341,8 @@ export function flowToCalm(
             ? Object.values(original!['relationship-type'] as Record<string, Array<Record<string, unknown>>>)[0]!
             : [];
         const decisions = [...group.decisions.entries()].sort(([a], [b]) => a - b).map(([index, nodes]) => ({
+            description: '',
+            relationships: [],
             ...(originalDecisions[index] ?? {}),
             nodes,
         }));
@@ -431,7 +433,7 @@ function buildEdgeMetadata(
     original: Record<string, unknown> | undefined,
     edge?: Edge,
 ): Record<string, unknown> | unknown[] | undefined {
-    return joinEdgeMetadata({
+    const joined = joinEdgeMetadata({
         lineStyle: data.lineStyle as string | undefined,
         routing: data.routing as string | undefined,
         direction: data.direction as string | undefined,
@@ -442,6 +444,15 @@ function buildEdgeMetadata(
         textColor: data.textColor as string | undefined,
         descriptionDisplay: data.descriptionDisplay as string | undefined,
     }, original?.metadata);
+    const packId = data.packId as string | undefined;
+    const packRelationship = data.packRelationship as string | undefined;
+    if (!packId || !packRelationship) return joined;
+    if (Array.isArray(joined)) {
+        const [first, ...rest] = joined;
+        const head = first && typeof first === 'object' && !Array.isArray(first) ? first as Record<string, unknown> : {};
+        return [{ ...head, [packId]: { relationship: packRelationship } }, ...rest];
+    }
+    return { ...(joined ?? {}), [packId]: { relationship: packRelationship } };
 }
 
 function buildRelationshipType(

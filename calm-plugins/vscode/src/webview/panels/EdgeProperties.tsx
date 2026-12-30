@@ -7,13 +7,15 @@ import { ProtocolField } from './ProtocolField';
 import { COMPLEX_HINT, fileValue, isComplex, valueText } from '../transforms/value-text';
 import { IdField } from './IdField';
 import { useCanvasStore } from '../stores/canvas-store';
+import { getAllPacks } from '@finos/calm-diagram/packs';
+import { relationshipTypeChoices } from '../transforms/relationship-type';
 import { SyncedTextarea } from './SyncedField';
 
 /**
  * The types that are drawn as a line. The canvas draws `deployed-in` and `composed-of` as one node
  * inside another, and drops a line of those types. It cannot edit the decisions of `options`.
  */
-const RELATIONSHIP_TYPES: string[] = ['connects', 'interacts'];
+const RELATIONSHIP_TYPES: string[] = ['connects', 'interacts', 'options', 'composed-of', 'deployed-in'];
 const PROTOCOL_TYPES = ['connects', 'interacts'];
 const DIRECTION_OPTIONS: { value: EdgeDirection; label: string }[] = [
     { value: 'source-to-target', label: 'Source → Target' },
@@ -59,7 +61,8 @@ export function EdgeProperties({ edge, readonlyMode = false, onEdgeUpdate, sourc
     const data = useMemo(() => (edge.data ?? {}) as Record<string, unknown>, [edge.data]);
     const relType = (data.calmVariant as string) ?? 'connects';
     // An existing value of another type stays selected.
-    const relTypes = RELATIONSHIP_TYPES.includes(relType) ? RELATIONSHIP_TYPES : [...RELATIONSHIP_TYPES, relType];
+    const choices = relationshipTypeChoices(getAllPacks(), relType);
+    const relTypes = choices.map((choice) => choice.id);
     const showProtocol = PROTOCOL_TYPES.includes(relType);
     const protocols = useCanvasStore((state) => state.protocols);
 

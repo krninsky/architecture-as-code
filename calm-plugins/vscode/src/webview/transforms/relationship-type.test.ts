@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Edge, Node } from 'reactflow';
-import { changeType, combineCandidates, decisionNaming, labelOf, newRelationshipId, repointFlows } from './relationship-type';
+import { changeType, combineCandidates, decisionNaming, labelOf, newRelationshipId, relationshipTypeChoices, repointFlows } from './relationship-type';
 
 const node = (id: string, data: Record<string, unknown> = {}): Node => ({ id, position: { x: 0, y: 0 }, data });
 const edge = (id: string, source: string, target: string, data: Record<string, unknown>): Edge =>
@@ -19,6 +19,18 @@ describe('newRelationshipId', () => {
             .toBe('payments-api-connects-ledger');
         expect(newRelationshipId([], '"payments-api-connects-ledger"', { source: 'payments-api', type: 'connects', target: 'ledger' }))
             .toBe('payments-api-connects-ledger-2');
+    });
+});
+
+describe('relationshipTypeChoices', () => {
+    it('lists core types, pack types, and an unknown stored key', () => {
+        const choices = relationshipTypeChoices(
+            [{ id: 'archimate', relationships: [{ typeId: 'archimate:flow', label: 'Flow', calmCoreVariant: 'connects' }] }],
+            'bespoke',
+        );
+        expect(choices.map((choice) => choice.id)).toEqual([
+            'connects', 'interacts', 'composed-of', 'deployed-in', 'options', 'archimate:flow', 'bespoke',
+        ]);
     });
 });
 

@@ -19,11 +19,11 @@ describe('EdgeProperties', () => {
         expect(render(edge('r1', 'a', 'b', { protocol: { toString: null } }))).toContain('Protocol');
     });
 
-    it('offers no type that the canvas writes invalidly', () => {
+    it('offers options and containment types, and no free custom entry', () => {
         const html = render(edge('r1', 'a', 'b'));
-        expect(html).not.toContain('value="options"');
-        expect(html).not.toContain('value="deployed-in"');
-        expect(html).not.toContain('value="composed-of"');
+        expect(html).toContain('value="options"');
+        expect(html).toContain('value="deployed-in"');
+        expect(html).toContain('value="composed-of"');
         expect(html).not.toContain('Custom...');
     });
 

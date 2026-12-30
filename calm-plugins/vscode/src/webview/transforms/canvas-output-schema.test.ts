@@ -48,6 +48,7 @@ describe.each(releases)('canvas output against CALM %s', (release) => {
         ['nests a container', () => flowToCalm(nested(), [])],
         ['connects two nodes', () => flowToCalm([node('a'), node('b')], [edge()])],
         ['stores a relationship line color under _style', () => flowToCalm([node('a'), node('b')], [edge({ lineColor: '#a9e22c' })])],
+        ['writes an options relationship', () => flowToCalm([node('a'), node('b')], [edge({ calmVariant: 'options', decisionIndex: 0, optionsKey: 'options' })])],
         ['changes a relationship to interacts', () => flowToCalm([node('a'), node('b')], [edge({ calmVariant: 'interacts' })])],
         ['chooses the interfaces of a relationship', () => flowToCalm(
             [withData(node('a'), { interfaces: [{ 'unique-id': 'i' }] }), node('b')],

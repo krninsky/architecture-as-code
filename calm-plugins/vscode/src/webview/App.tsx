@@ -82,7 +82,7 @@ import {
     ensureSchemaOnFirstElement,
     hasDocumentSchema,
 } from './utils/documentEnvelope';
-import { registerPack, resetRegistry, resolvePackNode, type PackDefinition } from '@finos/calm-diagram/packs';
+import { getAllPacks, registerPack, resetRegistry, resolvePackNode, type PackDefinition } from '@finos/calm-diagram/packs';
 import { NodePalette } from './panels/NodePalette';
 import { Sidebar } from './panels/Sidebar';
 import { ModelPane } from './panels/ModelPane';
@@ -102,6 +102,7 @@ import {
     isSameNode,
     labelOf,
     newRelationshipId,
+    relationshipTypeChoices,
     reconnect,
     repointFlows,
     reverseFlows,
@@ -1351,8 +1352,15 @@ function CanvasApp() {
                 || usedInterfaces(current, edge, 'destination').length > 0
                 || (!isActor(current, edge.source) && isActor(current, edge.target))
                 || combineCandidates(current, edgesRef.current, edgeId, edge.source, edge.target, doc.text ?? '').length > 0);
+            const choice = relationshipTypeChoices(getAllPacks(), String(value)).find((item) => item.id === value);
+            const variant = choice?.variant ?? String(value);
             if (ask) setPrompt({ kind: 'change', edgeId, source: edge.source, target: edge.target });
-            else applyType(edgeId, value as string, { swap: false });
+            else applyType(edgeId, variant, { swap: false });
+            if (choice?.packId) {
+                setEdges((eds) => eds.map((item) => item.id === edgeId
+                    ? { ...item, data: { ...(item.data ?? {}), packId: choice.packId, packRelationship: choice.id } }
+                    : item));
+            }
             return;
         }
         // Applied at once, so that the next edit builds on this one
@@ -1371,6 +1379,13 @@ function CanvasApp() {
                     case 'description': data.description = value; break;
                     case 'controls': data.controls = value; break;
                     case 'direction': data.direction = value; break;
+                    case 'calmVariant': {
+                        const choice = relationshipTypeChoices(getAllPacks(), String(value)).find((item) => item.id === value);
+                        data.calmVariant = choice?.variant ?? value;
+                        data.packId = choice?.packId;
+                        data.packRelationship = choice?.packId ? choice.id : undefined;
+                        break;
+                    }
                     case 'lineStyle': data.lineStyle = value; break;
                     case 'routing': data.routing = value; break;
                     case 'lineColor': data.lineColor = value || undefined; break;
