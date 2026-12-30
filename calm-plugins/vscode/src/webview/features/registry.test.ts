@@ -45,6 +45,7 @@ describe('canvas feature registry', () => {
             'export-pattern',
             'generate-spec',
             'import-export',
+            'layout-extra',
             'metadata-editor',
             'patterns',
             'relationship-draw',

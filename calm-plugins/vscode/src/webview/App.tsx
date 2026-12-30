@@ -1319,13 +1319,17 @@ function CanvasApp() {
             width: child.width ?? 160,
             height: child.height ?? 60,
         })));
-        setNodes((current) => current.map((node) => {
-            const position = packed.positions[node.id];
-            if (position) return { ...node, position };
-            if (node.id === container.id) return { ...node, width: packed.width, height: packed.height, style: { ...node.style, width: packed.width, height: packed.height } };
-            return node;
-        }));
-        setTimeout(() => emitChange(true), 0);
+        setNodes((current) => {
+            const next = current.map((node) => {
+                const position = packed.positions[node.id];
+                if (position) return { ...node, position };
+                if (node.id === container.id) return { ...node, width: packed.width, height: packed.height, style: { ...node.style, width: packed.width, height: packed.height } };
+                return node;
+            });
+            pendingNodesRef.current = next;
+            return next;
+        });
+        emitChange(true);
     }), [changeAfterWrite, emitChange, selectedNode, setNodes]);
 
     // --- Panel resize ---
