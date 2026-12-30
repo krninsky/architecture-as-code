@@ -64,6 +64,7 @@ import { duplicateNode } from './transforms/duplicate-node';
 import { isReferenceNode } from './transforms/reference-node';
 import { insertNeighbor } from './transforms/insert-neighbor';
 import { applyExtractToParent } from './transforms/extract-subgraph';
+import { dropWorkspaceNode } from './transforms/drop-workspace-node';
 import { DuplicateDialog } from './panels/DuplicateDialog';
 import { acceptEdit } from './stores/schema-guard';
 import { findIdProblems, idsIn } from '../core/ids';
@@ -1288,6 +1289,15 @@ function CanvasApp() {
         e.stopPropagation();
         setDrop(null);
         if (store.readonlyMode) return;
+        const workspaceNode = e.dataTransfer.getData('application/calm-workspace-node');
+        if (workspaceNode) {
+            const stub = JSON.parse(workspaceNode) as { uniqueId: string; name: string; nodeType: string; description: string; path: string };
+            const dropped = dropWorkspaceNode(JSON.parse(doc.text || '{}'), { ...stub, definingPath: stub.path });
+            if (dropped.refused) { refuseEdit(dropped.refused); return; }
+            doc.changeDocument(JSON.stringify(dropped.arch, null, 2), { check: true });
+            loadArchitecture(doc.text);
+            return;
+        }
 
         const point = reactFlowInstance.screenToFlowPosition({ x: e.clientX, y: e.clientY });
         const flip = e.shiftKey;

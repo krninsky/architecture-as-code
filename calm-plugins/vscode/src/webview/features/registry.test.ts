@@ -40,6 +40,7 @@ describe('canvas feature registry', () => {
         expect(new Set(actionIds).size).toBe(actionIds.length);
         expect(new Set(featureIds)).toEqual(new Set([
             'align-selection',
+            'adr-preview',
             'appearance',
             'diagram-filter',
             'duplicate-node',

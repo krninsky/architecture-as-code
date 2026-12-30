@@ -48,6 +48,11 @@
         }
       },
       {
+        "command": "calm.newFromTemplate",
+        "title": "New from Template",
+        "category": "CALM"
+      },
+      {
         "command": "calm.findNeighbors",
         "title": "Find Neighbors",
         "category": "CALM"
@@ -159,6 +164,11 @@
         }
       ]
     },
+    "views": {
+      "explorer": [
+        { "id": "calm.workspaceArchitectures", "name": "CALM Workspace" }
+      ]
+    },
     "configuration": {
       "title": "CALM Canvas",
       "properties": {
@@ -184,6 +194,12 @@
           "type": "string",
           "default": "",
           "markdownDescription": "Absolute path to an external folder containing shared `nodes/`, `standards/`, `patterns/`, `templates/`, and `extensions/` folders."
+        },
+        "calm.templates.folders": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "markdownDescription": "Workspace-relative folders of architecture JSON templates."
         },
         "calm.urlMapping": {
           "type": "string",

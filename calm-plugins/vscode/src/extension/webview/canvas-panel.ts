@@ -479,6 +479,8 @@ export class CanvasPanel {
             case 'openMermaid':
                 return vscode.workspace.openTextDocument({ content: message.text, language: message.markdown ? 'markdown' : 'plaintext' })
                     .then((doc) => vscode.window.showTextDocument(doc));
+            case 'openAdr':
+                return this.openAdr(message.ref);
             case 'requestExtractDiagram':
                 return this.extractDiagram(message.rootId, message.document);
             case 'exportDiagram':
@@ -713,6 +715,12 @@ export class CanvasPanel {
             return this.drillIntoFile(fromGlob, label, isReadonly);
         }
         return this.drillIntoFile(resolved, label, isReadonly);
+    }
+
+    private async openAdr(ref: string): Promise<void> {
+        if (!this.currentDocument || /^https?:/i.test(ref)) return;
+        const target = nodePath.resolve(nodePath.dirname(this.currentDocument.uri.fsPath), ref);
+        await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(target), 'vscode.markdown.preview.editor');
     }
 
     private async extractDiagram(rootId: string, documentText: string): Promise<void> {

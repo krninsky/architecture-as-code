@@ -212,6 +212,7 @@ function createMockStatusBarItem(): StatusBarItem {
 
 export const window = {
     registerCustomEditorProvider: (_id: string, _provider: unknown, _options?: unknown) => ({ dispose: () => {} }),
+    registerTreeDataProvider: (_id: string, _provider: unknown) => ({ dispose: () => {} }),
     onDidChangeActiveTextEditor: (_listener: unknown) => disposable(),
     onDidChangeTextEditorSelection: (_listener: unknown) => disposable(),
     createTextEditorDecorationType: (_options: unknown) => disposable(),
@@ -309,6 +310,7 @@ export const languages = {
     registerReferenceProvider: (_selector: unknown, _provider: unknown) => ({
         dispose: () => {},
     }),
+
     createDiagnosticCollection: (_name: string) => {
         const entries = new Map<string, unknown[]>();
         return {
