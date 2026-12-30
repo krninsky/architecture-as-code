@@ -768,8 +768,7 @@ export class CanvasPanel {
             return;
         }
         const roots = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
-        let exists = false;
-        try { await vscode.workspace.fs.stat(uri); exists = true; } catch { exists = false; }
+        const exists = await vscode.workspace.fs.stat(uri).then(() => true, () => false);
         const { extractPathError } = await import('../services/extract-path');
         const refused = extractPathError(uri.fsPath, roots, exists);
         if (refused) {
