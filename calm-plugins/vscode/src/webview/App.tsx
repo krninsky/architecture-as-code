@@ -57,6 +57,7 @@ import { markComposed } from './transforms/containment-membership';
 import { keepSelectedNodes, keepSelectedEdges } from './transforms/keep-selection';
 import { MembershipField } from './panels/MembershipField';
 import { withoutUncheckedLayout } from './transforms/unchecked-layout';
+import { packChildrenInSquareGrid } from './transforms/container-grid';
 import { acceptEdit } from './stores/schema-guard';
 import { findIdProblems, idsIn } from '../core/ids';
 import { IdField } from './panels/IdField';
@@ -1242,6 +1243,25 @@ function CanvasApp() {
         } catch { /* */ }
     }), [doc, changeAfterWrite, setNodes, setEdges, emitChange]);
 
+    const arrangeContainerGrid = useCallback(() => changeAfterWrite(() => {
+        const container = nodesRef.current.find((node) => node.id === selectedNode?.id);
+        if (!container) return;
+        const children = nodesRef.current.filter((node) => node.parentId === container.id);
+        if (children.length === 0) return;
+        const packed = packChildrenInSquareGrid(children.map((child) => ({
+            id: child.id,
+            width: child.width ?? 160,
+            height: child.height ?? 60,
+        })));
+        setNodes((current) => current.map((node) => {
+            const position = packed.positions[node.id];
+            if (position) return { ...node, position };
+            if (node.id === container.id) return { ...node, width: packed.width, height: packed.height, style: { ...node.style, width: packed.width, height: packed.height } };
+            return node;
+        }));
+        setTimeout(() => emitChange(true), 0);
+    }), [changeAfterWrite, emitChange, selectedNode, setNodes]);
+
     // --- Panel resize ---
     const handlePanelResizeStart = useCallback((e: React.MouseEvent) => {
         e.preventDefault();
@@ -1470,6 +1490,7 @@ function CanvasApp() {
                 <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
                     <button onClick={() => handleLayout('DOWN')} className="fid-toolbar-btn" title="Top-to-bottom layout">↓ Layout</button>
                     <button onClick={() => handleLayout('RIGHT')} className="fid-toolbar-btn" title="Left-to-right layout">→ Layout</button>
+                    <button onClick={() => arrangeContainerGrid()} className="fid-toolbar-btn" title="Arrange container children in a grid">Arrange in grid</button>
                     <span className="fid-toolbar-sep" />
                     <CanvasToolbar
                         enabledFeatures={enabledCanvasFeatures}
@@ -1552,7 +1573,12 @@ function CanvasApp() {
                         runtime={featureRuntime}
                     >
                         <ReactFlow
-                            nodes={stacked.nodes} edges={stacked.edges} elevateNodesOnSelect={false} nodeTypes={activeNodeTypes} edgeTypes={edgeTypes}
+                            nodes={stacked.nodes.map((node) => {
+                                const hover = store.relationshipHover;
+                                return hover && (node.id === hover.sourceId || node.id === hover.targetId)
+                                    ? { ...node, className: 'calm-rel-hover' }
+                                    : node;
+                            })} edges={stacked.edges} elevateNodesOnSelect={false} nodeTypes={activeNodeTypes} edgeTypes={edgeTypes}
                             onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
                             onConnect={onConnect} onNodesDelete={onNodesDelete}
                             onEdgeUpdate={store.readonlyMode ? undefined : handleEdgeReconnect}

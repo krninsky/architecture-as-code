@@ -4,6 +4,7 @@ import { theme } from '../theme-colors';
 import { valueText } from '../../transforms/value-text';
 import { ArrowMarker, arrowMarkerId, hasMarker } from './ArrowMarker';
 import { getAllPacks } from '@finos/calm-diagram/packs';
+import { useCanvasStore } from '../../stores/canvas-store';
 import { resolveRelationshipAppearance } from '../../transforms/relationship-appearance';
 
 function packRelationship(variant: string | undefined) {
@@ -42,10 +43,15 @@ export function TooltipEdge({
     const showTooltip = useCallback(() => {
         if (hideTimer.current) { clearTimeout(hideTimer.current); hideTimer.current = null; }
         setHovered(true);
-    }, []);
+        useCanvasStore.getState().setRelationshipHover({ edgeId: id, sourceId: source, targetId: target });
+    }, [id, source, target]);
 
     const scheduleHide = useCallback(() => {
-        hideTimer.current = setTimeout(() => setHovered(false), 200);
+        hideTimer.current = setTimeout(() => {
+            setHovered(false);
+            const hover = useCanvasStore.getState().relationshipHover;
+            if (hover?.edgeId === id) useCanvasStore.getState().setRelationshipHover(null);
+        }, 200);
     }, []);
 
     const edgeData = (data ?? {}) as Record<string, unknown>;
@@ -112,6 +118,9 @@ export function TooltipEdge({
                 {endMarkerId && <ArrowMarker id={endMarkerId} color={stroke} />}
                 {startMarkerId && <ArrowMarker id={startMarkerId} color={stroke} />}
             </defs>
+            {useCanvasStore.getState().relationshipHover?.edgeId === id && (
+                <path d={edgePath} fill="none" stroke="#2563eb" strokeWidth={8} opacity={0.35} />
+            )}
             <BaseEdge
                 id={id}
                 path={edgePath}

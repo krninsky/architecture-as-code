@@ -2,6 +2,10 @@
    Theme-aware custom properties — map VS Code's injected --vscode-* tokens
    to semantic names. These auto-update when the user changes their VS Code theme.
    ═══════════════════════════════════════════════════════════════════════ */
+.calm-rel-hover {
+    filter: drop-shadow(0 0 6px #2563eb);
+}
+
 :root {
     --calm-bg: var(--vscode-editor-background, #1e1e1e);
     --calm-bg-secondary: var(--vscode-sideBar-background, #252526);
