@@ -479,6 +479,8 @@ export class CanvasPanel {
             case 'openMermaid':
                 return vscode.workspace.openTextDocument({ content: message.text, language: message.markdown ? 'markdown' : 'plaintext' })
                     .then((doc) => vscode.window.showTextDocument(doc));
+            case 'requestExtractDiagram':
+                return this.extractDiagram(message.rootId, message.document);
             case 'exportDiagram':
                 return this.exportService.exportDiagram(
                     message.format,
@@ -711,6 +713,33 @@ export class CanvasPanel {
             return this.drillIntoFile(fromGlob, label, isReadonly);
         }
         return this.drillIntoFile(resolved, label, isReadonly);
+    }
+
+    private async extractDiagram(rootId: string, documentText: string): Promise<void> {
+        const uri = await vscode.window.showSaveDialog({
+            defaultUri: this.currentDocument ? vscode.Uri.file(nodePath.join(nodePath.dirname(this.currentDocument.uri.fsPath), `${rootId}.architecture.json`)) : undefined,
+            filters: { 'CALM architecture': ['json'] },
+        });
+        if (!uri || !this.currentDocument) {
+            this.postMessage({ type: 'extractDiagramResult', ok: false });
+            return;
+        }
+        const roots = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
+        const inside = roots.some((root) => uri.fsPath === root || uri.fsPath.startsWith(root + nodePath.sep));
+        if (!inside) {
+            this.postMessage({ type: 'extractDiagramResult', ok: false, error: 'Path is outside the workspace' });
+            return;
+        }
+        try {
+            await vscode.workspace.fs.stat(uri);
+            this.postMessage({ type: 'extractDiagramResult', ok: false, error: 'File already exists' });
+            return;
+        } catch { /* missing file is the path we write */ }
+        const { extractedDocument } = await import('../../webview/transforms/extract-subgraph');
+        const child = extractedDocument(JSON.parse(documentText), rootId);
+        await vscode.workspace.fs.writeFile(uri, Buffer.from(JSON.stringify(child, null, 2)));
+        const relativePath = nodePath.relative(nodePath.dirname(this.currentDocument.uri.fsPath), uri.fsPath).replace(/\\/g, '/');
+        this.postMessage({ type: 'extractDiagramResult', ok: true, relativePath });
     }
 
     private async drillIntoFile(resolvedPath: string, label: string, readonly: boolean): Promise<void> {

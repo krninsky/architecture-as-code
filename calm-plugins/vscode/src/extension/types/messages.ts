@@ -79,6 +79,7 @@ export type ExtToWebviewMessage =
     | { type: 'standardNodesLoaded'; nodes: unknown[] }
     | { type: 'packsLoaded'; packs: unknown[] }
     | { type: 'insertNeighbors'; hits: unknown[] }
+    | { type: 'extractDiagramResult'; ok: boolean; relativePath?: string; error?: string }
     | {
           type: 'drillResult';
           json: string;
@@ -138,6 +139,7 @@ export type WebviewToExtMessage =
     | { type: 'requestImportSvg' }
     | { type: 'requestExportBundle' }
     | { type: 'requestImportBundle' }
+    | { type: 'requestExtractDiagram'; rootId: string; document: string }
     | { type: 'requestControlBrowse'; requestId: string }
     | { type: 'requestControlsForDomain'; requestId: string; domain: string }
     | {

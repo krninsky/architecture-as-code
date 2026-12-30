@@ -43,6 +43,7 @@ describe('canvas feature registry', () => {
             'appearance',
             'diagram-filter',
             'duplicate-node',
+            'extract-diagram',
             'export-pattern',
             'generate-spec',
             'import-export',

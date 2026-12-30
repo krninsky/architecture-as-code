@@ -28,6 +28,7 @@ import {
     setHubLoadingCallback,
     setPacksLoadedCallback,
     setInsertNeighborsCallback,
+    setExtractResultCallback,
     setDrillResultCallback,
     setSelectElementCallback,
     setDefinitionResolvedCallback,
@@ -62,6 +63,7 @@ import { packChildrenInSquareGrid } from './transforms/container-grid';
 import { duplicateNode } from './transforms/duplicate-node';
 import { isReferenceNode } from './transforms/reference-node';
 import { insertNeighbor } from './transforms/insert-neighbor';
+import { applyExtractToParent } from './transforms/extract-subgraph';
 import { DuplicateDialog } from './panels/DuplicateDialog';
 import { acceptEdit } from './stores/schema-guard';
 import { findIdProblems, idsIn } from '../core/ids';
@@ -599,6 +601,12 @@ function CanvasApp() {
         setPatternsLoadedCallback((p) => useCanvasStore.setState({ loadedPatterns: p }));
         setHubLoadingCallback((loading) => useCanvasStore.setState({ hubLoading: loading }));
         setStandardNodesLoadedCallback((n) => useCanvasStore.setState({ standardNodes: n }));
+        setExtractResultCallback((result) => {
+            if (!result.ok || !result.relativePath || !selectedNode) return;
+            const next = applyExtractToParent(JSON.parse(doc.text || '{}'), selectedNode.id, result.relativePath);
+            doc.changeDocument(JSON.stringify(next, null, 2), { check: true });
+            loadArchitecture(doc.text);
+        });
         setInsertNeighborsCallback((hits) => {
             let arch = JSON.parse(doc.text || '{}');
             const focusId = selectedNode?.id ?? '';
