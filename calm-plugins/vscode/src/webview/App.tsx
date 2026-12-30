@@ -1167,7 +1167,7 @@ function CanvasApp() {
 
     // Expose capabilities, not feature IDs, so core composition stays independent of bundled modules.
     const liveSelectedNode = resolveLiveSelectedNode(selectedNode, nodes, selectedPlace);
-    const liveSelectedEdge = selectedEdge ? edges.find((e) => e.id === selectedEdge.id) ?? null : null;
+    const liveSelectedEdge = selectedEdge ? edges.find((e) => e.id === selectedEdge.id) ?? selectedEdge : null;
     const featureRuntime = {
         readonlyMode: store.readonlyMode,
         nodes,
@@ -1411,6 +1411,15 @@ function CanvasApp() {
     }, [doc, setEdges, emitChange]);
 
     const onEdgeUpdate = useCallback((edgeId: string, field: string, value: unknown) => {
+        if (!edgesRef.current.some((edge) => edge.id === edgeId) && field === 'description') {
+            const arch = JSON.parse(doc.text || '{}') as { relationships?: Array<Record<string, unknown>> };
+            const rel = (arch.relationships ?? []).find((item) => item['unique-id'] === edgeId);
+            if (!rel) return;
+            rel.description = value;
+            doc.changeDocument(JSON.stringify(arch, null, 2), { check: true });
+            setSelectedEdge((current) => current ? { ...current, data: { ...(current.data ?? {}), description: value } } : current);
+            return;
+        }
         if (field === 'calmVariant') {
             const edge = edgesRef.current.find((e) => e.id === edgeId);
             if (!edge) return;

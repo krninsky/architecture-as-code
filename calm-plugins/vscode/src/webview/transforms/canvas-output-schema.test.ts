@@ -42,6 +42,8 @@ describe.each(releases)('canvas output against CALM %s', (release) => {
             flowToCalm([node('c', true), { ...withData(node('a'), { membershipChoice: { c: 'composed-of' } }), parentId: 'c' }], [])],
         ['makes a node a container by dropping another node on it', () =>
             flowToCalm(makeContainment('b', 'a', [node('b'), node('a')]), [])],
+        ['creates composed-of by an Alt drop', () =>
+            flowToCalm(makeContainment('b', ['a'], [node('b'), node('a')], 'composed-of'), [])],
         ['empties a container', () => flowToCalm(keepEmptied(
             [node('c', true), { ...node('a'), parentId: 'c' }], [node('c', true), node('a')]), [])],
         ['makes a node an empty container', () => flowToCalm([asContainer(node('a'), true)], [])],
