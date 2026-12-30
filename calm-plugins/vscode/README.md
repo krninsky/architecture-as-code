@@ -17,7 +17,7 @@ Use VS Code 1.88 or newer and the
 3. You can also use **Ctrl+Shift+V** on Windows/Linux or **Cmd+Shift+V** on macOS
    to switch between the canvas and the JSON of the same file, or the **View in CALM Canvas** CodeLens in a model document.
 
-A `*.calm.json` or `*.architecture.json` file opens as the canvas in that tab. **JSON** and **Canvas** in the editor title switch the same tab. The window does not split. Canvas changes update the
+A `*.calm.json`, `*.architecture.json`, or `*.pattern.json` file opens as the canvas in that tab. **JSON** and **Canvas** in the editor title switch the same tab. The window does not split. Canvas changes update the
 document; save it in VS Code to persist those changes to disk. A canvas change
 edits only the parts of the file that it applies to. Changes that you make in the
 JSON editor show in the canvas, also before you save. Undo is the undo of the file.

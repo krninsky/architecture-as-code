@@ -19,6 +19,11 @@ export function eachCanvasSession(visit: (panel: CanvasPanel) => void): void {
 }
 
 export function activeCanvasSession(): CanvasPanel | undefined {
+    const input = vscode.window.tabGroups?.activeTabGroup?.activeTab?.input as { uri?: vscode.Uri; viewType?: string } | undefined;
+    if (input?.uri && (!input.viewType || input.viewType === CANVAS_EDITOR_ID)) {
+        const session = sessions.get(input.uri.toString());
+        if (session) return session;
+    }
     const active = vscode.window.activeTextEditor?.document.uri;
     if (active) {
         const session = sessions.get(active.toString());

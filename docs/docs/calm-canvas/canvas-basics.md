@@ -20,7 +20,7 @@ You can change the size of the panes, and collapse the **Properties** panel. The
 
 ## Which files open
 
-A `*.calm.json` or `*.architecture.json` file opens as the canvas in that tab. Use **JSON** in the editor title, or `Ctrl+Shift+V`, to see the text of the same file. A `.json` file that is CALM only by its content opens as JSON. **CALM: View in CALM Canvas** then opens the canvas for it.
+A `*.calm.json`, `*.architecture.json`, or `*.pattern.json` file opens as the canvas in that tab. Use **JSON** in the editor title, or `Ctrl+Shift+V`, to see the text of the same file. A `.json` file that is CALM only by its content opens as JSON. **CALM: View in CALM Canvas** then opens the canvas for it.
 
 The canvas also opens a `.json` file when:
 

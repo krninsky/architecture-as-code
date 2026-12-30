@@ -219,7 +219,7 @@ export const window = {
     createTextEditorDecorationType: (_options: unknown) => disposable(),
     tabGroups: {
         all: [] as Array<{ tabs: Array<{ input: unknown }> }>,
-        activeTabGroup: { tabs: [] as Array<{ input: unknown }> },
+        activeTabGroup: { tabs: [] as Array<{ input: unknown }>, activeTab: undefined as { input: unknown } | undefined },
         onDidChangeTabs: (_listener: unknown) => disposable(),
         close: async (_tab: unknown) => true,
     },

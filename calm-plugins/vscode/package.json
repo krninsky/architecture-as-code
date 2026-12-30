@@ -21,6 +21,7 @@
   "activationEvents": [
     "workspaceContains:**/*.calm.json",
     "workspaceContains:**/*.architecture.json",
+    "workspaceContains:**/*.pattern.json",
     "onLanguage:json",
     "onCustomEditor:calm.canvas"
   ],
@@ -33,7 +34,8 @@
         "priority": "default",
         "selector": [
           { "filenamePattern": "*.calm.json" },
-          { "filenamePattern": "*.architecture.json" }
+          { "filenamePattern": "*.architecture.json" },
+          { "filenamePattern": "*.pattern.json" }
         ]
       }
     ],
