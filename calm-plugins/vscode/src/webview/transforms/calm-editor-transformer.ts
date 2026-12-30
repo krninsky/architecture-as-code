@@ -274,6 +274,34 @@ export function flowToCalm(
         const [{ nodes: members }] = Object.values(rel['relationship-type'] as Record<string, { nodes: string[] }>);
         if (members.length > 0) calmRelationships.push(rel);
     }
+    const merged: Record<string, unknown>[] = [];
+    const seen = new Map<string, Record<string, unknown>>();
+    for (const rel of calmRelationships) {
+        const rt = rel['relationship-type'] as Record<string, { container?: string; nodes?: string[] }> | undefined;
+        const variant = rt?.['composed-of'] ? 'composed-of' : rt?.['deployed-in'] ? 'deployed-in' : undefined;
+        const body = variant ? rt![variant] : undefined;
+        if (!variant || !body?.container) {
+            merged.push(rel);
+            continue;
+        }
+        const key = `${body.container}:${variant}`;
+        const first = seen.get(key);
+        const original = (lastParsedArch?.relationships ?? []).filter((item) => {
+            const type = item['relationship-type'] as Record<string, { container?: string }> | undefined;
+            return type?.[variant]?.container === body.container;
+        });
+        const before = new Set(original.flatMap((item) => ((item['relationship-type'] as Record<string, { nodes?: string[] }>)[variant]?.nodes ?? [])));
+        const now = new Set(membersOf.get(body.container) ?? []);
+        const changed = before.size !== now.size || [...now].some((id) => !before.has(id));
+        if (!first || !changed) {
+            if (!first) seen.set(key, rel);
+            merged.push(rel);
+            continue;
+        }
+        const firstBody = (first['relationship-type'] as Record<string, { nodes: string[] }>)[variant]!;
+        firstBody.nodes = [...new Set([...firstBody.nodes, ...(body.nodes ?? [])])];
+    }
+    calmRelationships.splice(0, calmRelationships.length, ...merged);
 
     // Build edge relationships — group interacts edges by calmRelId
     const interactsGroups = new Map<string, { actor: string; targets: string[]; data: Record<string, unknown>; edge: Edge }>();

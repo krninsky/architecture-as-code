@@ -196,6 +196,7 @@ function CanvasApp() {
     const [initialized, setInitialized] = useState(() => !!getInitialCalmJson());
     const [selectedNode, setSelectedNode] = useState<Node | null>(null);
     const [selectedEdge, setSelectedEdge] = useState<Edge | null>(null);
+    const [containmentAsk, setContainmentAsk] = useState<{ nodes: Node[]; plan: DropPlan } | null>(null);
     // Where the selected drawing is. A load can give the drawing at that place another id, or give its id to another drawing.
     const [selectedPlace, setSelectedPlace] = useState<string | null>(null);
     /** The picked Model pane row that has nothing to select on the canvas. */
@@ -992,6 +993,32 @@ function CanvasApp() {
         });
     }, []);
 
+    useEffect(() => {
+        const open = (event: Event) => {
+            const containerId = (event as CustomEvent<{ containerId: string }>).detail.containerId;
+            const container = nodesRef.current.find((node) => node.id === containerId);
+            const calmId = (container?.data as { calmId?: string } | undefined)?.calmId ?? containerId;
+            const arch = JSON.parse(doc.text || '{}') as { relationships?: Array<Record<string, unknown>> };
+            const rel = (arch.relationships ?? []).find((item) => {
+                const type = item['relationship-type'] as Record<string, { container?: string }> | undefined;
+                const body = type?.['composed-of'] ?? type?.['deployed-in'];
+                return body?.container === calmId;
+            });
+            if (!rel) return;
+            const variant = (rel['relationship-type'] as Record<string, unknown>)['composed-of'] ? 'composed-of' : 'deployed-in';
+            const edge = {
+                id: String(rel['unique-id']),
+                source: containerId,
+                target: containerId,
+                data: { calmRelId: rel['unique-id'], calmVariant: variant, description: rel.description ?? '', edgeMetadata: rel.metadata ?? {} },
+            } as Edge;
+            setSelectedNode(null);
+            setSelectedEdge(edge);
+        };
+        window.addEventListener('calm-select-containment', open);
+        return () => window.removeEventListener('calm-select-containment', open);
+    }, [doc]);
+
     const handlePaneClick = useCallback(() => {
         setHighlighted(null);
         setSelectedNode(null); setSelectedEdge(null);
@@ -1061,7 +1088,16 @@ function CanvasApp() {
             return from && from.x === n.position.x && from.y === n.position.y;
         });
         if (unmoved) return;
-        const { nodes, plan, refusal } = evaluateDrop(event, dragged, shiftHeld.current);
+        const alt = !!(event as { altKey?: boolean }).altKey;
+        const { nodes, plan, refusal } = evaluateDrop(event, dragged, alt ? false : shiftHeld.current);
+        if (alt && plan.target && plan.joining.length > 0 && !(plan.target.data as { containmentType?: string }).containmentType) {
+            const remembered = sessionStorage.getItem(`calm-canvas.containment.${plan.target.id}`);
+            if (remembered !== 'composed-of' && remembered !== 'deployed-in') {
+                setContainmentAsk({ nodes, plan });
+                return;
+            }
+            plan.type = remembered;
+        }
         if (refusal) {
             refuseEdit(refusal.reason);
             setNodes((nds) => nds.map((n) => (dragStart.current.has(n.id) ? { ...n, position: dragStart.current.get(n.id)! } : n)));
@@ -1073,6 +1109,21 @@ function CanvasApp() {
         // A new member of a container with several drawings is drawn in each after a rebuild
         emitChange(false, edit.reload, 0);
     }, [evaluateDrop, setNodes, setEdges, emitChange, store.readonlyMode]);
+
+    const finishContainmentAsk = useCallback((type: 'composed-of' | 'deployed-in' | null) => {
+        const ask = containmentAsk;
+        setContainmentAsk(null);
+        if (!ask) return;
+        if (!type) {
+            setNodes((nds) => nds.map((n) => (dragStart.current.has(n.id) ? { ...n, position: dragStart.current.get(n.id)! } : n)));
+            return;
+        }
+        if (ask.plan.target) sessionStorage.setItem(`calm-canvas.containment.${ask.plan.target.id}`, type);
+        const edit = applyDrop({ ...ask.plan, type }, ask.nodes, edgesRef.current);
+        setNodes(edit.nodes);
+        setEdges(edit.edges);
+        emitChange(false, edit.reload, 0);
+    }, [containmentAsk, emitChange, setEdges, setNodes]);
 
     // --- Node update (from properties panel) ---
     const onNodeUpdate = useCallback((nodeId: string, field: string, value: unknown) => {
@@ -1772,6 +1823,17 @@ function CanvasApp() {
                         applyType(prompt.edgeId, prompt.kind === 'join' ? undefined : 'interacts', choice);
                     }}
                 />
+            )}
+
+            {containmentAsk && (
+                <div role="dialog" aria-label="Containment type" style={clearOverlayStyle}>
+                    <div style={{ background: 'var(--calm-bg)', padding: 16, border: '1px solid var(--calm-border)' }}>
+                        <p>Nest with</p>
+                        <button type="button" onClick={() => finishContainmentAsk('composed-of')}>composed-of</button>
+                        <button type="button" onClick={() => finishContainmentAsk('deployed-in')}>deployed-in</button>
+                        <button type="button" onClick={() => finishContainmentAsk(null)}>Cancel</button>
+                    </div>
+                </div>
             )}
 
             {deleteWarning && (

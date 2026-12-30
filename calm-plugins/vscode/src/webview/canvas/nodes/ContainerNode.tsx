@@ -38,6 +38,10 @@ export function ContainerNode({ id, data, selected }: NodeProps) {
                     {role === 'region-secondary' && <span style={{ ...tagStyle, background: tint(theme.blue, 16), color: theme.blue }}>STANDBY</span>}
                     {role === 'az' && <span style={{ ...tagStyle, background: tint(theme.fgMuted, 18), color: theme.fgMuted }}>AZ</span>}
                     {role === 'solution' && <span style={{ ...tagStyle, background: tint(theme.green, 22), color: theme.green }}>SOLUTION</span>}
+                    <button type="button" title="Containment relationship" onClick={(event) => {
+                        event.stopPropagation();
+                        window.dispatchEvent(new CustomEvent('calm-select-containment', { detail: { containerId: id } }));
+                    }}>rel</button>
                 </div>
                 <div style={{ flex: 1 }} />
             </div>
