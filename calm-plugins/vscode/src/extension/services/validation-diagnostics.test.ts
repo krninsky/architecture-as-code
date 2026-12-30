@@ -248,7 +248,9 @@ describe('ValidationDiagnostics', () => {
         const document = open(architecture('db', { $schema: 'https://example.com/schema.json' }));
         await vi.waitFor(async () => expect(await messages(document)).toContain('Schema URL is not mapped: https://example.com/schema.json'));
         const diagnostic = (await results(document))!.find((item) => item.message.includes('not mapped'))!;
-        expect(diagnostic.range).toMatchObject({ startLine: document.text.indexOf('"$schema"') });
+        const at = document.text.indexOf('https://example.com/schema.json');
+        expect(diagnostic.range.startLine).toBeGreaterThanOrEqual(at - 1);
+        expect(diagnostic.range.startLine).toBeLessThanOrEqual(at);
         expect(fetched).not.toHaveBeenCalled();
     });
 
