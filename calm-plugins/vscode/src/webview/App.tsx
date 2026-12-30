@@ -1349,6 +1349,9 @@ function CanvasApp() {
                     case 'direction': data.direction = value; break;
                     case 'lineStyle': data.lineStyle = value; break;
                     case 'routing': data.routing = value; break;
+                    case 'lineColor': data.lineColor = value || undefined; break;
+                    case 'textColor': data.textColor = value || undefined; break;
+                    case 'descriptionDisplay': data.descriptionDisplay = value || undefined; break;
                     case 'edgeMetadata': data.edgeMetadata = value; break;
                     case 'sourceEnd': data.sourceEnd = value; break;
                     case 'destinationEnd': data.destinationEnd = value; break;

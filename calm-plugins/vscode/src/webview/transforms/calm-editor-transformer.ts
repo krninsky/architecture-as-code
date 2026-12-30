@@ -409,6 +409,9 @@ function buildEdgeMetadata(
         sourceHandle: edge?.sourceHandle ?? undefined,
         targetHandle: edge?.targetHandle ?? undefined,
         edgeMetadata: data.edgeMetadata as Record<string, unknown> | unknown[] | undefined,
+        lineColor: data.lineColor as string | undefined,
+        textColor: data.textColor as string | undefined,
+        descriptionDisplay: data.descriptionDisplay as string | undefined,
     }, original?.metadata);
 }
 

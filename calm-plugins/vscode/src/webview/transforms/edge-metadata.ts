@@ -6,12 +6,15 @@ export interface EdgeMetadataFields {
     sourceHandle?: string;
     targetHandle?: string;
     direction?: string;
+    lineColor?: string;
+    textColor?: string;
+    descriptionDisplay?: string;
     /** A list when the relationship has list metadata. */
     edgeMetadata: Record<string, unknown> | unknown[];
 }
 
 /** Kept under `_style` (#3194). Older documents have them beside the other metadata. */
-const STYLE_KEYS = ['line-style', 'routing', 'source-handle', 'target-handle'];
+const STYLE_KEYS = ['line-style', 'routing', 'source-handle', 'target-handle', 'line-color', 'text-color', 'description-display'];
 // `direction` says what the relationship means, so it stays outside `_style`
 const OLD_KEYS = [...STYLE_KEYS, 'direction'];
 /** Names that files have for the left and right connection points, from when each took one end of a line only. */
@@ -67,6 +70,7 @@ export function splitEdgeMetadata(metadata: unknown): EdgeMetadataFields {
     const style = styleOf(metadata);
     const {
         'line-style': lineStyle, routing, 'source-handle': sourceHandle, 'target-handle': targetHandle,
+        'line-color': lineColor, 'text-color': textColor, 'description-display': descriptionDisplay,
     } = { ...old, ...style } as Item;
     const direction = canvasDirection(Array.isArray(metadata) ? metadata.find(holdsDirection)?.direction : old.direction);
     // One entry for each item of a list, so that a pattern that fixes their places still matches
@@ -79,6 +83,9 @@ export function splitEdgeMetadata(metadata: unknown): EdgeMetadataFields {
         ...(typeof sourceHandle === 'string' ? { sourceHandle: handleName(sourceHandle) } : {}),
         ...(typeof targetHandle === 'string' ? { targetHandle: handleName(targetHandle) } : {}),
         ...(direction ? { direction } : {}),
+        ...(typeof lineColor === 'string' ? { lineColor } : {}),
+        ...(typeof textColor === 'string' ? { textColor } : {}),
+        ...(typeof descriptionDisplay === 'string' ? { descriptionDisplay } : {}),
         edgeMetadata,
     };
 }
@@ -104,6 +111,9 @@ export function joinEdgeMetadata(
     if (lineStyle === parsed.lineStyle && routing === parsed.routing
         && fields.sourceHandle === parsed.sourceHandle && fields.targetHandle === parsed.targetHandle
         && canvasDirection(fields.direction) === canvasDirection(parsed.direction)
+        && (fields.lineColor ?? '') === (parsed.lineColor ?? '')
+        && (fields.textColor ?? '') === (parsed.textColor ?? '')
+        && (fields.descriptionDisplay ?? '') === (parsed.descriptionDisplay ?? '')
         && JSON.stringify(edgeMetadata) === JSON.stringify(parsed.edgeMetadata)) {
         return originalMetadata as Record<string, unknown> | unknown[] | undefined;
     }
@@ -113,6 +123,9 @@ export function joinEdgeMetadata(
     if (routing && routing !== 'bezier') style['routing'] = routing;
     if (fields.sourceHandle) style['source-handle'] = fields.sourceHandle;
     if (fields.targetHandle) style['target-handle'] = fields.targetHandle;
+    if (fields.lineColor) style['line-color'] = fields.lineColor;
+    if (fields.textColor) style['text-color'] = fields.textColor;
+    if (fields.descriptionDisplay && fields.descriptionDisplay !== 'tooltip') style['description-display'] = fields.descriptionDisplay;
     if (Array.isArray(edgeMetadata)) {
         const changed = canvasDirection(fields.direction) !== parsed.direction;
         return joinArrayMetadata(edgeMetadata, originalMetadata, style,

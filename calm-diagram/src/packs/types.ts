@@ -40,6 +40,11 @@ export interface RelationshipTypeEntry {
   label: string;
   description?: string;
   calmCoreVariant?: 'connects' | 'composed-of' | 'deployed-in' | 'interacts' | 'options';
+  lineStyle?: 'solid' | 'dashed' | 'dotted';
+  routing?: 'bezier' | 'smoothstep' | 'straight';
+  lineColor?: string;
+  textColor?: string;
+  descriptionDisplay?: 'tooltip' | 'label';
 }
 
 /** A complete pack definition containing metadata and all node type entries. */

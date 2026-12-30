@@ -111,6 +111,25 @@ export function EdgeProperties({ edge, readonlyMode = false, onEdgeUpdate, sourc
                 )}
             </Field>
 
+            <Field label="Line Color">
+                {readonlyMode ? <span style={{ fontSize: '12px' }}>{(data.lineColor as string) || '—'}</span> : (
+                    <input type="text" value={(data.lineColor as string) ?? ''} placeholder="#rrggbb" onChange={(e) => onEdgeUpdate?.(edge.id, 'lineColor', e.target.value)} style={selectStyle} />
+                )}
+            </Field>
+            <Field label="Text Color">
+                {readonlyMode ? <span style={{ fontSize: '12px' }}>{(data.textColor as string) || '—'}</span> : (
+                    <input type="text" value={(data.textColor as string) ?? ''} placeholder="#rrggbb" onChange={(e) => onEdgeUpdate?.(edge.id, 'textColor', e.target.value)} style={selectStyle} />
+                )}
+            </Field>
+            <Field label="Description Display">
+                {readonlyMode ? <span style={{ fontSize: '12px' }}>{(data.descriptionDisplay as string) || 'tooltip'}</span> : (
+                    <select value={(data.descriptionDisplay as string) || 'tooltip'} onChange={(e) => onEdgeUpdate?.(edge.id, 'descriptionDisplay', e.target.value)} style={selectStyle}>
+                        <option value="tooltip">Tooltip</option>
+                        <option value="label">Label</option>
+                    </select>
+                )}
+            </Field>
+
             <Field label="Routing">
                 {readonlyMode ? <span style={{ fontSize: '12px' }}>{ROUTING_OPTIONS.find(o => o.value === routing)?.label}</span> : (
                     <select value={routing} onChange={(e) => onEdgeUpdate?.(edge.id, 'routing', e.target.value)} style={selectStyle}>

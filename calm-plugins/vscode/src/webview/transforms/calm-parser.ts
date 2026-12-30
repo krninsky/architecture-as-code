@@ -36,7 +36,7 @@ const CONTAINER_CHILD_HEIGHT_INCREMENT = 120;
 /** Copies above which a node in several containers is drawn in its last container only. */
 const MAX_COPIES = 1000;
 
-interface ConnectsEntry { relId: string; src: string; dst: string; sourceInterfaces?: unknown; destinationInterfaces?: unknown; protocol?: unknown; description?: string; rawDescription?: unknown; controls?: unknown; lineStyle: string; routing: string; sourceHandle?: string; targetHandle?: string; metaDirection?: string; edgeMetadata: Record<string, unknown> | unknown[] }
+interface ConnectsEntry { relId: string; src: string; dst: string; sourceInterfaces?: unknown; destinationInterfaces?: unknown; protocol?: unknown; description?: string; rawDescription?: unknown; controls?: unknown; lineStyle: string; routing: string; sourceHandle?: string; targetHandle?: string; metaDirection?: string; edgeMetadata: Record<string, unknown> | unknown[]; lineColor?: string; textColor?: string; descriptionDisplay?: string }
 
 export function parseCALMData(
     arch: CalmArchitecture,
@@ -264,14 +264,14 @@ export function parseCALMData(
             if (src && dst) {
                 const protocol = (rel as any).protocol as unknown;
                 const description = optionalText((rel as any).description);
-                const { lineStyle, routing, sourceHandle, targetHandle, direction: metaDirection, edgeMetadata } = splitEdgeMetadata(rel.metadata);
-                connectsList.push({ relId, src, dst, sourceInterfaces: connects.source?.interfaces, destinationInterfaces: connects.destination?.interfaces, protocol, description, rawDescription: (rel as any).description, controls: (rel as any).controls, lineStyle, routing, sourceHandle, targetHandle, metaDirection, edgeMetadata });
+                const { lineStyle, routing, sourceHandle, targetHandle, direction: metaDirection, edgeMetadata, lineColor, textColor, descriptionDisplay } = splitEdgeMetadata(rel.metadata);
+                connectsList.push({ relId, src, dst, sourceInterfaces: connects.source?.interfaces, destinationInterfaces: connects.destination?.interfaces, protocol, description, rawDescription: (rel as any).description, controls: (rel as any).controls, lineStyle, routing, sourceHandle, targetHandle, metaDirection, edgeMetadata, lineColor, textColor, descriptionDisplay });
             }
         } else if (interacts) {
             const actor = interacts.actor;
             const protocol = (rel as any).protocol as unknown;
             const description = optionalText((rel as any).description);
-            const { lineStyle, routing, sourceHandle, targetHandle, direction: metaDirection = 'source-to-target', edgeMetadata } = splitEdgeMetadata(rel.metadata);
+            const { lineStyle, routing, sourceHandle, targetHandle, direction: metaDirection = 'source-to-target', edgeMetadata, lineColor, textColor, descriptionDisplay } = splitEdgeMetadata(rel.metadata);
             for (const target of interacts.nodes ?? []) {
                 if (actor && target) {
                     edges.push({
@@ -292,6 +292,9 @@ export function parseCALMData(
                             lineStyle,
                             routing,
                             edgeMetadata,
+                            ...(lineColor ? { lineColor } : {}),
+                            ...(textColor ? { textColor } : {}),
+                            ...(descriptionDisplay ? { descriptionDisplay } : {}),
                         },
                         type: 'tooltip',
                         ...(metaDirection === 'source-to-target' ? { markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15 } } : {}),
@@ -311,7 +314,7 @@ export function parseCALMData(
             if (src && dst) {
                 const protocol = (rel as any).protocol as unknown;
                 const description = optionalText((rel as any).description);
-                const { lineStyle, routing, sourceHandle: srcHandle, targetHandle: tgtHandle, direction: customDirection = 'source-to-target', edgeMetadata } = splitEdgeMetadata(rel.metadata);
+                const { lineStyle, routing, sourceHandle: srcHandle, targetHandle: tgtHandle, direction: customDirection = 'source-to-target', edgeMetadata, lineColor, textColor, descriptionDisplay } = splitEdgeMetadata(rel.metadata);
                 edges.push({
                     id: relId,
                     source: src,
@@ -330,6 +333,9 @@ export function parseCALMData(
                         lineStyle,
                         routing,
                         edgeMetadata,
+                        ...(lineColor ? { lineColor } : {}),
+                        ...(textColor ? { textColor } : {}),
+                        ...(descriptionDisplay ? { descriptionDisplay } : {}),
                     },
                     type: 'tooltip',
                     ...(customDirection === 'source-to-target' ? { markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15 } } : {}),
@@ -366,6 +372,9 @@ export function parseCALMData(
                 lineStyle: entry.lineStyle,
                 routing: entry.routing,
                 edgeMetadata: entry.edgeMetadata,
+                ...(entry.lineColor ? { lineColor: entry.lineColor } : {}),
+                ...(entry.textColor ? { textColor: entry.textColor } : {}),
+                ...(entry.descriptionDisplay ? { descriptionDisplay: entry.descriptionDisplay } : {}),
             },
             type: 'tooltip',
             markerEnd,

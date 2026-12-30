@@ -3,6 +3,17 @@ import { BaseEdge, EdgeLabelRenderer, getBezierPath, getSmoothStepPath, getStrai
 import { theme } from '../theme-colors';
 import { valueText } from '../../transforms/value-text';
 import { ArrowMarker, arrowMarkerId, hasMarker } from './ArrowMarker';
+import { getAllPacks } from '@finos/calm-diagram/packs';
+import { resolveRelationshipAppearance } from '../../transforms/relationship-appearance';
+
+function packRelationship(variant: string | undefined) {
+    if (!variant) return undefined;
+    for (const pack of getAllPacks()) {
+        const found = pack.relationships?.find((entry) => entry.typeId === variant || entry.calmCoreVariant === variant);
+        if (found) return found;
+    }
+    return undefined;
+}
 
 export type EdgeDirection = 'source-to-target' | 'target-to-source' | 'none';
 export type EdgeLineStyle = 'solid' | 'dashed' | 'dotted';
@@ -38,7 +49,14 @@ export function TooltipEdge({
     }, []);
 
     const edgeData = (data ?? {}) as Record<string, unknown>;
-    const routing = (edgeData.routing as EdgeRouting) ?? 'bezier';
+    const paintedEarly = resolveRelationshipAppearance({
+        lineStyle: edgeData.lineStyle as string | undefined,
+        routing: edgeData.routing as string | undefined,
+        lineColor: edgeData.lineColor as string | undefined,
+        textColor: edgeData.textColor as string | undefined,
+        descriptionDisplay: edgeData.descriptionDisplay as string | undefined,
+    }, packRelationship(edgeData.calmVariant as string | undefined));
+    const routing = paintedEarly.routing as EdgeRouting;
 
     const isSelfLoop = source === target;
     let edgePath: string;
@@ -64,7 +82,14 @@ export function TooltipEdge({
     const description = edgeData.description as string | undefined;
     const protocol = valueText(edgeData.protocol);
     const variant = edgeData.calmVariant as string | undefined;
-    const lineStyle = edgeData.lineStyle as EdgeLineStyle | undefined;
+    const painted = resolveRelationshipAppearance({
+        lineStyle: edgeData.lineStyle as string | undefined,
+        routing: edgeData.routing as string | undefined,
+        lineColor: edgeData.lineColor as string | undefined,
+        textColor: edgeData.textColor as string | undefined,
+        descriptionDisplay: edgeData.descriptionDisplay as string | undefined,
+    }, packRelationship(edgeData.calmVariant as string | undefined));
+    const lineStyle = painted.lineStyle as EdgeLineStyle;
     const hasTooltipContent = !!(description || protocol);
     const dashArray = strokeDasharray(lineStyle);
     const edgeStyle = style as React.CSSProperties | undefined;
@@ -74,7 +99,7 @@ export function TooltipEdge({
     const startMarkerUrl = startMarkerId && `url(#${startMarkerId})`;
     const pathStyle: React.CSSProperties = {
         ...edgeStyle,
-        stroke: edgeStroke(hovered, edgeStyle),
+        stroke: painted.lineColor ?? edgeStroke(hovered, edgeStyle),
         ...(dashArray ? { strokeDasharray: dashArray } : {}),
         ...(selected ? { stroke: theme.focus, strokeWidth: 3, opacity: 1 } : {}),
         ...(hovered ? { strokeWidth: 2.5 } : {}),
@@ -122,6 +147,11 @@ export function TooltipEdge({
                 )}
 
                 {/* Always-visible label (protocol) */}
+                {painted.descriptionDisplay === 'label' && description && (
+                    <div style={{ position: 'absolute', transform: `translate(-50%, -50%) translate(${labelX}px,${labelY + 14}px)`, pointerEvents: 'none', fontSize: '9px', color: painted.textColor ?? theme.fgMuted }}>
+                        {description}
+                    </div>
+                )}
                 {label && (
                     <div
                         style={{
@@ -143,7 +173,7 @@ export function TooltipEdge({
                 )}
 
                 {/* Tooltip on hover */}
-                {hovered && hasTooltipContent && (
+                {hovered && hasTooltipContent && painted.descriptionDisplay !== 'label' && (
                     <div
                         onMouseEnter={showTooltip}
                         onMouseLeave={scheduleHide}

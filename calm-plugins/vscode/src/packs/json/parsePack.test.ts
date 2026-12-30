@@ -92,6 +92,22 @@ describe('orderedPackDirectories', () => {
 	});
 });
 
+describe('relationship appearance fields', () => {
+	it('reads pack line color and rejects a bad color', () => {
+		const ok = parsePackJson({
+			...validPack,
+			relationships: [{ typeId: 'connects', label: 'Connects', calmCoreVariant: 'connects', 'line-color': '#a9e22c' }],
+		});
+		expect(ok.ok).toBe(true);
+		if (ok.ok) expect(ok.pack.relationships?.[0]?.lineColor).toBe('#a9e22c');
+		const bad = parsePackJson({
+			...validPack,
+			relationships: [{ typeId: 'connects', label: 'Connects', 'line-color': 'green' }],
+		});
+		expect(bad.ok).toBe(false);
+	});
+});
+
 describe('bundled initAllPacks', () => {
 	it('loads 11 JSON packs including ArchiMate', () => {
 		expect(loadBundledPackDocuments().length).toBe(11);
