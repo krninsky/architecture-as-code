@@ -6,6 +6,8 @@ import { useRows } from './use-rows';
 import { nameRefusal } from './name-refusal';
 import { refuseEdit } from '../stores/canvas-store';
 import { STANDARD_IDENTITY_METADATA_KEY } from '../../extension/services/standard-identity';
+import { useCanvasStore } from '../stores/canvas-store';
+import { metadataFieldsFromSchema, metadataSchemaFromLocals } from './metadata/metadata-fields';
 
 const INTERNAL_KEYS = new Set([
     'source-standard-node',
@@ -18,9 +20,6 @@ const INTERNAL_KEYS = new Set([
 
 // Outside the component, as the lint rule takes a clock read in it for one during render
 const newKey = () => `custom-${Date.now()}`;
-/** Keys the schema metadata dialog owns. The custom list leaves them alone. */
-export const schemaMetadataKeys = new Set<string>();
-
 type Item = Record<string, unknown>;
 
 const isItem = (value: unknown): value is Item => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -37,10 +36,19 @@ interface CustomMetadataProps {
 /** The name of a row says which item of the list it is in. */
 const rowName = ({ at, key }: { at: number; key: string }) => `${at}:${key}`;
 
+function schemaKeysOwnedByDialog(): Set<string> {
+    const configured = (window as unknown as { __CALM_ENABLED_FEATURES__?: string[] }).__CALM_ENABLED_FEATURES__;
+    if (configured && !configured.includes('metadata-editor')) return new Set();
+    const schemas = useCanvasStore.getState().schemaOptions.localSchemas as Array<Record<string, unknown>>;
+    return new Set(metadataFieldsFromSchema(metadataSchemaFromLocals(schemas), {}).map((field) => field.path));
+}
+
 export function CustomMetadata({ metadata = {}, onUpdate, readonly = false, reserved = [] }: CustomMetadataProps) {
+    useCanvasStore((state) => state.schemaOptions);
+    const owned = schemaKeysOwnedByDialog();
     const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : [value]);
     const fields = listOf(metadata).flatMap((item, at) => isItem(item)
-        ? Object.entries(item).filter(([k]) => !INTERNAL_KEYS.has(k) && !schemaMetadataKeys.has(k)).map(([key, value]) => ({ at, key, value }))
+        ? Object.entries(item).filter(([k]) => !INTERNAL_KEYS.has(k) && !owned.has(k)).map(([key, value]) => ({ at, key, value }))
         : []);
     const { rows, rename } = useRows(fields.map(rowName));
 

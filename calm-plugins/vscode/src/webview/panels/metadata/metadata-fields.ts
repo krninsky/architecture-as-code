@@ -41,11 +41,22 @@ export function metadataFieldsFromSchema(schema: Record<string, unknown> | undef
         });
 }
 
+function findMetadataSchema(value: unknown): Record<string, unknown> | undefined {
+    if (!value || typeof value !== 'object') return undefined;
+    const record = value as Record<string, unknown>;
+    const metadata = record.metadata as Record<string, unknown> | undefined;
+    if (metadata?.properties) return metadata;
+    for (const child of Object.values(record)) {
+        const found = findMetadataSchema(child);
+        if (found) return found;
+    }
+    return undefined;
+}
+
 export function metadataSchemaFromLocals(schemas: Array<Record<string, unknown>>): Record<string, unknown> | undefined {
     for (const schema of schemas) {
-        const properties = schema.properties as Record<string, unknown> | undefined;
-        const metadata = properties?.metadata as Record<string, unknown> | undefined;
-        if (metadata?.properties) return metadata;
+        const found = findMetadataSchema(schema.properties ?? schema);
+        if (found) return found;
     }
     return undefined;
 }
