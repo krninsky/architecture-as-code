@@ -111,6 +111,7 @@ export class CanvasPanel {
     private lastFocused: ModelElement | undefined;
     private parentUri: vscode.Uri | undefined;
     private pendingSelect: ModelElement | undefined;
+    private pendingFocus: string | undefined;
     private textChangeTimer: ReturnType<typeof setTimeout> | undefined;
     /** Resolves once the initial local asset scan completes. */
     private scanReadyPromise: Promise<void> = Promise.resolve();
@@ -479,7 +480,8 @@ export class CanvasPanel {
                 return this.afterCanvasWrite(() => this.handleDrillInto(
                     message.label,
                     message.path,
-                    message.calmType
+                    message.calmType,
+                    message.focusNodeId,
                 ));
             case 'drillUp':
                 return this.afterCanvasWrite(() => this.handleDrillUp(
@@ -637,8 +639,10 @@ export class CanvasPanel {
     private async handleDrillInto(
         label: string,
         filePath: string,
-        calmType: string
+        calmType: string,
+        focusNodeId?: string,
     ): Promise<void> {
+        this.pendingFocus = focusNodeId;
         this.log.appendLine(
             `[CanvasPanel] drillInto: label="${label}", path="${filePath}", type="${calmType}"`
         );
@@ -705,7 +709,8 @@ export class CanvasPanel {
             const uri = vscode.Uri.file(resolvedPath);
             // The parent tab stays. The target opens as its own canvas editor.
             const { openCanvasEditor } = await import('./canvas-editor');
-            await openCanvasEditor(uri, this.currentDocument?.uri);
+            await openCanvasEditor(uri, this.currentDocument?.uri, this.pendingFocus);
+            this.pendingFocus = undefined;
             this.log.appendLine(`[CanvasPanel] drillInto opened ${label}: ${resolvedPath} (readonly=${readonly})`);
         } catch {
             vscode.window.showWarningMessage(`Cannot read: ${resolvedPath}`);

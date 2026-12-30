@@ -50,7 +50,6 @@ const node = (id: string, owner: string) => ({
     description: id,
     interfaces: [{ 'unique-id': `${id}-public`, region: 'West', owner: 'Finance' }],
     controls: control(owner, `only-${owner}`),
-    details: { 'detailed-architecture': 'child.calm.json' },
 });
 const text = JSON.stringify({ nodes: [node('a', 'Alice'), node('b', 'Bob')] }, null, 2);
 
@@ -112,6 +111,11 @@ describe('App: an edit that is not yet written', () => {
     });
 
     it('writes before it opens a detailed architecture (#4273)', () => {
+        const drillText = JSON.stringify({
+            nodes: [{ ...node('a', 'Alice'), details: { 'detailed-architecture': 'child.calm.json' } }, node('b', 'Bob')],
+        }, null, 2);
+        send({ type: 'modelUpdated', json: drillText, source: 'file' });
+        settle();
         select('a');
         click('a-public');
         type(inputWith('West'), 'North');

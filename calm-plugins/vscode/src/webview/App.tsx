@@ -59,6 +59,7 @@ import { MembershipField } from './panels/MembershipField';
 import { withoutUncheckedLayout } from './transforms/unchecked-layout';
 import { packChildrenInSquareGrid } from './transforms/container-grid';
 import { duplicateNode } from './transforms/duplicate-node';
+import { isReferenceNode } from './transforms/reference-node';
 import { DuplicateDialog } from './panels/DuplicateDialog';
 import { acceptEdit } from './stores/schema-guard';
 import { findIdProblems, idsIn } from '../core/ids';
@@ -677,6 +678,14 @@ function CanvasApp() {
     useEffect(() => {
         const handleKeydown = (e: KeyboardEvent) => {
             if (dialogOpen()) return;
+            if (e.key === 'F12' && !isInputDOMNode(e)) {
+                const live = resolveLiveSelectedNode(selectedNode, nodes, selectedPlace);
+                const details = (live?.data as { details?: { 'detailed-architecture'?: string }; label?: string; calmType?: string } | undefined);
+                if (live && details?.details?.['detailed-architecture']) {
+                    e.preventDefault();
+                    notifyDrillInto(details.label || live.id, details.details['detailed-architecture'], details.calmType ?? '', live.id);
+                }
+            }
             // Undo and redo are the TextDocument stack. The webview does not take Ctrl+Z or Ctrl+Y.
             // Copy
             if ((e.ctrlKey || e.metaKey) && e.key === 'c' && !e.shiftKey && !isInputDOMNode(e)) {
@@ -935,7 +944,7 @@ function CanvasApp() {
         if (details?.['detailed-architecture'] || sourceStandardNode || calmType.includes(':')) {
             pendingWrite.after(() => {
                 if (details?.['detailed-architecture']) {
-                    notifyDrillInto(label, details['detailed-architecture'], calmType);
+                    notifyDrillInto(label, details['detailed-architecture'], calmType, node.id);
                 } else if (sourceStandardNode) {
                     notifyDrillInto(label, `standard-nodes/${sourceStandardNode}.calm.json`, `standard-node:${sourceStandardNode}`);
                 } else {
@@ -1140,6 +1149,8 @@ function CanvasApp() {
 
     // --- Node update (from properties panel) ---
     const onNodeUpdate = useCallback((nodeId: string, field: string, value: unknown) => {
+        const target = nodesRef.current.find((node) => node.id === nodeId);
+        if (isReferenceNode((target?.data as { details?: unknown } | undefined)?.details) && (field === 'name' || field === 'description' || field === 'node-type')) return;
         // Applied at once, so that the next edit builds on this one
         flushSync(() => setNodes((nds) => {
             const result = updateInstances(nds, nodeId, (n) => {
@@ -1775,12 +1786,12 @@ function CanvasApp() {
                                         </Field>
                                         <Field label="Name">
                                             <SyncedInput type="text" value={fileValue(data, 'label') ?? ''} key={`${panelKey(liveSelectedNode.id)}-name`}
-                                                onBlur={(e) => onNodeUpdate(liveSelectedNode.id, 'name', e.target.value)} style={inputStyle} readOnly={store.readonlyMode} />
+                                                onBlur={(e) => onNodeUpdate(liveSelectedNode.id, 'name', e.target.value)} style={inputStyle} readOnly={store.readonlyMode || isReferenceNode(data.details)} />
                                         </Field>
                                         <Field label="Type"><span style={{ fontSize: '12px', color: 'var(--calm-fg)' }}>{data.calmType as string ?? 'system'}</span></Field>
                                         <Field label="Description">
                                             <SyncedTextarea value={fileValue(data, 'description') ?? ''} key={`${panelKey(liveSelectedNode.id)}-desc`}
-                                                onBlur={(e) => onNodeUpdate(liveSelectedNode.id, 'description', e.target.value)} rows={3} style={{ ...inputStyle, resize: 'vertical', minHeight: '60px' }} readOnly={store.readonlyMode} />
+                                                onBlur={(e) => onNodeUpdate(liveSelectedNode.id, 'description', e.target.value)} rows={3} style={{ ...inputStyle, resize: 'vertical', minHeight: '60px' }} readOnly={store.readonlyMode || isReferenceNode(data.details)} />
                                         </Field>
                                         <MembershipField
                                             node={liveSelectedNode}

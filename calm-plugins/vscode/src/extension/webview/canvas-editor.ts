@@ -28,10 +28,14 @@ export function activeCanvasSession(): CanvasPanel | undefined {
 }
 
 /** Opens the canvas editor of `uri` in the current group. */
-export async function openCanvasEditor(uri: vscode.Uri, parent?: vscode.Uri): Promise<void> {
+let pendingFocus: string | undefined;
+
+export async function openCanvasEditor(uri: vscode.Uri, parent?: vscode.Uri, focusNodeId?: string): Promise<void> {
     pendingParent = parent;
+    pendingFocus = focusNodeId;
     await vscode.commands.executeCommand('vscode.openWith', uri, CANVAS_EDITOR_ID);
     pendingParent = undefined;
+    pendingFocus = undefined;
 }
 
 export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
@@ -52,6 +56,7 @@ export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
         const hub = this.hub();
         if (hub) void panel.setHubConnection(hub);
         if (pendingParent) panel.rememberParent(pendingParent);
+        if (pendingFocus) panel.selectElement({ kind: 'node', id: pendingFocus });
         sessions.set(key, panel);
         panel.onDispose(() => {
             if (sessions.get(key) === panel) sessions.delete(key);

@@ -19,6 +19,7 @@ import { ExportService, ExportCancelledError } from './services/export-service';
 import { ImportService, ImportCancelledError } from './services/import-service';
 import { isCalmDocument, trackCalmDocuments } from './services/calm-document';
 import { CalmHoverProvider } from './services/hover-provider';
+import { ReferenceDefinitionProvider } from './services/reference-definition';
 import { ValidationDiagnostics } from './services/validation-diagnostics';
 
 let outputChannel: vscode.OutputChannel;
@@ -225,6 +226,9 @@ export function activate(context: vscode.ExtensionContext): void {
 
     context.subscriptions.push(
         vscode.languages.registerHoverProvider(jsonFiles, new CalmHoverProvider())
+    );
+    context.subscriptions.push(
+        vscode.languages.registerDefinitionProvider(jsonFiles, new ReferenceDefinitionProvider())
     );
 
     diagnostics = new ValidationDiagnostics(

@@ -126,7 +126,7 @@ export type WebviewToExtMessage =
     /** No element removes the highlight. */
     | { type: 'revealElement'; element?: ModelElement }
     | { type: 'requestSchemas'; requestId: string; patternRef?: string }
-    | { type: 'drillInto'; label: string; path: string; calmType: string }
+    | { type: 'drillInto'; label: string; path: string; calmType: string; focusNodeId?: string }
     | { type: 'drillUp'; index: number; filePath?: string; readonly?: boolean }
     | { type: 'requestGenerateSpec' }
     | { type: 'saveStandardNode'; filename: string; content: string }

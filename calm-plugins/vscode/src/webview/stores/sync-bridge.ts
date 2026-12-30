@@ -243,9 +243,10 @@ export function notifyCanvasChanged(json: string, base: string): void {
 export function notifyDrillInto(
     label: string,
     path: string,
-    calmType: string
+    calmType: string,
+    focusNodeId?: string,
 ): void {
-    postMessage({ type: 'drillInto', label, path, calmType });
+    postMessage({ type: 'drillInto', label, path, calmType, focusNodeId });
 }
 
 export function notifyDrillUp(
