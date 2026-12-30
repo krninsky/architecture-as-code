@@ -116,10 +116,10 @@ describe('App: an edit that is not yet written', () => {
         }, null, 2);
         send({ type: 'modelUpdated', json: drillText, source: 'file' });
         settle();
-        select('a');
-        click('a-public');
+        select('b');
+        click('b-public');
         type(inputWith('West'), 'North');
-        act(() => flow.onNodeDoubleClick({}, flow.nodes[0]));
+        act(() => flow.onNodeDoubleClick({}, flow.nodes.find((n) => n.id === 'a')!));
         settle();
 
         expect(types()).toEqual(['canvasChanged', 'drillInto']);

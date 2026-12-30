@@ -560,7 +560,7 @@ function CanvasApp() {
         renameSelection(from, to, renamedDrawings(text, json));
         loadArchitecture(json);
     }), [doc, changeAfterWrite, renameSelection, loadArchitecture]);
-    const idRename = store.readonlyMode ? undefined : renameElement;
+    const idRename = store.readonlyMode || isReferenceNode((selectedNode?.data as { details?: unknown } | undefined)?.details) ? undefined : renameElement;
 
     // After an edit that changes which drawings a node has, rebuild the canvas from the file,
     // so every drawing of a container shows the same members
@@ -1170,7 +1170,7 @@ function CanvasApp() {
     // --- Node update (from properties panel) ---
     const onNodeUpdate = useCallback((nodeId: string, field: string, value: unknown) => {
         const target = nodesRef.current.find((node) => node.id === nodeId);
-        if (isReferenceNode((target?.data as { details?: unknown } | undefined)?.details) && (field === 'name' || field === 'description' || field === 'node-type')) return;
+        if (isReferenceNode((target?.data as { details?: unknown } | undefined)?.details) && field !== 'position') return;
         // Applied at once, so that the next edit builds on this one
         flushSync(() => setNodes((nds) => {
             const result = updateInstances(nds, nodeId, (n) => {
@@ -1211,9 +1211,11 @@ function CanvasApp() {
 
     // Expose capabilities, not feature IDs, so core composition stays independent of bundled modules.
     const liveSelectedNode = resolveLiveSelectedNode(selectedNode, nodes, selectedPlace);
+    const stubSelected = isReferenceNode((liveSelectedNode?.data as { details?: unknown } | undefined)?.details);
+    const panelReadonly = store.readonlyMode || stubSelected;
     const liveSelectedEdge = selectedEdge ? edges.find((e) => e.id === selectedEdge.id) ?? selectedEdge : null;
     const featureRuntime = {
-        readonlyMode: store.readonlyMode,
+        readonlyMode: panelReadonly,
         nodes,
         edges,
         selectedNode: liveSelectedNode,
@@ -1809,9 +1811,18 @@ function CanvasApp() {
                             ) : liveSelectedNode && data ? (
                                 <>
                                     <div style={{ padding: '12px' }}>
+                                        {stubSelected && (
+                                            <div>
+                                                <p>Defined in the detailed architecture.</p>
+                                                <button type="button" onClick={() => {
+                                                    const details = data.details as { 'detailed-architecture'?: string };
+                                                    if (details?.['detailed-architecture']) notifyDrillInto(String(data.label ?? liveSelectedNode.id), details['detailed-architecture'], String(data.calmType ?? ''), liveSelectedNode.id);
+                                                }}>Open</button>
+                                            </div>
+                                        )}
                                         <Field label="ID">
                                             <IdField key={`${panelKey(liveSelectedNode.id)}-id`} style={{ ...inputStyle, fontFamily: 'monospace' }}
-                                                id={data.calmId as string ?? liveSelectedNode.id} rename={idRename} readOnly={store.readonlyMode} />
+                                                id={data.calmId as string ?? liveSelectedNode.id} rename={idRename} readOnly={panelReadonly} />
                                         </Field>
                                         <Field label="Name">
                                             <SyncedInput type="text" value={fileValue(data, 'label') ?? ''} key={`${panelKey(liveSelectedNode.id)}-name`}
@@ -1825,7 +1836,7 @@ function CanvasApp() {
                                         <MembershipField
                                             node={liveSelectedNode}
                                             nodes={nodes}
-                                            readonly={store.readonlyMode}
+                                            readonly={panelReadonly}
                                             onChange={(choice) => onNodeUpdate(liveSelectedNode.id, 'membership', choice)}
                                         />
                                         {liveSelectedNode.parentId && !store.readonlyMode && (
@@ -1837,13 +1848,13 @@ function CanvasApp() {
                                         key={`interfaces-${panelKey(liveSelectedNode.id)}`}
                                         interfaces={(data.interfaces as any[]) ?? []}
                                         onUpdate={(ifaces) => onNodeUpdate(liveSelectedNode.id, 'interfaces', ifaces)}
-                                        readonly={store.readonlyMode}
+                                        readonly={panelReadonly}
                                         idRename={idRename}
                                     />
                                     <ContainerField
                                         node={liveSelectedNode}
                                         nodes={nodes}
-                                        readonly={store.readonlyMode}
+                                        readonly={panelReadonly}
                                         onChange={(container) => onNodeUpdate(liveSelectedNode.id, 'container', container)}
                                     />
                                     <CanvasFeatureSlot
@@ -1857,7 +1868,7 @@ function CanvasApp() {
                                         key={`metadata-${panelKey(liveSelectedNode.id)}`}
                                         metadata={data.metadata}
                                         onUpdate={(meta) => onNodeUpdate(liveSelectedNode.id, 'metadata', meta)}
-                                        readonly={store.readonlyMode}
+                                        readonly={panelReadonly}
                                     />
                                 </>
                             ) : (

@@ -56,7 +56,7 @@ export class CanvasEditorProvider implements vscode.CustomTextEditorProvider {
         const hub = this.hub();
         if (hub) void panel.setHubConnection(hub);
         if (pendingParent) panel.rememberParent(pendingParent);
-        if (pendingFocus) panel.selectElement({ kind: 'node', id: pendingFocus });
+        if (pendingFocus) panel.selectElement({ kind: 'nodes', id: pendingFocus });
         sessions.set(key, panel);
         panel.onDispose(() => {
             if (sessions.get(key) === panel) sessions.delete(key);

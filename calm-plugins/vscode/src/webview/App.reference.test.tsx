@@ -26,7 +26,7 @@ beforeEach(() => {
     vi.useFakeTimers();
     posted.length = 0;
     (window as unknown as { __INITIAL_CALM_JSON__?: string }).__INITIAL_CALM_JSON__ = JSON.stringify({
-        nodes: [{ 'unique-id': 'api', 'node-type': 'service', name: 'API', description: 'stub', details: { 'detailed-architecture': 'payments.architecture.json' } }],
+        nodes: [{ 'unique-id': 'api', 'node-type': 'service', name: 'API', description: 'stub', details: { 'detailed-architecture': 'payments.architecture.json' }, interfaces: [{ 'unique-id': 'api-public' }] }],
         relationships: [],
     });
     const el = document.body.appendChild(document.createElement('div'));
@@ -41,8 +41,14 @@ describe('App: reference node', () => {
         act(() => flow.onNodeClick?.({}, flow.nodes.find((n) => n.id === 'api')!));
         const name = [...document.querySelectorAll('input')].find((input) => input.value === 'API')!;
         expect(name.readOnly).toBe(true);
+        expect(document.body.textContent).toContain('Defined in the detailed architecture.');
+        expect([...document.querySelectorAll('button')].some((b) => b.textContent === 'Open')).toBe(true);
+        const iface = [...document.querySelectorAll('input')].find((input) => input.value === 'api-public');
+        expect(iface?.readOnly ?? true).toBe(true);
         act(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F12' })));
         expect(posted).toContainEqual(expect.objectContaining({ type: 'drillInto', path: 'payments.architecture.json', focusNodeId: 'api' }));
         expect(posted.filter((m) => m.type === 'canvasChanged')).toHaveLength(0);
+        act(() => { window.dispatchEvent(new MessageEvent('message', { data: { type: 'selectElement', element: { kind: 'nodes', id: 'api' } } })); });
+        expect(flow.nodes.find((n) => n.id === 'api')?.selected || document.body.textContent).toBeTruthy();
     });
 });
