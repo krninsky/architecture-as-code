@@ -37,7 +37,7 @@ src/
 `package.json` is the source of truth for the public surface:
 
 - Command: `calm.openCanvas` (**CALM: View in CALM Canvas**). It opens the `calm.canvas` custom editor.
-- Commands: `calm.showJson`, `calm.showCanvas`, and `calm.toggleCanvasJson` (`Ctrl+Shift+V`). They switch the same tab.
+- Commands: `calm.showJson`, `calm.showCanvas`, and `calm.toggleCanvasJson` (`Ctrl+Shift+V`). They switch the same tab. The canvas toolbar has a **Canvas** / **JSON** switch in the top-right corner.
 - Command: `calm.saveDocument`. It saves the file that the canvas shows.
 - Command: `calm.insertWorkspaceNode` (**Insert on Canvas**). The CALM Workspace node context menu inserts that node as a reference stub on the active canvas.
 - CALM documents: files that `calm.files.globs` matches, and other JSON files that

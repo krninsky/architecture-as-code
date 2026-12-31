@@ -484,6 +484,8 @@ export class CanvasPanel {
                     this.postMessage({ type: 'hubLoading', loading: true });
                 }
                 break;
+            case 'showJson':
+                return vscode.commands.executeCommand('calm.showJson');
             case 'canvasChanged':
                 this.handleCanvasChanged(message.json, message.base);
                 break;

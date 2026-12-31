@@ -123,6 +123,7 @@ export type ExtToWebviewMessage =
 
 export type WebviewToExtMessage =
     | { type: 'ready' }
+    | { type: 'showJson' }
     | { type: 'canvasChanged'; json: string; base: string }
     | { type: 'showProblems' }
     | { type: 'saveDocument'; requestId: number }

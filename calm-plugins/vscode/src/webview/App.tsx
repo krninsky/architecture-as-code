@@ -94,6 +94,7 @@ import {
 } from './utils/documentEnvelope';
 import { getAllPacks, registerPack, resetRegistry, resolvePackNode, type PackDefinition } from '@finos/calm-diagram/packs';
 import { NodePalette } from './panels/NodePalette';
+import { ViewSwitch } from './panels/ViewSwitch';
 import { Sidebar } from './panels/Sidebar';
 import { ModelPane } from './panels/ModelPane';
 import { modelKey, parseModelKey, resolveModelTarget, selectedModelKeys } from './panels/model-selection';
@@ -1676,6 +1677,7 @@ function CanvasApp() {
         <div ref={containerRef} style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--calm-bg)', fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", color: 'var(--calm-fg)' }}>
             {/* Toolbar */}
             <div style={toolbarStyle}>
+                <div style={{ display: 'flex', alignItems: 'center', minWidth: 0, flex: 1, overflow: 'hidden' }}>
                 <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--calm-fg)', marginRight: '12px', flex: '0 0 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>CALM Canvas</span>
                 <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
                     <div className="fid-toolbar-group" role="group" aria-label="Layout and alignment">
@@ -1715,6 +1717,8 @@ function CanvasApp() {
                         </>
                     )}
                 </div>
+                </div>
+                <ViewSwitch onShowJson={() => postMessage({ type: 'showJson' })} />
             </div>
 
             {/* Breadcrumb */}
@@ -1753,7 +1757,7 @@ function CanvasApp() {
                     id: 'components',
                     title: 'Components',
                     content: (
-                        <NodePalette renderFeatureContent={(paletteSearchQuery) => (
+                        <NodePalette enabledFeatures={enabledCanvasFeatures} renderFeatureContent={(paletteSearchQuery) => (
                             <CanvasFeatureSlot
                                 slot="palette"
                                 definitions={getEnabledFeatureDefinitions(enabledCanvasFeatures)}

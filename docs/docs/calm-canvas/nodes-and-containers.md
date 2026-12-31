@@ -10,7 +10,7 @@ import CanvasDemo from '@site/src/components/CanvasDemo';
 
 ## Add a node
 
-Drag a component from the **Components** pane onto the canvas. Use the search box to find one.
+Drag a component from the **Components** pane onto the canvas. Use the search box to find one. Open a pack to see its nodes. Open **Relationships** in that pack to choose a relationship type.
 
 **CALM Core** holds the [CALM node types](../core-concepts/nodes.md). Other packs add types for vendors and domains: `fluxnova`, `ai`, `aws`, `gcp`, `azure`, `k8s`, `messaging`, `identity` and `opengris`.
 

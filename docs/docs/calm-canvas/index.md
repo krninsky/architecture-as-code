@@ -34,7 +34,7 @@ CALM Canvas is a visual editor for [CALM](../core-concepts/index.md) architectur
 The JSON file is your architecture. The canvas has no storage of its own.
 
 - A change on the canvas changes only the applicable parts of the file. Your formatting stays.
-- A `*.calm.json`, `*.architecture.json`, or `*.pattern.json` file opens as the canvas in that tab. **JSON** and **Canvas** switch the same tab. The window does not split.
+- A `*.calm.json`, `*.architecture.json`, or `*.pattern.json` file opens as the canvas in that tab. **JSON** and **Canvas** switch the same tab. On the canvas, the switch is in the top-right corner. The window does not split.
 - A change in the JSON editor shows on the canvas before you save. Undo is the undo of the file.
 - The files work with the other CALM tools, such as the [CALM CLI](../working-with-calm/cli.md) and CALM Hub.
 

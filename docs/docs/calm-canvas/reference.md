@@ -23,7 +23,7 @@ sidebar_label: Settings and commands
 
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |
-| Switch canvas and JSON | `Ctrl+Shift+V` | `Cmd+Shift+V` |
+| Switch canvas and JSON | `Ctrl+Shift+V`, or **JSON** in the top-right corner of the canvas | `Cmd+Shift+V`, or **JSON** in the top-right corner of the canvas |
 | Save | `Ctrl+S` | `Cmd+S` |
 | Undo | `Ctrl+Z` | `Cmd+Z` |
 | Redo | `Ctrl+Shift+Z` or `Ctrl+Y` | `Cmd+Shift+Z` |

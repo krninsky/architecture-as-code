@@ -11,8 +11,9 @@ sidebar_label: Canvas basics
 | Part | Use |
 | --- | --- |
 | Toolbar | Layout, patterns, import, export, and the `⋮` menu |
+| **Canvas** / **JSON** | Switch the same tab. The switch is in the top-right corner of the canvas |
 | Model pane (left, top) | Search the nodes, relationships and flows of the file |
-| **Components** pane (left) | Drag nodes onto the canvas |
+| **Components** pane (left) | Drag nodes onto the canvas. Each pack has a **Relationships** section that you can close |
 | Canvas | The diagram, with zoom controls and a minimap |
 | **Properties** panel (right) | Edit the selected node or line |
 
@@ -20,7 +21,7 @@ You can change the size of the panes, and collapse the **Properties** panel. The
 
 ## Which files open
 
-A `*.calm.json`, `*.architecture.json`, or `*.pattern.json` file opens as the canvas in that tab. Use **JSON** in the editor title, or `Ctrl+Shift+V`, to see the text of the same file. A `.json` file that is CALM only by its content opens as JSON. **CALM: View in CALM Canvas** then opens the canvas for it.
+A `*.calm.json`, `*.architecture.json`, or `*.pattern.json` file opens as the canvas in that tab. Use **JSON** in the top-right corner of the canvas, **JSON** in the editor title, or `Ctrl+Shift+V`, to see the text of the same file. A `.json` file that is CALM only by its content opens as JSON. **CALM: View in CALM Canvas** then opens the canvas for it.
 
 The canvas also opens a `.json` file when:
 

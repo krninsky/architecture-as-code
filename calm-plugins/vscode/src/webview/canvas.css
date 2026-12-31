@@ -291,16 +291,55 @@ body {
     border-color: var(--vscode-dropdown-border, var(--vscode-input-border, var(--calm-border-input)));
 }
 
+.calm-view-switch {
+    display: flex;
+    flex-shrink: 0;
+    margin-left: 8px;
+    border: 1px solid var(--vscode-contrastBorder, var(--calm-border-input));
+    border-radius: 2px;
+    overflow: hidden;
+}
+
+.calm-view-switch-btn {
+    font-size: 11px;
+    padding: 3px 8px;
+    cursor: pointer;
+    color: var(--vscode-button-secondaryForeground, var(--calm-fg));
+    background: var(--vscode-button-secondaryBackground, var(--calm-bg-secondary));
+    border: none;
+    border-radius: 0;
+}
+
+.calm-view-switch-btn + .calm-view-switch-btn {
+    border-left: 1px solid var(--vscode-contrastBorder, var(--calm-border-input));
+}
+
+.calm-view-switch-btn[aria-pressed="true"] {
+    color: var(--vscode-button-foreground, var(--calm-btn-fg));
+    background: var(--vscode-button-background, var(--calm-btn-bg));
+}
+
+.calm-view-switch-btn:hover:not([aria-pressed="true"]) {
+    background: var(--vscode-button-secondaryHoverBackground, var(--calm-hover));
+}
+
+.calm-view-switch-btn:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder, var(--calm-focus));
+    outline-offset: -1px;
+}
+
 .calm-palette-btn {
-    display: block;
-    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: calc(100% - 12px);
     text-align: left;
-    margin: 2px 0;
-    padding: 3px 6px;
+    margin: 1px 6px;
+    padding: 4px 6px;
     cursor: pointer;
     color: var(--calm-fg);
-    background: var(--calm-bg-secondary);
-    border: 1px solid var(--vscode-contrastBorder, var(--calm-border));
+    background: transparent;
+    border: 1px solid transparent;
     border-left: 3px solid var(--calm-border-heavy);
     border-radius: 2px;
 }

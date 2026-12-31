@@ -928,6 +928,12 @@ describe('CanvasPanel ADR and extract', () => {
         vi.restoreAllMocks();
     });
 
+    it('switches the same tab to JSON', async () => {
+        const execute = vi.spyOn(vscode.commands, 'executeCommand').mockResolvedValue(undefined);
+        handler!({ type: 'showJson' });
+        await vi.waitFor(() => expect(execute).toHaveBeenCalledWith('calm.showJson'));
+    });
+
     it('opens a local Markdown ADR in the Markdown editor', async () => {
         const execute = vi.spyOn(vscode.commands, 'executeCommand').mockResolvedValue(undefined);
         handler!({ type: 'openAdr', ref: 'docs/adr-001.md' });
