@@ -21,6 +21,7 @@ export function workspaceNodePayload(node: TreeNode): string {
     return JSON.stringify({ path: node.path, uniqueId: node.uniqueId, name: node.name, nodeType: node.nodeType, description: node.description });
 }
 
+/** VS Code 1.151.1 does not deliver this Tree View drag to the canvas webview, with or without Shift. */
 export class WorkspaceNodeDrag implements vscode.TreeDragAndDropController<string | TreeNode> {
     readonly dropMimeTypes = [];
     readonly dragMimeTypes = [WORKSPACE_NODE_MIME, 'text/plain'];
@@ -37,8 +38,8 @@ export class WorkspaceNodeDrag implements vscode.TreeDragAndDropController<strin
 export class WorkspaceArchitectureTree implements vscode.TreeDataProvider<string | TreeNode> {
     constructor(private readonly files: () => Promise<Array<{ path: string; text: string }>>, private readonly openPath: () => string | undefined) {}
     getTreeItem(element: string | TreeNode): vscode.TreeItem {
-        if (typeof element === 'string') return { label: element, collapsibleState: 1 } as vscode.TreeItem;
-        return { label: element.name, description: element.nodeType } as vscode.TreeItem;
+        if (typeof element === 'string') return { label: element, collapsibleState: 1, contextValue: 'workspaceFile' } as vscode.TreeItem;
+        return { label: element.name, description: element.nodeType, contextValue: 'workspaceNode' } as vscode.TreeItem;
     }
     async getChildren(element?: string | TreeNode): Promise<Array<string | TreeNode>> {
         const files = (await this.files()).filter((file) => file.path !== this.openPath() && !file.path.includes('standard-nodes/') && !file.path.includes('node_modules'));

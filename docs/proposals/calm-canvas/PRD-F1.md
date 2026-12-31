@@ -91,7 +91,7 @@ Produktové metriky typu adoption Canvas vs Studio v návrzích nejsou. Nepřid�
 8. Vypsat ADR, lokální Markdown otevřít v editoru VS Code, Hub ADR ukázat na canvasu.
 9. Exportovat Mermaid do `.mmd` / `.md`, schránky nebo untitled editoru.
 10. Přeložit kanonickou URL přes `url-mapping.json` bez síťového fetch.
-11. Najít sousedy v Quick Pick, Find All References, přetáhnout uzel z Tree View workspace, extract uzlu do nového souboru.
+11. Najít sousedy v Quick Pick, Find All References, vložit uzel z Tree View workspace příkazem Insert on Canvas, extract uzlu do nového souboru.
 12. Načíst šablonu ze složky workspace, u patternu s volbami se zeptat, `.pattern.json` upravit na canvasu.
 
 ## 4. Navržené řešení
@@ -132,7 +132,7 @@ Každý řádek je P0 pro vydání F1. Detail akceptace je v odkazovaném návrh
 | R16 | Jako architekt chci najít sousedy v Quick Pick a vložit reference. Použití hledat přes Find All References. | P0 | Insert zapíše stub a vztah. Druhý soubor se nemění. Canvas usage dialog není. | [18](18-find-neighbors-and-usage.md) |
 | R17 | Jako architekt chci uzel a jeho obsah přesunout do nového souboru ze save dialogu a nechat referenci. | P0 | Hraniční `connects` zůstane v rodiči. Cancel nic nezapíše. Cesta mimo workspace se odmítne. | [20](20-extract-node-to-diagram.md) |
 | R18 | Jako architekt chci šablony ze složek workspace, patterny z lokálního scanu a Hubu, a pattern upravit na canvasu. | P0 | Extra `calm.patterns.folders` se nepřidá. Pattern s volbou počká na odpověď. | [21](21-workspace-templates-and-patterns.md) |
-| R19 | Jako architekt chci z Tree View workspace přetáhnout uzel na canvas jako referenční stub. | P0 | Stub má defining path. Kolize `unique-id` nic nezapíše. Paleta druhý strom souborů nedostane. | [23](23-workspace-node-reference.md) |
+| R19 | Jako architekt chci z Tree View workspace vložit uzel na canvas jako referenční stub příkazem Insert on Canvas. | P0 | Stub má defining path. Kolize `unique-id` nic nezapíše. Paleta druhý strom souborů nedostane. | [23](23-workspace-node-reference.md) |
 | R20 | Jako architekt chci Canvas jako editor souboru a JSON ve stejné záložce přes `Ctrl+Shift+V`, se stejným fokusem a `TextDocument` undo. | P0 | Otevření `*.architecture.json` nerozdělí okno. `Ctrl+Z` na canvasu undo poslední edit dokumentu. | [24](24-canvas-json-editor-toggle.md) |
 
 **Předpoklady**

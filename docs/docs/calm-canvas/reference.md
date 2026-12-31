@@ -11,6 +11,7 @@ sidebar_label: Settings and commands
 | Command | Action |
 | --- | --- |
 | **CALM: View in CALM Canvas** | Open the canvas |
+| **Insert on Canvas** | Insert a CALM Workspace node as a reference stub. Use the node context menu. |
 | **CALM: Connect to Hub** | Connect to CALM Hub |
 | **CALM: Disconnect from Hub** | Sign out of CALM Hub |
 | **CALM: Refresh from Hub** | Get Hub assets again |

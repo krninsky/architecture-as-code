@@ -50,6 +50,8 @@ Feature IDs are build-specific and are not listed in the extension manifest.
   and relationship properties.
 - **Navigation:** pan, zoom, inspect selected elements, and drill into referenced
   standard nodes with breadcrumb navigation.
+- **CALM Workspace:** expand a file in the Side Bar view, right-click a node, and
+  run **Insert on Canvas** to add a reference stub to the active canvas.
 - **Layout:** choose top-to-bottom or left-to-right automatic layout from the
   canvas toolbar.
 - **Schema safety:** the canvas does not make a change that would cause a valid

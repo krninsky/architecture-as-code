@@ -42,7 +42,7 @@ Nejdřív dokumenty o vztazích. Pozdější dokumenty jmenují ten, který pot�
 | 20 | [20-extract-node-to-diagram_cz.md](20-extract-node-to-diagram_cz.md) | Přesunout uzel a jeho obsah do nového souboru zvoleného dialogem uložení a nechat za ním referenci. |
 | 21 | [21-workspace-templates-and-patterns_cz.md](21-workspace-templates-and-patterns_cz.md) | Načítat šablony architektury ze složek workspace. Nechat nativní patterny CALM z lokálního scanu a z Hubu. Upravovat pattern na plátně. |
 | 22 | [22-spectral-rulesets_cz.md](22-spectral-rulesets_cz.md) | Spouštět Spectral rulesety z workspace v panelu Problems vedle validace schématu. |
-| 23 | [23-workspace-node-reference_cz.md](23-workspace-node-reference_cz.md) | Přetáhnout uzel z Tree View architektur workspace v postranním panelu na plátno jako referenční stub. |
+| 23 | [23-workspace-node-reference_cz.md](23-workspace-node-reference_cz.md) | Vložit uzel z Tree View architektur workspace v postranním panelu na plátno jako referenční stub. |
 | 24 | [24-canvas-json-editor-toggle_cz.md](24-canvas-json-editor-toggle_cz.md) | Otevřít Canvas jako editor souboru a přepnout na JSON ve stejné záložce přes `Ctrl+Shift+V`, bez rozdělení okna. Při přepnutí nechat fokus na stejném uzlu nebo vztahu. Použít undo `TextDocument`. |
 
 ## Už je v CALM Canvas

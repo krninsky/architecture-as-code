@@ -39,6 +39,7 @@ src/
 - Command: `calm.openCanvas` (**CALM: View in CALM Canvas**). It opens the `calm.canvas` custom editor.
 - Commands: `calm.showJson`, `calm.showCanvas`, and `calm.toggleCanvasJson` (`Ctrl+Shift+V`). They switch the same tab.
 - Command: `calm.saveDocument`. It saves the file that the canvas shows.
+- Command: `calm.insertWorkspaceNode` (**Insert on Canvas**). The CALM Workspace node context menu inserts that node as a reference stub on the active canvas.
 - CALM documents: files that `calm.files.globs` matches, and other JSON files that
   `src/extension/services/calm-document.ts` identifies from their content.
 - Settings: `calm.files.globs`, `calm.externalAssetsPath`, `calm.packs.enabled`,

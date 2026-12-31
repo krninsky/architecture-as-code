@@ -30,7 +30,7 @@ Tree View **CALM Workspace** v postranním panelu vypíše soubory architektury 
 
 Filtr pohledu použije filtr Tree View.
 
-Přetažení uzlu na plátno vloží referenční stub:
+Příkaz **Insert on Canvas** v kontextovém menu uzlu vloží referenční stub. Tažení z Tree View VS Code 1.151.1 do webview canvasu nedoručí, ani se Shiftem:
 
 - `unique-id`, `name`, `node-type` a `description` pocházejí ze zdrojového uzlu
 - `details.detailed-architecture` je relativní cesta POSIX z aktuálního souboru k definujícímu souboru

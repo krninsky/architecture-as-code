@@ -13,6 +13,8 @@ describe('workspace architecture tree', () => {
             { path: '/ws/payments.architecture.json', uniqueId: 'payments-api', name: 'Payments', nodeType: 'service', description: '' },
         ]);
         expect(nodesOfArchitecture('{"nodes":[{"name":"no id"}]}', '/x')).toEqual([]);
+        expect(tree.getTreeItem('/ws/payments.architecture.json').contextValue).toBe('workspaceFile');
+        expect(tree.getTreeItem({ path: '/ws/payments.architecture.json', uniqueId: 'payments-api', name: 'Payments', nodeType: 'service', description: '' }).contextValue).toBe('workspaceNode');
     });
 
     it('puts the node payload on the drag', () => {

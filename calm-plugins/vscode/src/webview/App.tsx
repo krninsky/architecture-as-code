@@ -28,6 +28,7 @@ import {
     setHubLoadingCallback,
     setPacksLoadedCallback,
     setInsertNeighborsCallback,
+    setInsertWorkspaceNodeCallback,
     setExtractResultCallback,
     setDrillResultCallback,
     setSelectElementCallback,
@@ -64,7 +65,7 @@ import { duplicateNode } from './transforms/duplicate-node';
 import { isReferenceNode } from './transforms/reference-node';
 import { insertNeighbor } from './transforms/insert-neighbor';
 import { applyExtractToParent } from './transforms/extract-subgraph';
-import { dropWorkspaceNode } from './transforms/drop-workspace-node';
+import { dropWorkspaceNode, freeCanvasPosition } from './transforms/drop-workspace-node';
 import { architectureToPatternSchema, isPatternDocument, patternSchemaToArchitecture } from './transforms/pattern-graph';
 import { DuplicateDialog } from './panels/DuplicateDialog';
 import { acceptEdit } from './stores/schema-guard';
@@ -79,7 +80,7 @@ import { addMissingIds } from './transforms/add-ids';
 import { IdProblemsBanner } from './panels/IdProblemsBanner';
 import { createCanvasDocument } from './stores/canvas-document';
 import { fileValue, isComplex } from './transforms/value-text';
-import { withMetadataKey } from './transforms/metadata-key';
+import { metadataValue, withMetadataKey } from './transforms/metadata-key';
 import { migrateNodeStyle, withNodeStyle, type NodeStyleOverride } from './utils/standard-node-style';
 import { RejectedEditNotice } from './panels/RejectedEditNotice';
 import { ProblemSummary } from './canvas/ProblemSummary';
@@ -625,6 +626,25 @@ function CanvasApp() {
                 arch = insertNeighbor(arch, { ...hit, focusId });
             }
             doc.changeDocument(JSON.stringify(arch, null, 2), { check: true });
+            loadArchitecture(doc.text);
+        });
+        setInsertWorkspaceNodeCallback((stub) => {
+            if (useCanvasStore.getState().readonlyMode) { refuseEdit('This canvas is read-only.'); return; }
+            const dropped = dropWorkspaceNode(JSON.parse(doc.text || '{}'), stub);
+            if (dropped.refused) { refuseEdit(dropped.refused); return; }
+            const current = reactFlowInstance.getNodes();
+            const pane = document.querySelector('.react-flow')?.getBoundingClientRect();
+            const center = pane
+                ? reactFlowInstance.screenToFlowPosition({ x: pane.left + pane.width / 2, y: pane.top + pane.height / 2 })
+                : { x: 80, y: 80 };
+            const position = freeCanvasPosition(current, center);
+            const layout = {
+                ...(metadataValue((dropped.arch as { metadata?: unknown }).metadata, '_layout') as Record<string, unknown> | undefined),
+                ...Object.fromEntries(current.map((node) => [node.id, { x: Math.round(node.position.x), y: Math.round(node.position.y) }])),
+                [stub.uniqueId]: position,
+            };
+            const next = { ...dropped.arch, metadata: withMetadataKey((dropped.arch as { metadata?: unknown }).metadata, '_layout', layout) };
+            if (!doc.changeDocument(JSON.stringify(next, null, 2), { check: true })) return;
             loadArchitecture(doc.text);
         });
         setPacksLoadedCallback((incoming) => {

@@ -60,6 +60,11 @@
         "category": "CALM"
       },
       {
+        "command": "calm.insertWorkspaceNode",
+        "title": "Insert on Canvas",
+        "category": "CALM"
+      },
+      {
         "command": "calm.saveDocument",
         "title": "Save CALM Document",
         "category": "CALM"
@@ -122,6 +127,17 @@
         {
           "command": "calm.saveDocument",
           "when": "false"
+        },
+        {
+          "command": "calm.insertWorkspaceNode",
+          "when": "false"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "calm.insertWorkspaceNode",
+          "when": "view == calm.workspaceArchitectures && viewItem == workspaceNode",
+          "group": "navigation"
         }
       ],
       "editor/title": [

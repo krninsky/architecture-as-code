@@ -314,6 +314,18 @@ export class CanvasPanel {
         this.postMessage({ type: 'insertNeighbors', hits } as ExtToWebviewMessage);
     }
 
+    postWorkspaceNodeInsert(stub: { uniqueId: string; name: string; nodeType: string; description: string; definingPath: string }): void {
+        this.postMessage({ type: 'insertWorkspaceNode', stub });
+    }
+
+    documentText(): string {
+        return this.currentDocument?.getText() ?? '';
+    }
+
+    isReadonly(): boolean {
+        return this.currentReadonly;
+    }
+
     /** Sends the canvas selection after the custom editor has loaded. */
     selectElement(element: ModelElement): void {
         if (!this.webviewReady) {

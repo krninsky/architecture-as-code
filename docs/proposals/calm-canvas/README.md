@@ -42,7 +42,7 @@ Do the relationship documents first. Later documents name the one they need.
 | 20 | [20-extract-node-to-diagram.md](20-extract-node-to-diagram.md) | Move a node and its contents into a new file chosen with the save dialog, and leave a reference behind. | F1 |
 | 21 | [21-workspace-templates-and-patterns.md](21-workspace-templates-and-patterns.md) | Load architecture templates from workspace folders. Keep CALM native patterns from the local scan and from Hub. Edit a pattern on the canvas. | F1 |
 | 22 | [22-spectral-rulesets.md](22-spectral-rulesets.md) | Run workspace Spectral rulesets in the Problems panel beside schema validation. | F3 |
-| 23 | [23-workspace-node-reference.md](23-workspace-node-reference.md) | Drag a node from a Side Bar Tree View of workspace architectures onto the canvas as a reference stub. | F1 |
+| 23 | [23-workspace-node-reference.md](23-workspace-node-reference.md) | Insert a node from a Side Bar Tree View of workspace architectures onto the canvas as a reference stub. | F1 |
 | 24 | [24-canvas-json-editor-toggle.md](24-canvas-json-editor-toggle.md) | Open Canvas as the file editor and switch to JSON in the same tab with `Ctrl+Shift+V`, without splitting the window. Keep the focused node or relationship across the switch. Use `TextDocument` undo. | F1 |
 
 ## Already in CALM Canvas

@@ -27,7 +27,7 @@ function ends(rel: Record<string, unknown>): string[] {
 
 export const SCAN_CAP = 2000;
 
-function definingPath(start: string, nodeId: string, files: Record<string, string>): string {
+export function workspaceDefiningPath(start: string, nodeId: string, files: Record<string, string>): string {
     let href = start;
     const seen = new Set<string>();
     for (let hop = 0; hop < 32; hop++) {
@@ -72,7 +72,7 @@ export function findNeighbors(focusId: string, files: Record<string, string>, op
                     relationshipId: String(rel['unique-id'] ?? ''),
                     relationshipType: Object.keys((rel['relationship-type'] as object) ?? {})[0] ?? '',
                     relationship: JSON.parse(JSON.stringify(rel)) as Record<string, unknown>,
-                    definingPath: definingPath(file, id, files),
+                    definingPath: workspaceDefiningPath(file, id, files),
                 });
             }
         }

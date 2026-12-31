@@ -21,7 +21,8 @@ import { isCalmDocument, trackCalmDocuments } from './services/calm-document';
 import { CalmHoverProvider } from './services/hover-provider';
 import { ReferenceDefinitionProvider } from './services/reference-definition';
 import { CalmReferenceProvider } from './services/calm-references';
-import { WorkspaceArchitectureTree, WorkspaceNodeDrag } from './services/workspace-tree';
+import { WorkspaceArchitectureTree, WorkspaceNodeDrag, type TreeNode } from './services/workspace-tree';
+import { insertWorkspaceNode } from './services/insert-workspace-node';
 import { listTemplates } from './services/template-scan';
 import { neighborPickItems, relativeDefiningPath } from './services/workspace-scan';
 import { ValidationDiagnostics } from './services/validation-diagnostics';
@@ -291,6 +292,18 @@ async function closeOtherEditorTabs(uri: vscode.Uri, keepCanvas: boolean): Promi
             ...item.hit,
             definingPath: relativeDefiningPath(open, item.hit.definingPath),
         })));
+    }));
+    context.subscriptions.push(vscode.commands.registerCommand('calm.insertWorkspaceNode', async (node?: TreeNode) => {
+        const files: Record<string, string> = {};
+        for (const folder of vscode.workspace.workspaceFolders ?? []) {
+            const found = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, '**/*.{calm,architecture}.json'), '**/node_modules/**');
+            for (const uri of found) files[uri.fsPath] = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
+        }
+        insertWorkspaceNode(node, {
+            session: activeCanvasSession(),
+            files,
+            warn: (message) => { void vscode.window.showWarningMessage(message); },
+        });
     }));
 
     diagnostics = new ValidationDiagnostics(

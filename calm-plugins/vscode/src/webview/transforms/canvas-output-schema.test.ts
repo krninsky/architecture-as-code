@@ -13,6 +13,7 @@ const releases = [...CALM_SCHEMAS.keys()];
 const position = { x: 0, y: 0 };
 import { asContainer, keepEmptied } from './canvas-edits';
 import { applyDrop, planDrop } from '../utils/drag-drop';
+import { dropWorkspaceNode } from './drop-workspace-node';
 
 const node = (id: string, isContainer = false): Node =>
     createPaletteNodeFromDrop({ nodeType: isContainer ? 'system' : 'service', nodeLabel: id, isContainer, position, id });
@@ -63,6 +64,12 @@ describe.each(releases)('canvas output against CALM %s', (release) => {
         ['applies a pattern that leaves a relationship type open', () => instantiateFromPattern({
             properties: { relationships: { prefixItems: [{ properties: { 'unique-id': { const: 'r' } } }] } },
         })],
+        ['inserts a workspace node as a reference stub', () => {
+            const stub = dropWorkspaceNode({ nodes: [{ 'unique-id': 'shop', name: 'Shop', 'node-type': 'system', description: 'Shop' }] }, {
+                uniqueId: 'payments-api', name: 'Payments', nodeType: 'service', description: 'Pay', definingPath: 'payments.architecture.json',
+            });
+            return stub.arch;
+        }],
     ];
 
     it.each(actions)('%s', (_, act) => {

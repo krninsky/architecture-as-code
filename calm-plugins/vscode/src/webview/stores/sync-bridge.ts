@@ -115,6 +115,10 @@ let insertNeighborsCallback: ((hits: unknown[]) => void) | undefined;
 export function setInsertNeighborsCallback(cb: (hits: unknown[]) => void): void {
     insertNeighborsCallback = cb;
 }
+let insertWorkspaceNodeCallback: ((stub: { uniqueId: string; name: string; nodeType: string; description: string; definingPath: string }) => void) | undefined;
+export function setInsertWorkspaceNodeCallback(cb: typeof insertWorkspaceNodeCallback): void {
+    insertWorkspaceNodeCallback = cb;
+}
 export function setDrillResultCallback(cb: DrillResultCallback): void {
     drillResultCallback = cb;
 }
@@ -168,6 +172,9 @@ export function initBridge(): void {
                     break;
                 case 'insertNeighbors':
                     insertNeighborsCallback?.(msg.hits);
+                    break;
+                case 'insertWorkspaceNode':
+                    insertWorkspaceNodeCallback?.(msg.stub);
                     break;
                 case 'extractDiagramResult':
                     extractResultCallback?.(msg);

@@ -79,6 +79,7 @@ export type ExtToWebviewMessage =
     | { type: 'standardNodesLoaded'; nodes: unknown[] }
     | { type: 'packsLoaded'; packs: unknown[] }
     | { type: 'insertNeighbors'; hits: unknown[] }
+    | { type: 'insertWorkspaceNode'; stub: { uniqueId: string; name: string; nodeType: string; description: string; definingPath: string } }
     | { type: 'extractDiagramResult'; ok: boolean; relativePath?: string; error?: string }
     | {
           type: 'drillResult';
