@@ -6,6 +6,7 @@ import type { HubClient } from './hub-client';
 import { isControlRef } from './control-curie';
 import { loadLocalSchemas } from './local-schemas';
 import { loadPatternSchema } from './pattern-schema';
+import { lookupMappedFile, mappingFileFor } from './url-mapping';
 import { resolveRequirement } from './requirement-resolver';
 import { WorkspaceAssetService } from './workspace-asset-service';
 import { namesPattern } from '../../core/calm-schemas';
@@ -315,7 +316,12 @@ export class ValidationDiagnostics implements vscode.Disposable {
         // The document changed or closed while its references loaded.
         if (this.runs.get(key) !== run) return;
 
+        const schemaRef = (architecture as Record<string, unknown>).$schema;
+        const unmapped = typeof schemaRef === 'string' && /^https:\/\//i.test(schemaRef) && namesPattern(schemaRef) && !patternSchema
+            ? [{ severity: 'error' as const, message: `Schema URL is not mapped: ${schemaRef}`, path: '/$schema' }]
+            : [];
         const issues = [
+            ...unmapped,
             ...validateArchitecture(architecture, requirements, { patternSchema, localSchemas }),
             ...inheritedIssues(inherited, requirements),
         ];
@@ -360,6 +366,11 @@ export class ValidationDiagnostics implements vscode.Disposable {
                 baseDir,
                 roots: [...workspaceRoots(), ...(external ? [external] : [])],
                 hub: this.hub,
+                mappedFile: (url) => lookupMappedFile(
+                    url,
+                    mappingFileFor(document.uri.fsPath, workspaceRoots(), undefined),
+                    workspaceRoots(),
+                ),
             }).catch((err) => {
                 this.log(`Cannot load pattern '${ref}': ${String(err)}`);
                 return undefined;

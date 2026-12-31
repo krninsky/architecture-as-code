@@ -43,6 +43,7 @@ vi.stubGlobal('acquireVsCodeApi', () => ({
 }));
 
 const { App } = await import('./App');
+const { useCanvasStore } = await import('./stores/canvas-store');
 
 const node = (id: string, type = 'service', interfaces?: string[]) => ({
     'unique-id': id, 'node-type': type, name: id, description: id,
@@ -106,6 +107,26 @@ afterEach(() => {
     act(() => root.unmount());
     document.body.innerHTML = '';
     vi.useRealTimers();
+    useCanvasStore.getState().setDrawRelationshipTypeId(null);
+});
+
+describe('App: draw the selected relationship type', () => {
+    it('writes connects by default and nests on composed-of', () => {
+        open({ nodes: [node('web'), node('api')], relationships: [] });
+        connect('web', 'api');
+        expect(relationships()[0]['relationship-type'].connects).toBeDefined();
+        expect(JSON.stringify(lastSave())).not.toContain('line-color');
+    });
+
+    it('nests the target when composed-of is selected', () => {
+        open({ nodes: [node('web'), node('api')], relationships: [] });
+        useCanvasStore.getState().setDrawRelationshipTypeId('composed-of');
+        connect('web', 'api');
+        const written = relationships();
+        expect(written).toHaveLength(1);
+        expect(written[0]['relationship-type']['composed-of'].nodes).toEqual(['api']);
+        useCanvasStore.getState().setDrawRelationshipTypeId(null);
+    });
 });
 
 describe('App: change the type of a line', () => {
@@ -249,7 +270,7 @@ describe('App: change the type of a line', () => {
 
 describe('App: review cases', () => {
     const layout = () => run(() =>
-        [...document.querySelectorAll('button')].find((b) => b.textContent!.includes('Layout'))!.click());
+        document.querySelector<HTMLButtonElement>('button[aria-label="Layout left-right"]')!.click());
 
     it('keeps the copied fields after Layout', () => {
         open({ nodes, relationships: [interacts('r', 'user', ['web', 'api'], { 'x-owner': 'me' })] });

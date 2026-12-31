@@ -35,6 +35,7 @@ import { fluxnovaPack } from './definitions/fluxnova.js';
 import { messagingPack } from './definitions/messaging.js';
 import { identityPack } from './definitions/identity.js';
 import { openGrisPack } from './definitions/opengris.js';
+import { archimatePack } from './definitions/archimate.js';
 
 /**
  * Register all built-in packs (core + extension packs).
@@ -51,6 +52,7 @@ export function initAllPacks(): void {
   registerPack(messagingPack);
   registerPack(identityPack);
   registerPack(openGrisPack);
+  registerPack(archimatePack);
 }
 
 export function resetToBundledPacks(): void {

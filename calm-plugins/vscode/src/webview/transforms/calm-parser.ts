@@ -6,7 +6,7 @@ import { MarkerType } from 'reactflow';
 import dagre from '@dagrejs/dagre';
 import type { CalmArchitecture } from './calm-editor-transformer';
 import type { CalmFlow } from '../../core/types';
-import { getDetailNodeVisual, DEFAULT_DETAIL_NODE_VISUAL } from '../canvas/nodes/nodeVisuals';
+import { DEFAULT_DETAIL_NODE_VISUAL } from '../canvas/nodes/nodeVisuals';
 import { fallbackIds, fallbackNodeId, fallbackRelationshipId, interactsLineId } from './fallback-ids';
 import { splitEdgeMetadata } from './edge-metadata';
 import { metadataValue } from './metadata-key';
@@ -27,7 +27,7 @@ function truncate(text: string | undefined, max: number): string | undefined {
 
 const NODE_WIDTH = DEFAULT_DETAIL_NODE_VISUAL.width;
 const NODE_HEIGHT = DEFAULT_DETAIL_NODE_VISUAL.height;
-const GROUP_PADDING = 50;
+export const GROUP_PADDING = 50;
 const CONTAINER_BASE_WIDTH = 500;
 const CONTAINER_BASE_HEIGHT = 350;
 const CONTAINER_CHILD_WIDTH_INCREMENT = 150;
@@ -36,7 +36,7 @@ const CONTAINER_CHILD_HEIGHT_INCREMENT = 120;
 /** Copies above which a node in several containers is drawn in its last container only. */
 const MAX_COPIES = 1000;
 
-interface ConnectsEntry { relId: string; src: string; dst: string; sourceInterfaces?: unknown; destinationInterfaces?: unknown; protocol?: unknown; description?: string; rawDescription?: unknown; controls?: unknown; lineStyle: string; routing: string; sourceHandle?: string; targetHandle?: string; metaDirection?: string; edgeMetadata: Record<string, unknown> | unknown[] }
+interface ConnectsEntry { relId: string; src: string; dst: string; sourceInterfaces?: unknown; destinationInterfaces?: unknown; protocol?: unknown; description?: string; rawDescription?: unknown; controls?: unknown; lineStyle: string; routing: string; sourceHandle?: string; targetHandle?: string; metaDirection?: string; edgeMetadata: Record<string, unknown> | unknown[]; lineColor?: string; textColor?: string; descriptionDisplay?: string }
 
 export function parseCALMData(
     arch: CalmArchitecture,
@@ -204,7 +204,6 @@ export function parseCALMData(
 
         let containerWidth = CONTAINER_BASE_WIDTH;
         let containerHeight = CONTAINER_BASE_HEIGHT;
-        const visual = getDetailNodeVisual(optionalText(n['node-type']) ?? 'system');
         if (isContainer) {
             const desc = descendantCount.get(id) ?? 0;
             containerWidth = CONTAINER_BASE_WIDTH + Math.ceil(Math.sqrt(desc)) * CONTAINER_CHILD_WIDTH_INCREMENT;
@@ -230,21 +229,25 @@ export function parseCALMData(
                 ...(membershipsOf.has(id) ? { memberships: membershipsOf.get(id) } : {}),
                 ...(otherParentsOf.has(id) ? { otherParents: otherParentsOf.get(id) } : {}),
             },
-            ...(parent ? { parentId: parent, extent: 'parent' as const, zIndex: depth } : {}),
+            ...(parent ? { parentId: parent, zIndex: depth } : {}),
+            // Only a container has a size. ReactFlow measures a node with none, and takes one with a size as measured.
             ...(isContainer
                 ? {
                       width: containerWidth,
                       height: containerHeight,
                       style: { width: containerWidth, height: containerHeight },
                   }
-                : {
-                      width: visual.width,
-                      height: visual.height,
-                  }),
+                : {}),
         };
     }
 
     // Build edges from non-containment relationships
+    function optionsDecisions(rt: Record<string, unknown>): Array<{ nodes?: unknown[] }> | undefined {
+        const value = Object.values(rt)[0];
+        if (!Array.isArray(value) || value.length === 0) return undefined;
+        if (!value.every((item) => item && typeof item === 'object' && Array.isArray((item as { nodes?: unknown }).nodes))) return undefined;
+        return value as Array<{ nodes?: unknown[] }>;
+    }
     const connectsList: ConnectsEntry[] = [];
     const relIds = fallbackIds(arch.relationships ?? [], fallbackRelationshipId);
     for (const [index, rel] of (arch.relationships ?? []).entries()) {
@@ -267,14 +270,47 @@ export function parseCALMData(
             if (src && dst) {
                 const protocol = (rel as any).protocol as unknown;
                 const description = optionalText((rel as any).description);
-                const { lineStyle, routing, sourceHandle, targetHandle, direction: metaDirection, edgeMetadata } = splitEdgeMetadata(rel.metadata);
-                connectsList.push({ relId, src, dst, sourceInterfaces: connects.source?.interfaces, destinationInterfaces: connects.destination?.interfaces, protocol, description, rawDescription: (rel as any).description, controls: (rel as any).controls, lineStyle, routing, sourceHandle, targetHandle, metaDirection, edgeMetadata });
+                const { lineStyle, routing, sourceHandle, targetHandle, direction: metaDirection, edgeMetadata, lineColor, textColor, descriptionDisplay } = splitEdgeMetadata(rel.metadata);
+                connectsList.push({ relId, src, dst, sourceInterfaces: connects.source?.interfaces, destinationInterfaces: connects.destination?.interfaces, protocol, description, rawDescription: (rel as any).description, controls: (rel as any).controls, lineStyle, routing, sourceHandle, targetHandle, metaDirection, edgeMetadata, lineColor, textColor, descriptionDisplay });
             }
+        } else if (optionsDecisions(rt)) {
+            const decisions = optionsDecisions(rt)!;
+            const { lineStyle, routing, edgeMetadata, lineColor, textColor, descriptionDisplay } = splitEdgeMetadata(rel.metadata);
+            const description = optionalText((rel as any).description);
+            decisions.forEach((decision, decisionIndex) => {
+                const ids = (decision.nodes ?? []).filter((id): id is string => typeof id === 'string');
+                const [source, ...targets] = ids;
+                if (!source) return;
+                for (const target of targets) {
+                    if (!target) continue;
+                    edges.push({
+                        id: `${relId}__${decisionIndex}__${target}`,
+                        source,
+                        target,
+                        data: {
+                            calmVariant: 'options',
+                            calmRelId: relId,
+                            optionsKey: Object.keys(rt)[0],
+                            decisionIndex,
+                            description,
+                            lineStyle,
+                            routing,
+                            edgeMetadata,
+                            ...(lineColor ? { lineColor } : {}),
+                            ...(textColor ? { textColor } : {}),
+                            ...(descriptionDisplay ? { descriptionDisplay } : {}),
+                        },
+                        type: 'tooltip',
+                        markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15 },
+                        style: { strokeWidth: 1.5 },
+                    });
+                }
+            });
         } else if (interacts) {
             const actor = interacts.actor;
             const protocol = (rel as any).protocol as unknown;
             const description = optionalText((rel as any).description);
-            const { lineStyle, routing, sourceHandle, targetHandle, direction: metaDirection = 'source-to-target', edgeMetadata } = splitEdgeMetadata(rel.metadata);
+            const { lineStyle, routing, sourceHandle, targetHandle, direction: metaDirection = 'source-to-target', edgeMetadata, lineColor, textColor, descriptionDisplay } = splitEdgeMetadata(rel.metadata);
             for (const target of interacts.nodes ?? []) {
                 if (actor && target) {
                     edges.push({
@@ -295,6 +331,9 @@ export function parseCALMData(
                             lineStyle,
                             routing,
                             edgeMetadata,
+                            ...(lineColor ? { lineColor } : {}),
+                            ...(textColor ? { textColor } : {}),
+                            ...(descriptionDisplay ? { descriptionDisplay } : {}),
                         },
                         type: 'tooltip',
                         ...(metaDirection === 'source-to-target' ? { markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15 } } : {}),
@@ -314,7 +353,7 @@ export function parseCALMData(
             if (src && dst) {
                 const protocol = (rel as any).protocol as unknown;
                 const description = optionalText((rel as any).description);
-                const { lineStyle, routing, sourceHandle: srcHandle, targetHandle: tgtHandle, direction: customDirection = 'source-to-target', edgeMetadata } = splitEdgeMetadata(rel.metadata);
+                const { lineStyle, routing, sourceHandle: srcHandle, targetHandle: tgtHandle, direction: customDirection = 'source-to-target', edgeMetadata, lineColor, textColor, descriptionDisplay } = splitEdgeMetadata(rel.metadata);
                 edges.push({
                     id: relId,
                     source: src,
@@ -333,6 +372,9 @@ export function parseCALMData(
                         lineStyle,
                         routing,
                         edgeMetadata,
+                        ...(lineColor ? { lineColor } : {}),
+                        ...(textColor ? { textColor } : {}),
+                        ...(descriptionDisplay ? { descriptionDisplay } : {}),
                     },
                     type: 'tooltip',
                     ...(customDirection === 'source-to-target' ? { markerEnd: { type: MarkerType.ArrowClosed, width: 15, height: 15 } } : {}),
@@ -369,6 +411,9 @@ export function parseCALMData(
                 lineStyle: entry.lineStyle,
                 routing: entry.routing,
                 edgeMetadata: entry.edgeMetadata,
+                ...(entry.lineColor ? { lineColor: entry.lineColor } : {}),
+                ...(entry.textColor ? { textColor: entry.textColor } : {}),
+                ...(entry.descriptionDisplay ? { descriptionDisplay: entry.descriptionDisplay } : {}),
             },
             type: 'tooltip',
             markerEnd,
@@ -419,79 +464,73 @@ function applyDagreLayout(
     }
 }
 
+/**
+ * Lays out from the inside out: the members of a container first, so that it has its size when it is
+ * placed among its own siblings. The size from the number of members is the least that a container has,
+ * as saved positions of members can rely on it.
+ */
 function applyDagreLayoutInner(
     nodes: Node[],
     edges: Edge[],
     direction: 'DOWN' | 'RIGHT' = 'DOWN'
 ): Node[] {
-    const g = new dagre.graphlib.Graph({ compound: true });
-    g.setDefaultEdgeLabel(() => ({}));
-    g.setGraph({
-        rankdir: direction === 'RIGHT' ? 'LR' : 'TB',
-        ranksep: 120,
-        nodesep: 80,
-        edgesep: 40,
-    });
+    // A list, not only a map: a file that opens read-only can give two nodes one ID
+    const copies = nodes.map((n) => ({ ...n }));
+    const placed = new Map(copies.map((n) => [n.id, n]));
+    const childrenOf = new Map<string | undefined, Node[]>();
+    for (const node of copies) childrenOf.set(node.parentId, [...(childrenOf.get(node.parentId) ?? []), node]);
 
-    // Add all nodes to graph
-    for (const node of nodes) {
-        const w = node.width ?? NODE_WIDTH;
-        const h = node.height ?? NODE_HEIGHT;
-        g.setNode(node.id, { width: w, height: h });
-        if (node.parentId) {
-            g.setParent(node.id, node.parentId);
+    /** The member of `parentId` that is or holds the drawing `id`. */
+    const memberWith = (id: string, parentId: string | undefined): string | undefined => {
+        const node = placed.get(id);
+        return !node || node.parentId === parentId ? node?.id : node.parentId && memberWith(node.parentId, parentId);
+    };
+
+    const arrange = (parent: Node | undefined) => {
+        const members = childrenOf.get(parent?.id) ?? [];
+        if (members.length === 0) return;
+        members.forEach(arrange);
+
+        const g = new dagre.graphlib.Graph();
+        g.setDefaultEdgeLabel(() => ({}));
+        g.setGraph({
+            rankdir: direction === 'RIGHT' ? 'LR' : 'TB',
+            ranksep: 120,
+            nodesep: 80,
+            edgesep: 40,
+        });
+        for (const node of members) g.setNode(node.id, { width: node.width ?? NODE_WIDTH, height: node.height ?? NODE_HEIGHT });
+        for (const edge of edges) {
+            const source = memberWith(edge.source, parent?.id);
+            const target = memberWith(edge.target, parent?.id);
+            if (source && target && source !== target) g.setEdge(source, target);
         }
-    }
+        dagre.layout(g);
 
-    // Add edges (only non-containment)
-    for (const edge of edges) {
-        if (g.hasNode(edge.source) && g.hasNode(edge.target)) {
-            g.setEdge(edge.source, edge.target);
+        // Dagre gives centres; ReactFlow takes the top left corner
+        for (const node of members) {
+            const { x, y } = g.node(node.id);
+            node.position = { x: x - (node.width ?? NODE_WIDTH) / 2, y: y - (node.height ?? NODE_HEIGHT) / 2 };
         }
-    }
+        if (!parent) return;
 
-    dagre.layout(g);
-
-    const positioned = nodes.map((node) => {
-        const pos = g.node(node.id);
-        if (!pos) return node;
-
-        const w = node.width ?? NODE_WIDTH;
-        const h = node.height ?? NODE_HEIGHT;
-
-        // Dagre gives center position; ReactFlow uses top-left
-        let x = pos.x - w / 2;
-        let y = pos.y - h / 2;
-
-        // If child of a container, position relative to parent
-        if (node.parentId) {
-            const parentPos = g.node(node.parentId);
-            if (parentPos) {
-                const pw =
-                    nodes.find((n) => n.id === node.parentId)?.width ?? 400;
-                const ph =
-                    nodes.find((n) => n.id === node.parentId)?.height ?? 300;
-                x = pos.x - parentPos.x + pw / 2 - w / 2;
-                y = pos.y - parentPos.y + ph / 2 - h / 2;
-            }
+        const left = Math.min(...members.map((n) => n.position.x));
+        const top = Math.min(...members.map((n) => n.position.y));
+        const right = Math.max(...members.map((n) => n.position.x + (n.width ?? NODE_WIDTH)));
+        const bottom = Math.max(...members.map((n) => n.position.y + (n.height ?? NODE_HEIGHT)));
+        // The title is above the members
+        const width = Math.max(parent.width!, right - left + 2 * GROUP_PADDING);
+        const height = Math.max(parent.height!, bottom - top + 2 * GROUP_PADDING + 30);
+        for (const node of members) {
+            node.position = {
+                x: node.position.x - left + (width - (right - left)) / 2,
+                y: node.position.y - top + 30 + (height - 30 - (bottom - top)) / 2,
+            };
         }
-
-        return { ...node, position: { x, y } };
-    });
-
-    // Clamp children so they stay within parent bounds (with padding)
-    return positioned.map((node) => {
-        if (!node.parentId) return node;
-        const parent = positioned.find((n) => n.id === node.parentId);
-        if (!parent) return node;
-        const pw = parent.width ?? CONTAINER_BASE_WIDTH;
-        const ph = parent.height ?? CONTAINER_BASE_HEIGHT;
-        const nw = node.width ?? NODE_WIDTH;
-        const nh = node.height ?? NODE_HEIGHT;
-        const x = Math.max(GROUP_PADDING, Math.min(node.position.x, pw - nw - GROUP_PADDING));
-        const y = Math.max(GROUP_PADDING + 30, Math.min(node.position.y, ph - nh - GROUP_PADDING));
-        return { ...node, position: { x, y } };
-    });
+        Object.assign(parent, { width, height, style: { ...parent.style, width, height } });
+    };
+    arrange(undefined);
+    return copies;
 }
 
 function applyFallbackLayout(nodes: Node[]): Node[] {

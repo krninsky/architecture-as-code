@@ -197,11 +197,12 @@ The decorator endpoints (`/api/calm/namespaces/{namespace}/decorators`) and the 
 | Rule | When | Status |
 |:-----|:-----|:-------|
 | Size | The decorator JSON is larger than 1 MiB (1,048,576 bytes of UTF-8). The schema check makes all errors before Hub keeps the first 20, so this limit bounds its cost | `413` |
+| Depth | NitriteDB only: a value is more than 100 levels deep. Each part of a dotted key is a level. NitriteDB cannot read back a file with a very deep value | `400` |
 | Field types | `$schema`, `unique-id` or `type` is not a string, or `target`, `target-type` or `applies-to` is not an array of strings. Hub reads these fields, so it checks them also when there is no `$schema`. REST gives one fixed message that does not echo the body. MCP names the field | `400` |
 | Reserved type | The old or new decorator `type` is reserved, and the caller is not one of its writers. Applies to create and update | `403` |
 | Schema check | The decorator `$schema` is one that Hub knows, and the decorator does not match it. The body lists the first 20 errors, each with its `location` (a JSON Pointer). If there are more, `moreErrors` gives how many. MCP gives the same list and "and n more" | `400` |
 | Hub-owned fields | The decorator has a top-level `creationDateTime`, `createdBy`, `updateDateTime`, `updatedBy`, `supersededDateTime`, `supersedes` or `supersededBy`. Hub sets these fields and keeps them beside the decorator | `400` |
-| Keys the store cannot keep | MongoDB: a key has a NUL character. NitriteDB: a key named `_id` has a value that is not a whole number, or a key is empty or has an empty part before or between dots (`.a`, `a..b`). The message tells which rule applies | `400` |
+| Keys the store cannot keep | MongoDB: a key has a NUL character. NitriteDB: a key named `_id` has a value that is not a whole number, or a key is empty or has an empty part before, between or after dots (`.a`, `a..b`, `a.`). The message tells which rule applies | `400` |
 
 Hub knows the calm-schema decorator Standards that it bundles (`deployment`, `kubernetes`, `control-evaluation`) and the base decorator definition (`https://calm.finos.org/release/<version>/meta/decorators.json#/defs/decorator`). Hub accepts a decorator with any other `$schema` without a check. At startup, Hub checks that each `$ref` to `calm.finos.org` in a bundled schema resolves, also a nested one. A schema with a `$ref` that does not resolve stays unknown, and Hub logs a warning.
 

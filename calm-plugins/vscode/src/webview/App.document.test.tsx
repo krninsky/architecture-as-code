@@ -47,7 +47,7 @@ let root: Root;
 const saves = () => posted.filter((m) => m.type === 'canvasChanged');
 const settle = () => act(() => vi.runAllTimers());
 const field = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
-const nameField = () => field<HTMLInputElement>('input[type="text"]:not([placeholder])');
+const nameField = () => field<HTMLInputElement>('input[type="text"]:not([placeholder]):not([aria-label])');
 const fileChanges = (json: string) => act(() => {
     window.dispatchEvent(new MessageEvent('message', { data: { type: 'modelUpdated', json, source: 'text-editor' } }));
 });
@@ -255,7 +255,9 @@ describe('App: the document and the canvas', () => {
         });
         settle();
 
-        expect(saves().map((m) => m.json)).toEqual([text.replace('"name": "A"', '"name": "B"')]);
+        const written = JSON.parse(saves().at(-1)!.json!);
+        expect(written.nodes[0].name).toBe('B');
+        expect(written.$schema).toBe('https://calm.finos.org/release/1.2/meta/calm.json');
     });
 });
 

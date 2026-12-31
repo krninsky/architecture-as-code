@@ -14,13 +14,13 @@ Use VS Code 1.88 or newer and the
    `*.architecture.json` file, the extension starts when you open a JSON file.
 2. Run **CALM: View in CALM Canvas** from the Command Palette, or use the editor
    title, editor context, or Explorer context menu.
-3. You can also use **Ctrl+Shift+K** on Windows/Linux or **Cmd+Shift+K** on macOS,
-   or the **View in CALM Canvas** CodeLens in a model document.
+3. You can also use **Ctrl+Shift+V** on Windows/Linux or **Cmd+Shift+V** on macOS
+   to switch between the canvas and the JSON of the same file, or the **View in CALM Canvas** CodeLens in a model document.
 
-The canvas opens beside the JSON editor. With one editor group, it takes 70% of the width. Its editor group is locked, so that the files you open go to another group. Canvas changes update the editor
+A `*.calm.json`, `*.architecture.json`, or `*.pattern.json` file opens as the canvas in that tab. **JSON** and **Canvas** in the editor title switch the same tab. The window does not split. Canvas changes update the
 document; save it in VS Code to persist those changes to disk. A canvas change
 edits only the parts of the file that it applies to. Changes that you make in the
-editor show in the canvas, also before you save.
+JSON editor show in the canvas, also before you save. Undo is the undo of the file.
 
 ## Features
 
@@ -50,12 +50,15 @@ Feature IDs are build-specific and are not listed in the extension manifest.
   and relationship properties.
 - **Navigation:** pan, zoom, inspect selected elements, and drill into referenced
   standard nodes with breadcrumb navigation.
+- **CALM Workspace:** expand a file in the Side Bar view, right-click a node, and
+  run **Insert on Canvas** to add a reference stub to the active canvas.
 - **Layout:** choose top-to-bottom or left-to-right automatic layout from the
   canvas toolbar.
 - **Schema safety:** the canvas does not make a change that would cause a valid
   document to fail its CALM schema, and says why. It does not block changes to a
   document that already fails.
-- **Containers:** drop a node on another node to make that node a container. While you drag, the node
+- **Containers:** drop a node on another node to make that node a container, and drag a member out to
+  take it out. A container can hold another. While you drag, the node
   under the pointer is outlined, and the cursor shows how the dropped node will join it: a box with an
   arrow for deployed in, a tile of parts for part of (`composed-of`). It takes the type that the
   container's members have. Hold **Shift** to get the other type. An actor is never made a container.

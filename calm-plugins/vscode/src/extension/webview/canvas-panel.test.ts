@@ -19,7 +19,6 @@ describe('CanvasPanel current integration', () => {
         };
         Reflect.apply(Reflect.get(CanvasPanel.prototype, 'sendAssets'), harness, []);
         expect(postMessage).toHaveBeenCalledWith({ type: 'standardNodesLoaded', nodes });
-        expect(postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'buildingBlocksLoaded' }));
     });
 
     it('exports flows through the production pattern save handler', async () => {
@@ -327,42 +326,22 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
         vi.restoreAllMocks();
     });
 
-    it.each([
-        { groups: 1, applied: 1 },
-        { groups: 2, applied: 0 },
-    ])('sizes the columns once when the canvas loads with $groups editor group(s)', ({ groups, applied }) => {
+    it('does not split or lock the editor group when the canvas loads', () => {
         const execute = vi.spyOn(vscode.commands, 'executeCommand');
-        const layouts = () => execute.mock.calls.filter(([command]) => command === 'vscode.setEditorLayout');
-        vi.spyOn(vscode.window.tabGroups, 'all', 'get').mockReturnValue(
-            Array.from({ length: groups }, () => ({ tabs: [] })) as unknown as typeof vscode.window.tabGroups.all,
-        );
         panel.reveal(docs.get(parentPath)! as unknown as vscode.TextDocument);
-        expect(layouts()).toHaveLength(0);
-
         messageHandler!({ type: 'ready' });
-        messageHandler!({ type: 'ready' });
-
-        expect(layouts()).toHaveLength(applied);
+        expect(execute.mock.calls.filter(([command]) => command === 'vscode.setEditorLayout')).toHaveLength(0);
+        expect(execute.mock.calls.filter(([command]) => command === 'workbench.action.lockEditorGroup')).toHaveLength(0);
     });
 
-    it.each([
-        { tabs: 1, locks: 1 },
-        { tabs: 2, locks: 0 },
-    ])('locks the canvas group only when the canvas is alone in it ($tabs tabs)', async ({ tabs, locks }) => {
-        const execute = vi.spyOn(vscode.commands, 'executeCommand');
-        const webviewPanel = vscode.window.createWebviewPanel('calmCanvas', '', vscode.ViewColumn.One) as vscode.WebviewPanel;
-        vscode.window.createWebviewPanel = () => Object.assign(webviewPanel, { active: true });
-        vi.spyOn(vscode.window.tabGroups, 'activeTabGroup', 'get').mockReturnValue(
-            { tabs: Array.from({ length: tabs }) } as unknown as vscode.TabGroup,
-        );
+    it('tells the user when an action of the canvas fails (#4337)', async () => {
+        const error = vi.spyOn(vscode.window, 'showErrorMessage');
         panel.reveal(docs.get(parentPath)! as unknown as vscode.TextDocument);
+        vi.spyOn(vscode.commands, 'executeCommand').mockRejectedValue(new Error('EROFS: read-only file system'));
 
-        messageHandler!({ type: 'ready' });
-        messageHandler!({ type: 'ready' });
+        messageHandler!({ type: 'requestImportBundle' });
 
-        await vi.waitFor(() => expect(
-            execute.mock.calls.filter(([command]) => command === 'workbench.action.lockEditorGroup'),
-        ).toHaveLength(locks));
+        await vi.waitFor(() => expect(error).toHaveBeenCalledWith('CALM Canvas: EROFS: read-only file system'));
     });
 
     it('names the panel after the file that it shows', async () => {
@@ -370,11 +349,34 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
         vscode.window.createWebviewPanel = () => webviewPanel;
         panel.reveal(docs.get(parentPath)! as unknown as vscode.TextDocument);
 
+        const execute = vi.spyOn(vscode.commands, 'executeCommand').mockResolvedValue(undefined);
         messageHandler!({ type: 'drillInto', label: 'CALM Hub API', path: 'calm-hub-detail.architecture.json', calmType: 'service' });
-        await vi.waitFor(() => expect(webviewPanel.title).toBe(`CALM Canvas — ${path.basename(childPath)}`));
+        await vi.waitFor(() => expect(execute).toHaveBeenCalledWith('vscode.openWith', expect.anything(), 'calm.canvas'));
+        expect(webviewPanel.title).toBe(`CALM Canvas — ${path.basename(parentPath)}`);
+    });
 
-        messageHandler!({ type: 'drillUp', index: 0 });
-        await vi.waitFor(() => expect(webviewPanel.title).toBe(`CALM Canvas — ${path.basename(parentPath)}`));
+    it('drills a mapped https detailed-architecture without a network request', async () => {
+        const root = fs.realpathSync(tmpDir);
+        const mapped = path.join(root, 'models', 'payments.architecture.json');
+        fs.mkdirSync(path.dirname(mapped), { recursive: true });
+        fs.writeFileSync(mapped, JSON.stringify({ nodes: [], relationships: [] }));
+        fs.writeFileSync(path.join(root, 'url-mapping.json'), JSON.stringify({
+            'https://example.com/arch/payments.json': 'models/payments.architecture.json',
+        }));
+        const fetched = vi.fn();
+        vi.stubGlobal('fetch', fetched);
+        panel.reveal(docs.get(parentPath)! as unknown as vscode.TextDocument);
+        const execute = vi.spyOn(vscode.commands, 'executeCommand').mockResolvedValue(undefined);
+        messageHandler!({
+            type: 'drillInto',
+            label: 'Payments',
+            path: 'https://example.com/arch/payments.json',
+            calmType: 'system',
+        });
+        await vi.waitFor(() => {
+            expect(execute).toHaveBeenCalledWith('vscode.openWith', expect.objectContaining({ fsPath: mapped }), 'calm.canvas');
+        });
+        expect(fetched).not.toHaveBeenCalled();
     });
 
     it('opens the child detailed-architecture in the editor and applies subsequent canvas edits to the child, not the parent', async () => {
@@ -388,41 +390,14 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
             calmType: 'service',
         });
 
+        const execute = vi.spyOn(vscode.commands, 'executeCommand').mockResolvedValue(undefined);
         await vi.waitFor(() => {
-            expect(
-                postedMessages.some((m) => m.type === 'drillResult')
-            ).toBe(true);
+            expect(execute).toHaveBeenCalledWith('vscode.openWith', expect.objectContaining({ fsPath: childPath }), 'calm.canvas');
         });
 
-        expect(shownDocs).toEqual([
-            { uri: childPath, column: vscode.ViewColumn.One },
-        ]);
-
-        const drillMsg = postedMessages.find((m) => m.type === 'drillResult');
-        expect(drillMsg).toEqual({
-            type: 'drillResult',
-            json: childContent,
-            label: 'CALM Hub API',
-            filePath: childPath,
-            readonly: false,
-        });
-
-        // Simulate ReactFlow layout/canvasChanged emission while viewing the child architecture
-        const updatedChildJson = JSON.stringify({
-            ...JSON.parse(childContent),
-            metadata: { _layout: { 'calm-hub-resources': { x: 10, y: 20 } } },
-        });
-        messageHandler!({
-            type: 'canvasChanged',
-            json: updatedChildJson,
-            base: childContent,
-        });
-
-        expect(appliedEdits).toEqual([
-            { uri: childPath, newText: updatedChildJson },
-        ]);
+        expect(postedMessages.some((m) => m.type === 'drillResult')).toBe(false);
         expect(docs.get(parentPath)!.getText()).toBe(parentContent);
-        expect(docs.get(childPath)!.getText()).toBe(updatedChildJson);
+        expect(docs.get(childPath)!.getText()).toBe(childContent);
     });
 
     it('restores the parent document in the editor and canvas when drilling back up to Root', async () => {
@@ -436,12 +411,14 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
             calmType: 'service',
         });
 
+        const execute = vi.spyOn(vscode.commands, 'executeCommand').mockResolvedValue(undefined);
         await vi.waitFor(() => {
-            expect(postedMessages.some((m) => m.type === 'drillResult')).toBe(true);
+            expect(execute).toHaveBeenCalledWith('vscode.openWith', expect.objectContaining({ fsPath: childPath }), 'calm.canvas');
         });
 
         postedMessages.length = 0;
         shownDocs.length = 0;
+        execute.mockClear();
 
         messageHandler!({
             type: 'drillUp',
@@ -449,17 +426,11 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
         });
 
         await vi.waitFor(() => {
-            expect(postedMessages.some((m) => m.type === 'modelUpdated')).toBe(true);
+            expect(execute).toHaveBeenCalledWith('vscode.openWith', expect.objectContaining({ fsPath: parentPath }), 'calm.canvas');
         });
 
-        expect(shownDocs).toEqual([
-            { uri: parentPath, column: vscode.ViewColumn.One },
-        ]);
-        expect(postedMessages).toContainEqual({
-            type: 'modelUpdated',
-            json: parentContent,
-            source: 'file',
-        });
+        expect(shownDocs).toEqual([]);
+        expect(docs.get(parentPath)!.getText()).toBe(parentContent);
 
         // Edits after drilling back to Root apply to the parent document
         const updatedParentJson = JSON.stringify({
@@ -536,27 +507,13 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
             calmType: 'standard-node:std-svc',
         });
 
+        const execute = vi.spyOn(vscode.commands, 'executeCommand').mockResolvedValue(undefined);
         await vi.waitFor(() => {
-            expect(postedMessages.some((m) => m.type === 'drillResult')).toBe(true);
+            expect(execute).toHaveBeenCalledWith('vscode.openWith', expect.objectContaining({ fsPath: standardNodePath }), 'calm.canvas');
         });
 
         expect(shownDocs).toEqual([]);
-        const drillMsg = postedMessages.find((m) => m.type === 'drillResult');
-        expect(drillMsg).toEqual({
-            type: 'drillResult',
-            json: standardNodeContent,
-            label: 'Standard Service',
-            filePath: standardNodePath,
-            readonly: true,
-        });
-
-        messageHandler!({
-            type: 'canvasChanged',
-            json: standardNodeContent,
-            base: parentContent,
-        });
-
-        expect(appliedEdits).toEqual([]);
+        expect(postedMessages.some((m) => m.type === 'drillResult')).toBe(false);
         expect(docs.get(parentPath)!.getText()).toBe(parentContent);
 
         // Saving the parent document while viewing a read-only standard node does not overwrite the canvas view
@@ -565,7 +522,7 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
             listener({ uri: vscode.Uri.file(parentPath) });
         }
         await new Promise((r) => setTimeout(r, 10));
-        expect(postedMessages.some((m) => m.type === 'modelUpdated')).toBe(false);
+        expect(docs.get(parentPath)!.getText()).toBe(parentContent);
     });
 
     it('reuses the root editor viewColumn when drilling in and back up', async () => {
@@ -581,13 +538,12 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
             path: 'calm-hub-detail.architecture.json',
             calmType: 'service',
         });
+        const execute = vi.spyOn(vscode.commands, 'executeCommand').mockResolvedValue(undefined);
         await vi.waitFor(() => {
-            expect(postedMessages.some((m) => m.type === 'drillResult')).toBe(true);
+            expect(execute).toHaveBeenCalledWith('vscode.openWith', expect.objectContaining({ fsPath: childPath }), 'calm.canvas');
         });
 
-        expect(shownDocs).toEqual([
-            { uri: childPath, column: vscode.ViewColumn.Two },
-        ]);
+        expect(shownDocs).toEqual([]);
 
         // Simulate user moving the child editor tab to ViewColumn.One before drilling back up
         vscode.window.visibleTextEditors = [
@@ -601,12 +557,10 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
             index: 0,
         });
         await vi.waitFor(() => {
-            expect(postedMessages.some((m) => m.type === 'modelUpdated')).toBe(true);
+            expect(execute).toHaveBeenCalledWith('vscode.openWith', expect.objectContaining({ fsPath: parentPath }), 'calm.canvas');
         });
 
-        expect(shownDocs).toEqual([
-            { uri: parentPath, column: vscode.ViewColumn.One },
-        ]);
+        expect(shownDocs).toEqual([]);
     });
 
     it('restores an intermediate detailed-architecture when drilling up to level > 0, and falls back to root if missing', async () => {
@@ -620,8 +574,9 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
             path: 'calm-hub-detail.architecture.json',
             calmType: 'service',
         });
+        const execute = vi.spyOn(vscode.commands, 'executeCommand').mockResolvedValue(undefined);
         await vi.waitFor(() => {
-            expect(postedMessages.some((m) => m.type === 'drillResult')).toBe(true);
+            expect(execute).toHaveBeenCalledWith('vscode.openWith', expect.objectContaining({ fsPath: childPath }), 'calm.canvas');
         });
 
         postedMessages.length = 0;
@@ -632,7 +587,7 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
             calmType: 'standard-node:std-svc',
         });
         await vi.waitFor(() => {
-            expect(postedMessages.some((m) => m.type === 'drillResult')).toBe(true);
+            expect(execute).toHaveBeenCalledWith('vscode.openWith', expect.objectContaining({ fsPath: standardNodePath }), 'calm.canvas');
         });
 
         postedMessages.length = 0;
@@ -646,17 +601,10 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
             readonly: false,
         });
         await vi.waitFor(() => {
-            expect(postedMessages.some((m) => m.type === 'modelUpdated')).toBe(true);
+            expect(execute).toHaveBeenCalledWith('vscode.openWith', expect.objectContaining({ fsPath: childPath }), 'calm.canvas');
         });
 
-        expect(shownDocs).toEqual([
-            { uri: childPath, column: vscode.ViewColumn.One },
-        ]);
-        expect(postedMessages).toContainEqual({
-            type: 'modelUpdated',
-            json: childContent,
-            source: 'file',
-        });
+        expect(shownDocs).toEqual([]);
 
         // If drillUp to an unreadable file fails, it falls back to rootDocument
         postedMessages.length = 0;
@@ -668,17 +616,11 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
             readonly: false,
         });
         await vi.waitFor(() => {
-            expect(postedMessages.some((m) => m.type === 'modelUpdated')).toBe(true);
+            expect(execute).toHaveBeenCalledWith('vscode.openWith', expect.anything(), 'calm.canvas');
         });
 
-        expect(shownDocs).toEqual([
-            { uri: parentPath, column: vscode.ViewColumn.One },
-        ]);
-        expect(postedMessages).toContainEqual({
-            type: 'modelUpdated',
-            json: parentContent,
-            source: 'file',
-        });
+        expect(shownDocs).toEqual([]);
+        expect(docs.get(parentPath)!.getText()).toBe(parentContent);
     });
 
     describe('Hub string resource ids', () => {
@@ -941,6 +883,72 @@ describe('CanvasPanel detailed-architecture navigation (#3654)', () => {
                 'finos', 'standards', 'api', 'shared-sha', undefined
             );
         });
+    });
+});
+
+describe('CanvasPanel ADR and extract', () => {
+    let dir: string;
+    let panel: CanvasPanel;
+    let posted: ExtToWebviewMessage[];
+    let handler: ((msg: WebviewToExtMessage) => void) | undefined;
+
+    beforeEach(() => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), 'panel-adr-'));
+        fs.writeFileSync(path.join(dir, 'arch.architecture.json'), JSON.stringify({ nodes: [{ 'unique-id': 'platform', name: 'Platform', 'node-type': 'system', description: 'p' }], relationships: [], adrs: ['docs/adr-001.md'] }));
+        fs.mkdirSync(path.join(dir, 'docs'));
+        fs.writeFileSync(path.join(dir, 'docs', 'adr-001.md'), '# ADR');
+        posted = [];
+        handler = undefined;
+        vscode.workspace.workspaceFolders = [{ uri: vscode.Uri.file(dir) }] as vscode.WorkspaceFolder[];
+        vscode.workspace.fs.stat = async (uri: vscode.Uri) => {
+            if (!fs.existsSync(uri.fsPath)) throw new Error('ENOENT');
+            return { type: 1, ctime: 0, mtime: 0, size: 1 };
+        };
+        vscode.workspace.fs.writeFile = async (uri: vscode.Uri, content: Uint8Array) => { fs.writeFileSync(uri.fsPath, Buffer.from(content)); };
+        (vscode.window as unknown as { createWebviewPanel: unknown }).createWebviewPanel = () => ({
+            webview: {
+                html: '', cspSource: 'vscode-webview:', asWebviewUri: (uri: vscode.Uri) => uri,
+                postMessage: async (msg: ExtToWebviewMessage) => { posted.push(msg); return true; },
+                onDidReceiveMessage: (cb: (msg: WebviewToExtMessage) => void) => { handler = cb; return { dispose: () => {} }; },
+            },
+            reveal: () => {}, onDidDispose: () => ({ dispose: () => {} }), dispose: () => {},
+        });
+        panel = new CanvasPanel({ subscriptions: [], extensionUri: vscode.Uri.file('/tmp/ext') } as unknown as vscode.ExtensionContext, vscode.window.createOutputChannel('test'));
+        const doc = {
+            uri: vscode.Uri.file(path.join(dir, 'arch.architecture.json')),
+            getText: () => fs.readFileSync(path.join(dir, 'arch.architecture.json'), 'utf8'),
+            positionAt: (offset: number) => offset,
+        };
+        panel.reveal(doc as unknown as vscode.TextDocument);
+    });
+
+    afterEach(() => {
+        panel.dispose();
+        fs.rmSync(dir, { recursive: true, force: true });
+        vi.restoreAllMocks();
+    });
+
+    it('switches the same tab to JSON', async () => {
+        const execute = vi.spyOn(vscode.commands, 'executeCommand').mockResolvedValue(undefined);
+        handler!({ type: 'showJson' });
+        await vi.waitFor(() => expect(execute).toHaveBeenCalledWith('calm.showJson'));
+    });
+
+    it('opens a local Markdown ADR in the Markdown editor', async () => {
+        const execute = vi.spyOn(vscode.commands, 'executeCommand').mockResolvedValue(undefined);
+        handler!({ type: 'openAdr', ref: 'docs/adr-001.md' });
+        await vi.waitFor(() => expect(execute).toHaveBeenCalledWith('vscode.openWith', expect.objectContaining({ fsPath: path.join(dir, 'docs', 'adr-001.md') }), 'vscode.markdown.preview.editor'));
+        expect(execute.mock.calls.some(([command]) => command === 'markdown.showPreviewToSide')).toBe(false);
+    });
+
+    it('does not create the extract file until the parent edit is accepted', async () => {
+        const target = path.join(dir, 'platform.architecture.json');
+        vscode.window.showSaveDialog = async () => vscode.Uri.file(target);
+        handler!({ type: 'requestExtractDiagram', rootId: 'platform', document: fs.readFileSync(path.join(dir, 'arch.architecture.json'), 'utf8') });
+        await vi.waitFor(() => expect(posted.some((m) => m.type === 'extractDiagramResult')).toBe(true));
+        expect(fs.existsSync(target)).toBe(false);
+        handler!({ type: 'writeExtractFile' });
+        await vi.waitFor(() => expect(fs.existsSync(target)).toBe(true));
     });
 });
 

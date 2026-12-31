@@ -1,3 +1,4 @@
+import { DEFAULT_DETAIL_NODE_VISUAL } from '../canvas/nodes/nodeVisuals';
 import { fileValue } from './value-text';
 import { idPart } from './fallback-ids';
 import { idsIn } from '../../core/ids';
@@ -7,7 +8,7 @@ import { joinEdgeMetadata } from './edge-metadata';
 import { metadataValue, withMetadataKey } from './metadata-key';
 import { calmIdOf, occupiedContainerIds, pathOf } from './node-instances';
 import type { ConnectsEnd } from './relationship-type';
-import { parseCALMData } from './calm-parser';
+import { parseCALMData, GROUP_PADDING } from './calm-parser';
 import { typeOfMembers } from './containment-membership';
 import { stripValidationMetadata, type ControlEntry } from '../panels/control-metadata';
 
@@ -72,10 +73,11 @@ export function buildLayoutMap(nodes: Node[]): LayoutMap {
 export function applyLayoutFromMetadata(nodes: Node[], metadata: unknown): Node[] {
     const layoutData = metadataValue(metadata, '_layout') as LayoutMap | undefined;
     if (!layoutData) return nodes;
-    return nodes.map((n) => {
-        const entry = layoutData[n.id];
-        // The entry comes from the file, so it can hold anything
-        if (!Number.isFinite(entry?.x) || !Number.isFinite(entry?.y)) return n;
+    // The entry comes from the file, so it can hold anything
+    const isPlaced = (n: Node) => Number.isFinite(layoutData[n.id]?.x) && Number.isFinite(layoutData[n.id]?.y);
+    const applied = nodes.map((n) => {
+        if (!isPlaced(n)) return n;
+        const entry = layoutData[n.id]!;
         const shouldApplySize = typeof entry.w === 'number' && typeof entry.h === 'number';
         return {
             ...n,
@@ -83,6 +85,34 @@ export function applyLayoutFromMetadata(nodes: Node[], metadata: unknown): Node[
             ...(shouldApplySize ? { width: entry.w, height: entry.h, style: { ...n.style, width: entry.w, height: entry.h } } : {}),
         };
     });
+    return placeNewMembers(applied, isPlaced);
+}
+
+/**
+ * A container that the file gives a size, or positions of members, can have a member with no position, such
+ * as one added in the text editor. Those go below the others, and the container grows to hold them.
+ */
+function placeNewMembers(nodes: Node[], isPlaced: (node: Node) => boolean): Node[] {
+    const result = nodes.map((n) => ({ ...n }));
+    // Inner containers first: each is after the one that holds it
+    for (const container of [...result].reverse()) {
+        const members = result.filter((n) => n.parentId === container.id);
+        const placed = members.filter(isPlaced);
+        const added = members.filter((n) => !isPlaced(n));
+        if (added.length === 0 || (placed.length === 0 && !isPlaced(container))) continue;
+        const top = placed.length
+            ? Math.max(...placed.map((n) => n.position.y + (n.height ?? DEFAULT_DETAIL_NODE_VISUAL.height))) + 40
+            : GROUP_PADDING + 30;
+        let right = GROUP_PADDING - 40;
+        for (const node of added) {
+            node.position = { x: right + 40, y: top };
+            right = node.position.x + (node.width ?? DEFAULT_DETAIL_NODE_VISUAL.width);
+        }
+        const width = Math.max(container.width ?? 0, right + GROUP_PADDING);
+        const height = Math.max(container.height ?? 0, top + Math.max(...added.map((n) => n.height ?? DEFAULT_DETAIL_NODE_VISUAL.height)) + GROUP_PADDING);
+        Object.assign(container, { width, height, style: { ...container.style, width, height } });
+    }
+    return result;
 }
 
 export function flowToCalm(
@@ -244,15 +274,55 @@ export function flowToCalm(
         const [{ nodes: members }] = Object.values(rel['relationship-type'] as Record<string, { nodes: string[] }>);
         if (members.length > 0) calmRelationships.push(rel);
     }
+    const merged: Record<string, unknown>[] = [];
+    const seen = new Map<string, Record<string, unknown>>();
+    for (const rel of calmRelationships) {
+        const rt = rel['relationship-type'] as Record<string, { container?: string; nodes?: string[] }> | undefined;
+        const variant = rt?.['composed-of'] ? 'composed-of' : rt?.['deployed-in'] ? 'deployed-in' : undefined;
+        const body = variant ? rt![variant] : undefined;
+        if (!variant || !body?.container) {
+            merged.push(rel);
+            continue;
+        }
+        const key = `${body.container}:${variant}`;
+        const first = seen.get(key);
+        const original = (lastParsedArch?.relationships ?? []).filter((item) => {
+            const type = item['relationship-type'] as Record<string, { container?: string }> | undefined;
+            return type?.[variant]?.container === body.container;
+        });
+        const before = new Set(original.flatMap((item) => ((item['relationship-type'] as Record<string, { nodes?: string[] }>)[variant]?.nodes ?? [])));
+        const now = new Set(membersOf.get(body.container) ?? []);
+        const changed = before.size !== now.size || [...now].some((id) => !before.has(id));
+        if (!first || !changed) {
+            if (!first) seen.set(key, rel);
+            merged.push(rel);
+            continue;
+        }
+        const firstBody = (first['relationship-type'] as Record<string, { nodes: string[] }>)[variant]!;
+        firstBody.nodes = [...new Set([...firstBody.nodes, ...(body.nodes ?? [])])];
+    }
+    calmRelationships.splice(0, calmRelationships.length, ...merged);
 
     // Build edge relationships — group interacts edges by calmRelId
     const interactsGroups = new Map<string, { actor: string; targets: string[]; data: Record<string, unknown>; edge: Edge }>();
+    const optionsGroups = new Map<string, { key: string; decisions: Map<number, string[]>; data: Record<string, unknown>; edge: Edge }>();
 
     for (const edge of edges) {
         const data = (edge.data ?? {}) as Record<string, unknown>;
         const variant = (data.calmVariant as string) ?? 'connects';
         if (variant === 'deployed-in' || variant === 'composed-of') continue;
         const relId = (data.calmRelId as string) ?? edge.id;
+
+        if (variant === 'options') {
+            const key = (data.optionsKey as string) || 'options';
+            const existing = optionsGroups.get(relId) ?? { key, decisions: new Map<number, string[]>(), data, edge };
+            const index = typeof data.decisionIndex === 'number' ? data.decisionIndex : 0;
+            const nodes = existing.decisions.get(index) ?? [toCalmId(edge.source)];
+            if (!nodes.includes(toCalmId(edge.target))) nodes.push(toCalmId(edge.target));
+            existing.decisions.set(index, nodes);
+            optionsGroups.set(relId, existing);
+            continue;
+        }
 
         if (variant === 'interacts') {
             const existing = interactsGroups.get(relId);
@@ -290,6 +360,25 @@ export function flowToCalm(
             description: fileValue(data, 'description') || undefined,
             controls: data.controls || undefined,
             metadata: buildEdgeMetadata(data, original, group.edge),
+        }));
+    }
+
+    for (const [relId, group] of optionsGroups) {
+        const original = originalRels.get(relId);
+        const originalDecisions = Array.isArray(Object.values((original?.['relationship-type'] as object) ?? {})[0])
+            ? Object.values(original!['relationship-type'] as Record<string, Array<Record<string, unknown>>>)[0]!
+            : [];
+        const decisions = [...group.decisions.entries()].sort(([a], [b]) => a - b).map(([index, nodes]) => ({
+            description: '',
+            relationships: [],
+            ...(originalDecisions[index] ?? {}),
+            nodes,
+        }));
+        calmRelationships.push(applyCanvasFields(original, {
+            'unique-id': relId,
+            'relationship-type': { [group.key]: decisions },
+            description: fileValue(group.data, 'description') || undefined,
+            metadata: buildEdgeMetadata(group.data, original, group.edge),
         }));
     }
 
@@ -372,14 +461,26 @@ function buildEdgeMetadata(
     original: Record<string, unknown> | undefined,
     edge?: Edge,
 ): Record<string, unknown> | unknown[] | undefined {
-    return joinEdgeMetadata({
+    const joined = joinEdgeMetadata({
         lineStyle: data.lineStyle as string | undefined,
         routing: data.routing as string | undefined,
         direction: data.direction as string | undefined,
         sourceHandle: edge?.sourceHandle ?? undefined,
         targetHandle: edge?.targetHandle ?? undefined,
         edgeMetadata: data.edgeMetadata as Record<string, unknown> | unknown[] | undefined,
+        lineColor: data.lineColor as string | undefined,
+        textColor: data.textColor as string | undefined,
+        descriptionDisplay: data.descriptionDisplay as string | undefined,
     }, original?.metadata);
+    const packId = data.packId as string | undefined;
+    const packRelationship = data.packRelationship as string | undefined;
+    if (!packId || !packRelationship) return joined;
+    if (Array.isArray(joined)) {
+        const [first, ...rest] = joined;
+        const head = first && typeof first === 'object' && !Array.isArray(first) ? first as Record<string, unknown> : {};
+        return [{ ...head, [packId]: { relationship: packRelationship } }, ...rest];
+    }
+    return { ...(joined ?? {}), [packId]: { relationship: packRelationship } };
 }
 
 function buildRelationshipType(
@@ -415,6 +516,8 @@ function isDrawnOnCanvas(rel: Record<string, unknown>): boolean {
     const rt = rel['relationship-type'] as Record<string, unknown> | undefined;
     if (!rt) return false;
     if (rt['deployed-in'] || rt['composed-of']) return true;
+    const optionsBody = Object.values(rt)[0];
+    if (Array.isArray(optionsBody) && optionsBody.some((item) => item && typeof item === 'object' && Array.isArray((item as { nodes?: unknown }).nodes))) return true;
     const interacts = rt.interacts as { actor?: string; nodes?: string[] } | undefined;
     if (!rt.connects && interacts) return !!interacts.actor && (interacts.nodes ?? []).some(Boolean);
     const variantKey = rt.connects ? 'connects' : Object.keys(rt)[0];

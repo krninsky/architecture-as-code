@@ -13,6 +13,8 @@ export interface PatternSources {
     /** Folders besides `baseDir` that a pattern file can be in. */
     roots: string[];
     hub?: HubClient;
+    /** A workspace file for a mapped https URL. A miss must not fetch. */
+    mappedFile?: (url: string) => string | null;
 }
 
 /**
@@ -41,7 +43,9 @@ function loadPattern(ref: string, sources: PatternSources): Promise<unknown> {
     const hubUrl = hub?.getBaseUrl();
     if (hub && hubUrl && url.href.startsWith(`${hubUrl}/`)) return hub.getDocument(url.href.slice(hubUrl.length));
     if (url.protocol === 'https:' && url.host === PUBLIC_HOST) return loadPublic(url);
-    throw new Error(`'${ref}' is not on the configured CALM Hub or https://${PUBLIC_HOST}`);
+    const mapped = sources.mappedFile?.(ref);
+    if (mapped) return Promise.resolve(JSON.parse(fs.readFileSync(mapped, 'utf8')));
+    throw new Error(`'${ref}' is not mapped and is not on the configured CALM Hub or https://${PUBLIC_HOST}`);
 }
 
 async function loadPublic(url: URL): Promise<unknown> {

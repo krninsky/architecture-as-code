@@ -4,6 +4,7 @@ import { isStandardNode, getNodeStyleOverride } from '../../utils/standard-node-
 import { theme, blockBorder, readableTextOn } from '../theme-colors';
 import { ValidationBadge } from './ValidationBadge';
 import { NodeHandles } from './NodeHandles';
+import { ReferenceMark } from './ReferenceMark';
 
 export function GenericNode({ id, data, selected }: NodeProps) {
     // Only a size that the user set makes a node small. The measured size would hide the label of a node that
@@ -17,6 +18,7 @@ export function GenericNode({ id, data, selected }: NodeProps) {
     return (
         <>
             <NodeHandles />
+            <ReferenceMark details={(data as { details?: unknown }).details} />
 
             <NodeResizer isVisible={selected} minWidth={40} minHeight={40} lineStyle={{ borderColor: theme.focus }} />
             <div style={{

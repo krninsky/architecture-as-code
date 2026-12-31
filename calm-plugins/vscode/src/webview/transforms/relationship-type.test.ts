@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Edge, Node } from 'reactflow';
-import { changeType, combineCandidates, isDecisionTarget, labelOf, newRelationshipId, repointFlows } from './relationship-type';
+import { changeType, combineCandidates, decisionNaming, labelOf, newRelationshipId, relationshipTypeChoices, replaceTypeBoundMetadata, repointFlows } from './relationship-type';
 
 const node = (id: string, data: Record<string, unknown> = {}): Node => ({ id, position: { x: 0, y: 0 }, data });
 const edge = (id: string, source: string, target: string, data: Record<string, unknown>): Edge =>
@@ -12,6 +12,45 @@ describe('newRelationshipId', () => {
         const next = newRelationshipId([edge(first, 'a', 'b', {})], '');
         expect(next).not.toBe(first);
         expect(next).toMatch(/^[0-9a-z-]+$/);
+    });
+
+    it('names a new line from its ends and type', () => {
+        expect(newRelationshipId([], '', { source: 'payments-api', type: 'connects', target: 'ledger' }))
+            .toBe('payments-api-connects-ledger');
+        expect(newRelationshipId([], '"payments-api-connects-ledger"', { source: 'payments-api', type: 'connects', target: 'ledger' }))
+            .toBe('payments-api-connects-ledger-2');
+    });
+});
+
+describe('relationshipTypeChoices', () => {
+    it('lists core types, pack types, and an unknown stored key', () => {
+        const choices = relationshipTypeChoices(
+            [{ id: 'archimate', relationships: [{ typeId: 'archimate:flow', label: 'Flow', calmCoreVariant: 'connects' }] }],
+            'bespoke',
+        );
+        expect(choices.map((choice) => choice.id)).toEqual([
+            'connects', 'interacts', 'composed-of', 'deployed-in', 'options', 'archimate:flow', 'bespoke',
+        ]);
+    });
+});
+
+describe('replaceTypeBoundMetadata', () => {
+    it('keeps a user color and drops a color that matched the old pack default', () => {
+        const kept = replaceTypeBoundMetadata(
+            { calmVariant: 'connects', lineColor: '#111111', description: 'keep' },
+            { packId: 'next', relationship: 'next:flow' },
+            { lineColor: '#a9e22c' },
+        );
+        expect(kept.lineColor).toBe('#111111');
+        expect(kept.description).toBe('keep');
+        expect(kept.packRelationship).toBe('next:flow');
+        const dropped = replaceTypeBoundMetadata(
+            { calmVariant: 'composed-of', lineColor: '#a9e22c', protocol: 'HTTPS' },
+            {},
+            { lineColor: '#a9e22c' },
+        );
+        expect(dropped.lineColor).toBeUndefined();
+        expect(dropped.protocol).toBeUndefined();
     });
 });
 
@@ -46,9 +85,9 @@ describe('values from a malformed file', () => {
     });
 
     it('finds a decision that names a relationship, and nothing in other text', () => {
-        const options = { relationships: [{ 'relationship-type': { options: [null, { relationships: ['r'] }] } }] };
-        expect(isDecisionTarget(JSON.stringify(options), 'r')).toBe(true);
-        expect(isDecisionTarget(JSON.stringify(options), 'other')).toBe(false);
-        expect(isDecisionTarget('not json', 'r')).toBe(false);
+        const options = { relationships: [{ 'unique-id': 'o', 'relationship-type': { options: [null, { relationships: ['r'] }] } }] };
+        expect(decisionNaming(JSON.stringify(options), 'r')).toBe('o');
+        expect(decisionNaming(JSON.stringify(options), 'other')).toBeUndefined();
+        expect(decisionNaming('not json', 'r')).toBeUndefined();
     });
 });

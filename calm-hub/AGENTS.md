@@ -275,7 +275,7 @@ There are **four auth modes**, each selected by a separate property file:
 - **Never use in production**; activate with `-Dquarkus.profile=no-auth`
 - With auth off, in every profile, `HostHeaderFilter` refuses a request with 403 unless its `Host` is `localhost`, an IP
   address, the host of `calm.hub.base-url` or a name in `calm.hub.allowed-hosts` (DNS rebinding). It is a Vert.x filter, so
-  it covers `/mcp`, the UI and Swagger UI too. `hub.calm.finos.org` has auth off and takes each image from `main`: it
+  it covers `/mcp`, the UI and Swagger UI too. `hub.calm.finos.org` has auth off and takes the image of each release: it
   works because the read-only images set `CALM_HUB_BASE_URL` to that name
 - When Hub listens only on localhost (the default in dev mode), `quarkus.http.host-validation` runs first and returns 400 for
   every other name and address, also for one in `calm.hub.allowed-hosts`
@@ -450,7 +450,8 @@ All four workflows:
 
 **Native workflows** (`-native.yml`) use a per-architecture build matrix (`ubuntu-latest` for `amd64`, `ubuntu-24.04-arm` for `arm64`). Each runner builds for its own arch, pushes by digest, and a final merge job assembles the multi-arch manifest via `docker buildx imagetools create`.
 
-The EC2 demo (`ec2/`) runs `main-read-only-native`, so it changes on every merge, not on a release.
+The hosted Hub, `hub.calm.finos.org`, follows CALM Hub releases, not merges. Its setup files (`ec2/`) default to
+`latest-read-only-native`.
 `docker-publish-calm-hub-extensions.yml` publishes each folder of `calm-hub-extensions/` as
 `finos/calm-hub-<id>`, with the `main` and `sha-<short>` tags on each merge. They have no release.
 
@@ -723,6 +724,8 @@ from; it fails if there is none.
 - `versions.txt` and each `files.txt` under `src/main/resources/META-INF/calm-schemas/` are
   hand-authored. When the root `package.json` adds a release, add it to them;
   `TestClasspathCoreSchemaResourcesShould` fails until you do
+- In standalone mode, `POST /calm/schemas` refuses a value more than 100 levels deep with `400`
+  (`NitriteCoreSchemaStore`), because NitriteDB saves the file with recursion
 
 ### Local-Dev Nitrite Seeding
 - `nitrite/init-nitrite.sh` is the standard script for seeding a local Nitrite
@@ -742,9 +745,8 @@ from; it fails if there is none.
 - A version write (`POST .../architectures/{id}/versions/{version}`) takes
   `{name, description, architectureJson: "<document as a JSON string>"}`, not the CALM document
   itself. Patterns and flows take `patternJson` and `flowJson`. See `init-nitrite.sh`
-- A Standard is a JSON document: a JSON Schema that extends CALM. GitHub mode serves Markdown files
-  as Standards (`GitHubStandardStore.preferMarkdownSibling`, `ResourceRegistry.detectMarkdownType`).
-  That is a bug, #3321: do not extend it or style Markdown as a Standard
+- A Standard is a JSON document: a JSON Schema that extends CALM. Do not serve or
+  style Markdown as a Standard
 - The `sdlc-control-requirement` Standard stays in the `finos.sdlc-common-controls` namespace with
   its controls. `finos.calm` holds only the standards that calm-schema releases
 

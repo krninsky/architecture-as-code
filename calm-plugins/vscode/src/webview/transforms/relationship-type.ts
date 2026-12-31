@@ -74,9 +74,85 @@ export function drawn(edge: Edge, data: Data): Edge {
     };
 }
 
-export function newRelationshipId(edges: Edge[], documentText: string): string {
+const slug = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'rel';
+
+export interface RelationshipChoice {
+    id: string;
+    label: string;
+    packId?: string;
+    variant: string;
+}
+
+/** Core line and containment types, each pack relationship, and the stored key when it is not in the list. */
+export function relationshipTypeChoices(
+    packs: Array<{ id: string; relationships?: Array<{ typeId: string; label: string; calmCoreVariant?: string }> }>,
+    currentKey?: string,
+): RelationshipChoice[] {
+    const choices: RelationshipChoice[] = [
+        { id: 'connects', label: 'Connects', variant: 'connects' },
+        { id: 'interacts', label: 'Interacts', variant: 'interacts' },
+        { id: 'composed-of', label: 'Composed Of', variant: 'composed-of' },
+        { id: 'deployed-in', label: 'Deployed In', variant: 'deployed-in' },
+        { id: 'options', label: 'Options', variant: 'options' },
+    ];
+    for (const pack of packs) {
+        for (const rel of pack.relationships ?? []) {
+            choices.push({
+                id: rel.typeId,
+                label: rel.label,
+                packId: pack.id,
+                variant: rel.calmCoreVariant ?? 'options',
+            });
+        }
+    }
+    if (currentKey && !choices.some((choice) => choice.id === currentKey)) {
+        choices.push({ id: currentKey, label: currentKey, variant: currentKey });
+    }
+    return choices;
+}
+
+const APPEARANCE = ['lineStyle', 'routing', 'lineColor', 'textColor', 'descriptionDisplay'] as const;
+
+/** Replaces the pack marker and drops appearance values that only matched the old pack default. */
+export function replaceTypeBoundMetadata(
+    data: Record<string, unknown>,
+    next: { packId?: string; relationship?: string },
+    oldPack?: { lineStyle?: string; routing?: string; lineColor?: string; textColor?: string; descriptionDisplay?: string },
+): Record<string, unknown> {
+    const updated = { ...data };
+    if (oldPack) {
+        for (const key of APPEARANCE) {
+            if (updated[key] && updated[key] === oldPack[key]) delete updated[key];
+        }
+    }
+    if (next.packId && next.relationship) {
+        updated.packId = next.packId;
+        updated.packRelationship = next.relationship;
+    } else {
+        delete updated.packId;
+        delete updated.packRelationship;
+    }
+    if (updated.calmVariant !== 'connects' && updated.calmVariant !== 'interacts') delete updated.protocol;
+    return updated;
+}
+
+export function packRelationshipMarker(metadata: unknown): { packId: string; relationship: string } | undefined {
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return undefined;
+    for (const [packId, value] of Object.entries(metadata as Record<string, unknown>)) {
+        if (value && typeof value === 'object' && typeof (value as { relationship?: unknown }).relationship === 'string') {
+            return { packId, relationship: (value as { relationship: string }).relationship };
+        }
+    }
+    return undefined;
+}
+
+export function newRelationshipId(
+    edges: Edge[],
+    documentText: string,
+    parts?: { source: string; type: string; target: string },
+): string {
     const used = new Set(edges.flatMap((e) => [e.id, relIdOf(e)]));
-    const base = `rel-${Date.now()}`;
+    const base = parts ? `${slug(parts.source)}-${slug(parts.type)}-${slug(parts.target)}` : `rel-${Date.now()}`;
     let id = base;
     for (let n = 2; used.has(id) || documentText.includes(`"${id}"`); n++) id = `${base}-${n}`;
     return id;
@@ -213,17 +289,22 @@ export function repointFlows(flows: CalmFlow[], from: string, to: string): CalmF
     });
 }
 
-/** Whether a decision of an `options` relationship names `relId`. The canvas cannot change those. */
-export function isDecisionTarget(documentText: string, relId: string): boolean {
+/**
+ * The ID of an `options` relationship with a decision that names `id` in one of its `lists`. A decision
+ * records a choice from a pattern, so the canvas keeps what it names as it is.
+ */
+export function decisionNaming(documentText: string, id: string, lists = ['nodes', 'relationships']): string | undefined {
+    const names = (list: unknown) => Array.isArray(list) && list.includes(id);
     try {
         const relationships = (JSON.parse(documentText) as { relationships?: unknown }).relationships;
-        return Array.isArray(relationships) && relationships.some((r) => {
-            const decisions = (r as Data | null)?.['relationship-type'] as Data | undefined;
-            return Array.isArray(decisions?.options)
-                && decisions.options.some((d) => (d as { relationships?: unknown[] } | null)?.relationships?.includes(relId));
-        });
+        const holder = Array.isArray(relationships) ? (relationships as (Data | null)[]).find((r) => {
+            const options = (r?.['relationship-type'] as Data | undefined)?.options;
+            return Array.isArray(options)
+                && (options as (Data | null)[]).some((d) => lists.some((list) => names(d?.[list])));
+        }) : undefined;
+        return holder ? String(holder['unique-id']) : undefined;
     } catch {
-        return false;
+        return undefined;
     }
 }
 

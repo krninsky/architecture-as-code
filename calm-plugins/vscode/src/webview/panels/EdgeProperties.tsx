@@ -5,14 +5,17 @@ import { CustomMetadata } from './CustomMetadata';
 import { RESERVED_EDGE_KEYS } from '../transforms/edge-metadata';
 import { ProtocolField } from './ProtocolField';
 import { COMPLEX_HINT, fileValue, isComplex, valueText } from '../transforms/value-text';
+import { IdField } from './IdField';
 import { useCanvasStore } from '../stores/canvas-store';
+import { getAllPacks } from '@finos/calm-diagram/packs';
+import { relationshipTypeChoices } from '../transforms/relationship-type';
 import { SyncedTextarea } from './SyncedField';
 
 /**
  * The types that are drawn as a line. The canvas draws `deployed-in` and `composed-of` as one node
  * inside another, and drops a line of those types. It cannot edit the decisions of `options`.
  */
-const RELATIONSHIP_TYPES: string[] = ['connects', 'interacts'];
+const RELATIONSHIP_TYPES: string[] = ['connects', 'interacts', 'options', 'composed-of', 'deployed-in'];
 const PROTOCOL_TYPES = ['connects', 'interacts'];
 const DIRECTION_OPTIONS: { value: EdgeDirection; label: string }[] = [
     { value: 'source-to-target', label: 'Source → Target' },
@@ -36,6 +39,9 @@ interface EdgePropertiesProps {
     edge: Edge;
     readonlyMode?: boolean;
     onEdgeUpdate?: (edgeId: string, field: string, value: unknown) => void;
+    idRename?: (from: string, to: string) => void;
+    /** Keys the fields of this line. It stays the same when the line gets a new ID. */
+    elementKey?: string;
     sourceIsActor?: boolean;
     /** Both ends are one node, which cannot interact with itself. */
     selfLine?: boolean;
@@ -51,11 +57,12 @@ export interface EdgeEnd {
     used: string[];
 }
 
-export function EdgeProperties({ edge, readonlyMode = false, onEdgeUpdate, sourceIsActor = false, ends = [], selfLine = false }: EdgePropertiesProps) {
+export function EdgeProperties({ edge, readonlyMode = false, onEdgeUpdate, sourceIsActor = false, ends = [], selfLine = false, idRename, elementKey = edge.id }: EdgePropertiesProps) {
     const data = useMemo(() => (edge.data ?? {}) as Record<string, unknown>, [edge.data]);
     const relType = (data.calmVariant as string) ?? 'connects';
     // An existing value of another type stays selected.
-    const relTypes = RELATIONSHIP_TYPES.includes(relType) ? RELATIONSHIP_TYPES : [...RELATIONSHIP_TYPES, relType];
+    const choices = relationshipTypeChoices(getAllPacks(), relType);
+    const relTypes = choices.map((choice) => choice.id);
     const showProtocol = PROTOCOL_TYPES.includes(relType);
     const protocols = useCanvasStore((state) => state.protocols);
 
@@ -68,7 +75,9 @@ export function EdgeProperties({ edge, readonlyMode = false, onEdgeUpdate, sourc
 
     return (
         <div style={{ padding: '12px' }}>
-            <Field label="Edge ID"><span style={monoStyle}>{data.calmRelId as string ?? edge.id}</span></Field>
+            <Field label="Edge ID">
+                <IdField key={elementKey} style={inputStyle} id={data.calmRelId as string ?? edge.id} rename={idRename} readOnly={readonlyMode} />
+            </Field>
             <Field label="Source → Target"><span style={{ fontSize: '11px', color: 'var(--calm-fg)' }}>{edge.source} → {edge.target}</span></Field>
 
             <Field label="Relationship Type">
@@ -105,6 +114,25 @@ export function EdgeProperties({ edge, readonlyMode = false, onEdgeUpdate, sourc
                 )}
             </Field>
 
+            <Field label="Line Color">
+                {readonlyMode ? <span style={{ fontSize: '12px' }}>{(data.lineColor as string) || '—'}</span> : (
+                    <input type="text" value={(data.lineColor as string) ?? ''} placeholder="#rrggbb" onChange={(e) => onEdgeUpdate?.(edge.id, 'lineColor', e.target.value)} style={selectStyle} />
+                )}
+            </Field>
+            <Field label="Text Color">
+                {readonlyMode ? <span style={{ fontSize: '12px' }}>{(data.textColor as string) || '—'}</span> : (
+                    <input type="text" value={(data.textColor as string) ?? ''} placeholder="#rrggbb" onChange={(e) => onEdgeUpdate?.(edge.id, 'textColor', e.target.value)} style={selectStyle} />
+                )}
+            </Field>
+            <Field label="Description Display">
+                {readonlyMode ? <span style={{ fontSize: '12px' }}>{(data.descriptionDisplay as string) || 'tooltip'}</span> : (
+                    <select value={(data.descriptionDisplay as string) || 'tooltip'} onChange={(e) => onEdgeUpdate?.(edge.id, 'descriptionDisplay', e.target.value)} style={selectStyle}>
+                        <option value="tooltip">Tooltip</option>
+                        <option value="label">Label</option>
+                    </select>
+                )}
+            </Field>
+
             <Field label="Routing">
                 {readonlyMode ? <span style={{ fontSize: '12px' }}>{ROUTING_OPTIONS.find(o => o.value === routing)?.label}</span> : (
                     <select value={routing} onChange={(e) => onEdgeUpdate?.(edge.id, 'routing', e.target.value)} style={selectStyle}>
@@ -129,7 +157,7 @@ export function EdgeProperties({ edge, readonlyMode = false, onEdgeUpdate, sourc
 
             <Field label="Description">
                 {readonlyMode ? <span style={{ fontSize: '12px' }}>{description || '—'}</span> : (
-                    <SyncedTextarea key={edge.id} value={descriptionValue}
+                    <SyncedTextarea key={elementKey} value={descriptionValue}
                         onChange={(e) => onEdgeUpdate?.(edge.id, 'description', e.target.value)}
                         rows={2} placeholder="Edge description" style={{ ...inputStyle, resize: 'vertical', minHeight: '44px' }} />
                 )}
@@ -139,7 +167,7 @@ export function EdgeProperties({ edge, readonlyMode = false, onEdgeUpdate, sourc
             <div style={{ margin: '0 -12px' }}>
                 <CustomMetadata
                     // The row order of one element is not that of another
-                    key={edge.id}
+                    key={elementKey}
                     metadata={data.edgeMetadata}
                     onUpdate={(meta) => onEdgeUpdate?.(edge.id, 'edgeMetadata', meta)}
                     readonly={readonlyMode}

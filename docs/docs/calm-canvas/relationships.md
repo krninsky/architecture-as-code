@@ -18,6 +18,8 @@ An `interacts` relationship has a line to each target. When you move the actor e
 
 A new line from an `actor` node is an `interacts` [relationship](../core-concepts/relationships.md). All other new lines are `connects`. Select a line to change its type. A node cannot have an `interacts` with itself.
 
+To draw a pack relationship, open the pack in the **Components** pane, open **Relationships**, and select the type. Each type has an icon. Close **Relationships** to hide the list.
+
 The canvas asks before it does these:
 
 | Case | Choice |

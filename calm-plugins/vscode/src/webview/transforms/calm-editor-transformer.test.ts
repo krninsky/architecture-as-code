@@ -672,8 +672,8 @@ describe('flowToCalm - round trip', () => {
         const result = flowToCalm(nodes, edges);
 
         expect(containedNodes(result, 'cluster-contents')).toEqual(['api']);
-        expect(containedNodes(result, 'platform-api')).toEqual(['api', 'db']);
-        expect(containedNodes(result, 'platform-worker')).toEqual(['worker']);
+        expect(containedNodes(result, 'platform-api')).toEqual(['api', 'db', 'worker']);
+        expect(result.relationships?.some((rel) => rel['unique-id'] === 'platform-worker')).toBe(false);
     });
 
     it('removes a deleted node from each containment relationship', () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import type { Node } from 'reactflow';
+import type { Edge, Node } from 'reactflow';
 import { parseCALMData } from './calm-parser';
 import { flowToCalm, setLastParsedArch, type CalmArchitecture } from './calm-editor-transformer';
 import { deleteDrawings, unparentDrawing, pastedNode, originalsOf, usedIdsOf } from './canvas-edits';
@@ -123,26 +123,19 @@ describe('unparentDrawing', () => {
 describe('a container that an edit empties', () => {
     const layoutOf = (out: CalmArchitecture) => (out.metadata as { _layout: Record<string, { container?: string }> })._layout;
 
-    it('is an ordinary node again after its last member leaves, with no record of the containment', () => {
-        const { nodes, edges } = load({ nodes: [node('a'), node('b')], relationships: [deployedIn('r1', 'a', ['b'])] });
+    it.each([
+        ['leaves', (nodes: Node[], edges: Edge[]) => unparentDrawing(nodes, edges, 'b')],
+        ['is deleted', (nodes: Node[], edges: Edge[]) => deleteDrawings(nodes, edges, [byId(nodes, 'b')])],
+    ])('stays a container when its last member %s, and records the type', (_how, empty) => {
+        const composedOf = { 'unique-id': 'r1', 'relationship-type': { 'composed-of': { container: 'a', nodes: ['b'] } } };
+        const { nodes, edges } = load({ nodes: [node('a'), node('b')], relationships: [composedOf] });
 
-        const edit = unparentDrawing(nodes, edges, 'b');
+        const edit = empty(nodes, edges);
         const out = flowToCalm(edit.nodes, edit.edges);
 
-        expect(byId(edit.nodes, 'a').type).toBe('system');
+        expect(byId(edit.nodes, 'a').type).toBe('container');
         expect(containment(out)).toEqual([]);
-        expect(layoutOf(out)['a']!.container).toBeUndefined();
-        expect(nodeIds(out)).toEqual(['a', 'b']);
-    });
-
-    it('is an ordinary node again after its last member is deleted', () => {
-        const { nodes, edges } = load({ nodes: [node('a'), node('b')], relationships: [deployedIn('r1', 'a', ['b'])] });
-
-        const edit = deleteDrawings(nodes, edges, [byId(nodes, 'b')]);
-        const out = flowToCalm(edit.nodes, edit.edges);
-
-        expect(byId(edit.nodes, 'a').type).toBe('system');
-        expect(layoutOf(out)['a']!.container).toBeUndefined();
+        expect(layoutOf(out)['a']!.container).toBe('composed-of');
     });
 
     it('stays a container while it has another member', () => {
@@ -248,5 +241,17 @@ describe('originalsOf', () => {
     it('gives each CALM node once, by the drawing that keeps its id', () => {
         const { nodes } = load(sharedNamespace());
         expect(originalsOf(nodes).map((n) => n.id).sort()).toEqual(['client', 'cluster-a', 'cluster-b', 'ns', 'svc']);
+    });
+});
+
+describe('deleteDrawings keeps the order of the lines', () => {
+    it('for a line that moves to another drawing (#4309)', () => {
+        const at = (id: string, calmId: string): Node => ({ id, position: { x: 0, y: 0 }, data: { calmId } });
+        const line = (id: string, target: string): Edge => ({ id, source: 'actor', target, data: { calmRelId: 'r' } });
+        const nodes = [at('actor', 'actor'), at('b', 'b'), at('b2', 'b'), at('c', 'c')];
+
+        const edit = deleteDrawings(nodes, [line('to-b', 'b2'), line('to-c', 'c')], [nodes[2]!]);
+
+        expect(edit.edges.map((e) => [e.id, e.target])).toEqual([['to-b', 'b'], ['to-c', 'c']]);
     });
 });

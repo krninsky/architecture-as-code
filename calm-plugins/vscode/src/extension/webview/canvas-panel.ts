@@ -26,11 +26,13 @@ import {
 import { resolveLocalPath, resolveSafeWritePath } from '../services/path-resolver';
 import { buildArchitecturePattern } from '../services/pattern-export';
 import { loadPatternSchema } from '../services/pattern-schema';
+import { lookupMappedFile, mappingFileFor } from '../services/url-mapping';
 import { loadLocalSchemas } from '../services/local-schemas';
 import { resolveRequirement } from '../services/requirement-resolver';
 import type { StandardControls, ValidationDiagnostics } from '../services/validation-diagnostics';
 import type {
     ExtToWebviewMessage,
+    ModelElement,
     StandardIdentity,
     WebviewToExtMessage,
 } from '../types/messages';
@@ -98,8 +100,6 @@ export class CanvasPanel {
     private disposed = false;
     private scanReady = false;
     private webviewReady = false;
-    private applyLayoutWhenReady = false;
-    private lockGroupWhenReady = false;
     private hubRefreshing = false;
     /** Canvas changes waiting to be written, applied one at a time (#3972). */
     private pendingCanvasEdits: Array<{ document: vscode.TextDocument; base: string; json: string }> = [];
@@ -108,6 +108,11 @@ export class CanvasPanel {
     /** The document of each save that the canvas has not answered, as the canvas can show another one by then. */
     private readonly saveRequests = new Map<number, vscode.Uri>();
     private lastSaveRequest = 0;
+    private lastFocused: ModelElement | undefined;
+    private parentUri: vscode.Uri | undefined;
+    private pendingSelect: ModelElement | undefined;
+    private pendingFocus: string | undefined;
+    private pendingExtract: { uri: vscode.Uri; rootId: string; documentText: string } | undefined;
     private textChangeTimer: ReturnType<typeof setTimeout> | undefined;
     /** Resolves once the initial local asset scan completes. */
     private scanReadyPromise: Promise<void> = Promise.resolve();
@@ -236,13 +241,10 @@ export class CanvasPanel {
 
         if (!this.panel) {
             const docFileName = nodePath.basename(document.uri.fsPath);
-            // A layout that the user arranged is left as it is
-            this.applyLayoutWhenReady = vscode.window.tabGroups.all.length <= 1;
-            this.lockGroupWhenReady = true;
             this.panel = vscode.window.createWebviewPanel(
                 'calmCanvas',
                 `CALM Canvas — ${docFileName}`,
-                vscode.ViewColumn.Beside,
+                vscode.ViewColumn.Active,
                 {
                     enableScripts: true,
                     retainContextWhenHidden: true,
@@ -262,7 +264,7 @@ export class CanvasPanel {
                 this.disposables
             );
             this.panel.webview.onDidReceiveMessage(
-                (msg: WebviewToExtMessage) => this.handleMessage(msg),
+                (msg: WebviewToExtMessage) => this.report(this.handleMessage(msg)),
                 null,
                 this.disposables
             );
@@ -276,25 +278,65 @@ export class CanvasPanel {
             document
         );
         this.panel.title = `CALM Canvas — ${nodePath.basename(document.uri.fsPath)}`;
-        this.panel.reveal(vscode.ViewColumn.Beside);
+        this.panel.reveal(vscode.ViewColumn.Active);
     }
 
-    /** Once for each new panel, so that a later change by the user stays. */
-    private async arrangeEditorGroups(): Promise<void> {
-        const applyLayout = this.applyLayoutWhenReady;
-        const lockGroup = this.lockGroupWhenReady;
-        this.applyLayoutWhenReady = this.lockGroupWhenReady = false;
-        if (applyLayout) {
-            await vscode.commands.executeCommand('vscode.setEditorLayout', {
-                orientation: 0,
-                groups: [{ size: 0.3 }, { size: 0.7 }],
-            });
+    /** Binds this session to the webview of a custom editor tab. */
+    attach(document: vscode.TextDocument, panel: vscode.WebviewPanel): void {
+        this.rootDocument = document;
+        this.currentDocument = document;
+        this.currentReadonly = document.uri.fsPath.includes(`${nodePath.sep}standard-nodes${nodePath.sep}`)
+            || document.uri.fsPath.includes('/standard-nodes/');
+        this.panel = panel;
+        panel.webview.options = {
+            enableScripts: true,
+            localResourceRoots: [
+                vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'webview'),
+            ],
+        };
+        panel.onDidDispose(() => this.dispose(), null, this.disposables);
+        panel.webview.onDidReceiveMessage(
+            (msg: WebviewToExtMessage) => this.report(this.handleMessage(msg)),
+            null,
+            this.disposables
+        );
+        this.registerFileWatcher(document);
+        panel.webview.html = getWebviewHtml(panel.webview, this.context, document);
+        panel.title = nodePath.basename(document.uri.fsPath);
+    }
+
+    /** The element the canvas last asked the host to reveal. */
+    focusedElement(): ModelElement | undefined {
+        return this.lastFocused;
+    }
+
+    postNeighborInsert(hits: unknown[]): void {
+        this.postMessage({ type: 'insertNeighbors', hits } as ExtToWebviewMessage);
+    }
+
+    postWorkspaceNodeInsert(stub: { uniqueId: string; name: string; nodeType: string; description: string; definingPath: string }): void {
+        this.postMessage({ type: 'insertWorkspaceNode', stub });
+    }
+
+    documentText(): string {
+        return this.currentDocument?.getText() ?? '';
+    }
+
+    isReadonly(): boolean {
+        return this.currentReadonly;
+    }
+
+    /** Sends the canvas selection after the custom editor has loaded. */
+    selectElement(element: ModelElement): void {
+        if (!this.webviewReady) {
+            this.pendingSelect = element;
+            return;
         }
-        // A locked group does not take the files that the user opens while the canvas has the focus.
-        // The command locks the active group. A group that has other tabs is the user's own.
-        if (lockGroup && this.panel?.active && vscode.window.tabGroups.activeTabGroup.tabs.length === 1) {
-            await vscode.commands.executeCommand('workbench.action.lockEditorGroup');
-        }
+        this.postMessage({ type: 'selectElement', element });
+    }
+
+    documentUri(): vscode.Uri | undefined {
+        return this.currentDocument?.uri;
     }
 
     onDispose(callback: () => void): void {
@@ -314,7 +356,7 @@ export class CanvasPanel {
         this.selectionSync.dispose();
         clearTimeout(this.textChangeTimer);
         this.assetService?.dispose();
-        this.packLoader.dispose();
+        this.packLoader?.dispose();
         for (const d of this.disposables) d.dispose();
         this.disposables = [];
         for (const cb of this.disposeCallbacks) cb();
@@ -329,15 +371,20 @@ export class CanvasPanel {
         this.postMessage({ type: 'saveRequested', requestId });
     }
 
+    /** Waits until canvas edits already received are in the document. */
+    async flushPendingWrites(): Promise<void> {
+        await this.canvasWrite;
+    }
+
     /** Runs `action` once the canvas edits that arrived before it are in the document. */
     private async afterCanvasWrite(action: () => unknown): Promise<void> {
         await this.canvasWrite;
         await action();
     }
 
-    private exportBundle(): void {
+    private exportBundle(): Thenable<unknown> | undefined {
         if (this.currentDocument) {
-            void vscode.commands.executeCommand('calm.exportBundle', this.currentDocument.uri);
+            return vscode.commands.executeCommand('calm.exportBundle', this.currentDocument.uri);
         } else {
             void vscode.window.showWarningMessage('Open a CALM architecture before exporting a bundle.');
         }
@@ -399,16 +446,26 @@ export class CanvasPanel {
         return (this.hubAssetService?.getAllStandardNodes(selectedNamespaces(this.hubAssetService)) ?? []) as StandardControls[];
     }
 
-    private handleMessage(message: WebviewToExtMessage): void {
+    /** Tells the user when an action of the canvas fails, so that it does not fail with no sign. */
+    private report(action: unknown): void {
+        void Promise.resolve(action).catch((err) => {
+            this.log?.appendLine(`[CanvasPanel] ${describeError(err)}`);
+            void vscode.window.showErrorMessage(`CALM Canvas: ${describeError(err)}`);
+        });
+    }
+
+    private handleMessage(message: WebviewToExtMessage): unknown {
         switch (message.type) {
             case 'ready':
                 this.webviewReady = true;
-                // Only now is the canvas in its editor group
-                void this.arrangeEditorGroups();
                 this.log.appendLine(
                     `[CanvasPanel] Webview ready. scanReady=${this.scanReady}`
                 );
                 this.sendInitialData();
+                if (this.pendingSelect) {
+                    this.postMessage({ type: 'selectElement', element: this.pendingSelect });
+                    this.pendingSelect = undefined;
+                }
                 this.sendPacks();
                 // Load Hub cache on ready so palette appears instantly
                 if (this.hubClient && this.hubAssetService && this.hubBaseHash) {
@@ -427,110 +484,105 @@ export class CanvasPanel {
                     this.postMessage({ type: 'hubLoading', loading: true });
                 }
                 break;
+            case 'showJson':
+                return vscode.commands.executeCommand('calm.showJson');
             case 'canvasChanged':
                 this.handleCanvasChanged(message.json, message.base);
                 break;
+            case 'copyMermaid':
+                return vscode.env.clipboard.writeText(message.text);
+            case 'openMermaid':
+                return vscode.workspace.openTextDocument({ content: message.text, language: message.markdown ? 'markdown' : 'plaintext' })
+                    .then((doc) => vscode.window.showTextDocument(doc));
+            case 'openAdr':
+                return this.openAdr(message.ref);
+            case 'writeExtractFile':
+                return this.writeExtractFile();
+            case 'requestExtractDiagram':
+                return this.extractDiagram(message.rootId, message.document);
             case 'exportDiagram':
-                void this.exportService.exportDiagram(
+                return this.exportService.exportDiagram(
                     message.format,
                     message.data,
                     this.currentDocument?.uri
                 );
-                break;
             case 'drillInto':
-                void this.afterCanvasWrite(() => this.handleDrillInto(
+                return this.afterCanvasWrite(() => this.handleDrillInto(
                     message.label,
                     message.path,
-                    message.calmType
+                    message.calmType,
+                    message.focusNodeId,
                 ));
-                break;
             case 'drillUp':
-                void this.afterCanvasWrite(() => this.handleDrillUp(
+                return this.afterCanvasWrite(() => this.handleDrillUp(
                     message.index,
                     message.filePath,
                     message.readonly
                 ));
-                break;
             case 'requestGenerateSpec':
-                void this.handleGenerateSpec();
-                break;
+                return this.handleGenerateSpec();
             case 'saveStandardNode':
-                void this.handleSaveStandardNode(
+                return this.handleSaveStandardNode(
                     message.filename,
                     message.content
                 );
-                break;
             case 'savePattern':
-                void this.handleSavePattern(
+                return this.handleSavePattern(
                     message.filename,
                     message.content
                 );
-                break;
             case 'requestExportPattern':
-                void this.handleExportPattern(message.doc);
-                break;
+                return this.handleExportPattern(message.doc);
             case 'requestImportSvg':
-                void this.afterCanvasWrite(() => this.handleImportSvg());
-                break;
+                return this.afterCanvasWrite(() => this.handleImportSvg());
             case 'requestExportBundle':
-                void this.afterCanvasWrite(() => this.exportBundle());
-                break;
+                return this.afterCanvasWrite(() => this.exportBundle());
             case 'requestImportBundle':
-                void vscode.commands.executeCommand('calm.importBundle');
-                break;
+                return vscode.commands.executeCommand('calm.importBundle');
             case 'requestControlBrowse':
-                void this.handleControlBrowse(message.requestId);
-                break;
+                return this.handleControlBrowse(message.requestId);
             case 'requestControlsForDomain':
-                void this.handleControlsForDomain(
+                return this.handleControlsForDomain(
                     message.requestId,
                     message.domain
                 );
-                break;
             case 'requestControlVersions':
-                void this.handleControlVersions(
+                return this.handleControlVersions(
                     message.requestId,
                     message.domain,
                     message.controlName,
                     message
                 );
-                break;
             case 'revealElement':
+                this.lastFocused = message.element;
                 this.selectionSync.reveal(message.element);
                 break;
             case 'saveDocument':
-                void this.saveDocument(message.requestId);
-                break;
+                return this.saveDocument(message.requestId);
             case 'showProblems':
-                void vscode.commands.executeCommand('workbench.action.problems.focus');
-                break;
+                return vscode.commands.executeCommand('workbench.action.problems.focus');
             case 'requestSchemas':
-                void this.handleSchemas(message.requestId, message.patternRef);
-                break;
+                return this.handleSchemas(message.requestId, message.patternRef);
             case 'requestControlResolve':
-                void this.handleControlResolve(
+                return this.handleControlResolve(
                     message.requestId,
                     message.ref,
                     message
                 );
-                break;
             case 'saveControl':
-                void this.handleSaveControl(
+                return this.handleSaveControl(
                     message.requestId,
                     message.filename,
                     message.content
                 );
-                break;
             case 'openControlInHub':
-                void this.handleOpenControlInHub(message.ref, message);
-                break;
+                return this.handleOpenControlInHub(message.ref, message);
             case 'resolveDefinitionId':
-                void this.handleResolveDefinitionId(message.nodeId, message.curie, {
+                return this.handleResolveDefinitionId(message.nodeId, message.curie, {
                     hubId: message.hubId,
                     path: message.path,
                     variant: message.variant,
                 });
-                break;
         }
     }
 
@@ -540,6 +592,7 @@ export class CanvasPanel {
             type: 'modelUpdated',
             json: this.currentDocument.getText(),
             source: 'file',
+            readonly: this.currentReadonly,
         });
     }
 
@@ -604,65 +657,22 @@ export class CanvasPanel {
         filePath?: string,
         readonly = false
     ): Promise<void> {
-        if (index <= 0 || !filePath) {
-            const root = this.rootDocument ?? this.currentDocument;
-            if (!root) return;
-            await vscode.window.showTextDocument(root, this.resolveEditorViewColumn());
-            this.currentDocument = root;
-            this.currentReadonly = false;
-            this.log.appendLine(
-                '[CanvasPanel] drillUp — reloading root document'
-            );
-            this.postMessage({
-                type: 'modelUpdated',
-                json: root.getText(),
-                source: 'file',
-            });
-            return;
-        }
-
-        try {
-            const uri = vscode.Uri.file(filePath);
-            let json: string;
-            if (readonly) {
-                const content = await vscode.workspace.fs.readFile(uri);
-                json = Buffer.from(content).toString('utf-8');
-                this.currentReadonly = true;
-                this.readonlyPath = filePath;
-            } else {
-                const doc = await vscode.workspace.openTextDocument(uri);
-                await vscode.window.showTextDocument(doc, this.resolveEditorViewColumn());
-                this.currentDocument = doc;
-                this.currentReadonly = false;
-                json = doc.getText();
-            }
-            this.log.appendLine(
-                `[CanvasPanel] drillUp — reloading level ${index}: ${filePath}`
-            );
-            this.postMessage({ type: 'modelUpdated', json, source: 'file' });
-        } catch {
-            this.log.appendLine(
-                `[CanvasPanel] drillUp FAILED to reload ${filePath}; falling back to root`
-            );
-            const root = this.rootDocument ?? this.currentDocument;
-            if (root) {
-                await vscode.window.showTextDocument(root, this.resolveEditorViewColumn());
-                this.currentDocument = root;
-                this.currentReadonly = false;
-                this.postMessage({
-                    type: 'modelUpdated',
-                    json: root.getText(),
-                    source: 'file',
-                });
-            }
-        }
+        const target = filePath
+            ? vscode.Uri.file(filePath)
+            : this.parentUri ?? this.rootDocument?.uri;
+        if (!target) return;
+        this.log.appendLine(`[CanvasPanel] drillUp opens ${target.fsPath} (level ${index}, readonly=${readonly})`);
+        const { openCanvasEditor } = await import('./canvas-editor');
+        await openCanvasEditor(target);
     }
 
     private async handleDrillInto(
         label: string,
         filePath: string,
-        calmType: string
+        calmType: string,
+        focusNodeId?: string,
     ): Promise<void> {
+        this.pendingFocus = focusNodeId;
         this.log.appendLine(
             `[CanvasPanel] drillInto: label="${label}", path="${filePath}", type="${calmType}"`
         );
@@ -677,7 +687,23 @@ export class CanvasPanel {
             .get<string>('externalAssetsPath');
 
         const docDir = this.currentDocument ? nodePath.dirname(this.currentDocument.uri.fsPath) : undefined;
-        const resolved =
+        const mapped = /^https?:/i.test(filePath)
+            ? lookupMappedFile(
+                filePath,
+                mappingFileFor(
+                    this.currentDocument?.uri.fsPath,
+                    workspaceRoots,
+                    vscode.workspace.getConfiguration('calm').get<string>('urlMapping') || undefined,
+                ),
+                workspaceRoots,
+            )
+            : null;
+        if (/^https?:/i.test(filePath) && !mapped) {
+            this.log.appendLine(`[CanvasPanel] drillInto FAILED: URL is not mapped "${filePath}"`);
+            vscode.window.showWarningMessage(`URL is not mapped: ${filePath}`);
+            return;
+        }
+        const resolved = mapped ??
             (docDir ? resolveLocalPath(filePath, [docDir]) : null) ??
             resolveLocalPath(filePath, workspaceRoots, externalPath);
         if (!resolved) {
@@ -708,27 +734,81 @@ export class CanvasPanel {
         return this.drillIntoFile(resolved, label, isReadonly);
     }
 
+    private async openAdr(ref: string): Promise<void> {
+        if (!this.currentDocument) return;
+        const hub = /\/namespaces\/([^/]+)\/adrs\/([^/?#]+)/.exec(ref);
+        if (hub && this.hubClient) {
+            const adr = await this.hubClient.getAdr(decodeURIComponent(hub[1]!), decodeURIComponent(hub[2]!));
+            const body = [adr.adr?.contextAndProblemStatement, ...(adr.adr?.consideredOptions ?? []).map((option) => typeof option === 'string' ? option : JSON.stringify(option))].filter(Boolean).join('\n');
+            this.postMessage({ type: 'adrPreviewResult', ref, body });
+            return;
+        }
+        if (/^https?:/i.test(ref)) {
+            this.postMessage({ type: 'adrPreviewResult', ref, body: ref });
+            return;
+        }
+        if (!/\.(md|markdown)$/i.test(ref)) {
+            this.postMessage({ type: 'adrPreviewResult', ref, body: ref });
+            return;
+        }
+        const target = nodePath.resolve(nodePath.dirname(this.currentDocument.uri.fsPath), ref);
+        const roots = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
+        if (!roots.some((root) => target === root || target.startsWith(root + nodePath.sep))) {
+            vscode.window.showWarningMessage(`ADR path is outside the workspace: ${ref}`);
+            return;
+        }
+        try { await vscode.workspace.fs.stat(vscode.Uri.file(target)); }
+        catch { vscode.window.showWarningMessage(`Cannot find ADR: ${ref}`); return; }
+        await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(target), 'vscode.markdown.preview.editor');
+    }
+
+    private async writeExtractFile(): Promise<void> {
+        const pending = this.pendingExtract;
+        this.pendingExtract = undefined;
+        if (!pending) return;
+        const { extractedDocument } = await import('../../webview/transforms/extract-subgraph');
+        const child = extractedDocument(JSON.parse(pending.documentText), pending.rootId);
+        await vscode.workspace.fs.writeFile(pending.uri, Buffer.from(JSON.stringify(child, null, 2)));
+        vscode.window.showInformationMessage('The new file stays after undo.');
+    }
+
+    private async extractDiagram(rootId: string, documentText: string): Promise<void> {
+        const uri = await vscode.window.showSaveDialog({
+            defaultUri: this.currentDocument ? vscode.Uri.file(nodePath.join(nodePath.dirname(this.currentDocument.uri.fsPath), `${rootId}.architecture.json`)) : undefined,
+            filters: { 'CALM architecture': ['json'] },
+        });
+        if (!uri || !this.currentDocument) {
+            this.postMessage({ type: 'extractDiagramResult', ok: false });
+            return;
+        }
+        const roots = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
+        const exists = await vscode.workspace.fs.stat(uri).then(() => true, () => false);
+        const { extractPathError } = await import('../services/extract-path');
+        const refused = extractPathError(uri.fsPath, roots, exists);
+        if (refused) {
+            this.postMessage({ type: 'extractDiagramResult', ok: false, error: refused });
+            return;
+        }
+        const relativePath = nodePath.relative(nodePath.dirname(this.currentDocument.uri.fsPath), uri.fsPath).replace(/\\/g, '/');
+        this.pendingExtract = { uri, rootId, documentText };
+        this.postMessage({ type: 'extractDiagramResult', ok: true, relativePath });
+    }
+
     private async drillIntoFile(resolvedPath: string, label: string, readonly: boolean): Promise<void> {
         try {
             const uri = vscode.Uri.file(resolvedPath);
-            let json: string;
-            if (readonly) {
-                const content = await vscode.workspace.fs.readFile(uri);
-                json = Buffer.from(content).toString('utf-8');
-                this.currentReadonly = true;
-                this.readonlyPath = resolvedPath;
-            } else {
-                const doc = await vscode.workspace.openTextDocument(uri);
-                await vscode.window.showTextDocument(doc, this.resolveEditorViewColumn());
-                this.currentDocument = doc;
-                this.currentReadonly = false;
-                json = doc.getText();
-            }
-            this.postMessage({ type: 'drillResult', json, label, filePath: resolvedPath, readonly });
-            this.log.appendLine(`[CanvasPanel] drillInto resolved: ${resolvedPath} (readonly=${readonly})`);
+            // The parent tab stays. The target opens as its own canvas editor.
+            const { openCanvasEditor } = await import('./canvas-editor');
+            await openCanvasEditor(uri, this.currentDocument?.uri, this.pendingFocus);
+            this.pendingFocus = undefined;
+            this.log.appendLine(`[CanvasPanel] drillInto opened ${label}: ${resolvedPath} (readonly=${readonly})`);
         } catch {
             vscode.window.showWarningMessage(`Cannot read: ${resolvedPath}`);
         }
+    }
+
+    rememberParent(uri: vscode.Uri): void {
+        this.parentUri = uri;
     }
 
     private async handleGenerateSpec(): Promise<void> {
@@ -1274,6 +1354,11 @@ export class CanvasPanel {
                     baseDir: nodePath.dirname(shown),
                     roots: [...workspaceRoots, ...(externalAssets ? [externalAssets] : [])],
                     hub: this.hubClient,
+                    mappedFile: (url) => lookupMappedFile(
+                        url,
+                        mappingFileFor(shown, workspaceRoots, configuration.get<string>('urlMapping') || undefined),
+                        workspaceRoots,
+                    ),
                 });
             } catch (err) {
                 log(`Cannot load pattern '${patternRef}': ${describeError(err)}`);

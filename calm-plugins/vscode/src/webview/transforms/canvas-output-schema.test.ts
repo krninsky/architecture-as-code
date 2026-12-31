@@ -11,6 +11,10 @@ import { makeContainment } from '../utils/containment';
 
 const releases = [...CALM_SCHEMAS.keys()];
 const position = { x: 0, y: 0 };
+import { asContainer, keepEmptied } from './canvas-edits';
+import { applyDrop, planDrop } from '../utils/drag-drop';
+import { dropWorkspaceNode } from './drop-workspace-node';
+
 const node = (id: string, isContainer = false): Node =>
     createPaletteNodeFromDrop({ nodeType: isContainer ? 'system' : 'service', nodeLabel: id, isContainer, position, id });
 const withData = (n: Node, data: Record<string, unknown>): Node => ({ ...n, data: { ...n.data, ...data } });
@@ -20,6 +24,12 @@ const edge = (data: Record<string, unknown> = {}): Edge =>
 function errorsIn(arch: unknown, release: string): string[] {
     const $schema = `https://calm.finos.org/release/${release}/meta/calm.json`;
     return schemaErrors({ ...(arch as CalmArchitecture), $schema } as never);
+}
+
+/** One empty container dropped into another */
+function nested(): Node[] {
+    const nodes = [{ ...node('c', true), position: { x: 0, y: 0 } }, { ...node('b', true), position: { x: 900, y: 900 } }];
+    return applyDrop(planDrop(['b'], { x: 1, y: 1 }, nodes, false), nodes, []).nodes;
 }
 
 describe.each(releases)('canvas output against CALM %s', (release) => {
@@ -33,7 +43,15 @@ describe.each(releases)('canvas output against CALM %s', (release) => {
             flowToCalm([node('c', true), { ...withData(node('a'), { membershipChoice: { c: 'composed-of' } }), parentId: 'c' }], [])],
         ['makes a node a container by dropping another node on it', () =>
             flowToCalm(makeContainment('b', 'a', [node('b'), node('a')]), [])],
+        ['creates composed-of by an Alt drop', () =>
+            flowToCalm(makeContainment('b', ['a'], [node('b'), node('a')], 'composed-of'), [])],
+        ['empties a container', () => flowToCalm(keepEmptied(
+            [node('c', true), { ...node('a'), parentId: 'c' }], [node('c', true), node('a')]), [])],
+        ['makes a node an empty container', () => flowToCalm([asContainer(node('a'), true)], [])],
+        ['nests a container', () => flowToCalm(nested(), [])],
         ['connects two nodes', () => flowToCalm([node('a'), node('b')], [edge()])],
+        ['stores a relationship line color under _style', () => flowToCalm([node('a'), node('b')], [edge({ lineColor: '#a9e22c' })])],
+        ['writes an options relationship', () => flowToCalm([node('a'), node('b')], [edge({ calmVariant: 'options', decisionIndex: 0, optionsKey: 'options' })])],
         ['changes a relationship to interacts', () => flowToCalm([node('a'), node('b')], [edge({ calmVariant: 'interacts' })])],
         ['chooses the interfaces of a relationship', () => flowToCalm(
             [withData(node('a'), { interfaces: [{ 'unique-id': 'i' }] }), node('b')],
@@ -46,10 +64,22 @@ describe.each(releases)('canvas output against CALM %s', (release) => {
         ['applies a pattern that leaves a relationship type open', () => instantiateFromPattern({
             properties: { relationships: { prefixItems: [{ properties: { 'unique-id': { const: 'r' } } }] } },
         })],
+        ['inserts a workspace node as a reference stub', () => {
+            const stub = dropWorkspaceNode({ nodes: [{ 'unique-id': 'shop', name: 'Shop', 'node-type': 'system', description: 'Shop' }] }, {
+                uniqueId: 'payments-api', name: 'Payments', nodeType: 'service', description: 'Pay', definingPath: 'payments.architecture.json',
+            });
+            return stub.arch;
+        }],
     ];
 
     it.each(actions)('%s', (_, act) => {
         expect(errorsIn(act(), release)).toEqual([]);
+    });
+});
+
+describe('the nested containers of the output checks', () => {
+    it('are nested', () => {
+        expect(flowToCalm(nested(), []).relationships).toHaveLength(1);
     });
 });
 

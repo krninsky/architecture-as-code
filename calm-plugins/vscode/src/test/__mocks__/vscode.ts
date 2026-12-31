@@ -211,13 +211,17 @@ function createMockStatusBarItem(): StatusBarItem {
 }
 
 export const window = {
+    registerCustomEditorProvider: (_id: string, _provider: unknown, _options?: unknown) => ({ dispose: () => {} }),
+    registerTreeDataProvider: (_id: string, _provider: unknown) => ({ dispose: () => {} }),
+    createTreeView: (_id: string, _options: unknown) => ({ dispose: () => {} }),
     onDidChangeActiveTextEditor: (_listener: unknown) => disposable(),
     onDidChangeTextEditorSelection: (_listener: unknown) => disposable(),
     createTextEditorDecorationType: (_options: unknown) => disposable(),
     tabGroups: {
         all: [] as Array<{ tabs: Array<{ input: unknown }> }>,
-        activeTabGroup: { tabs: [] as Array<{ input: unknown }> },
+        activeTabGroup: { tabs: [] as Array<{ input: unknown }>, activeTab: undefined as { input: unknown } | undefined },
         onDidChangeTabs: (_listener: unknown) => disposable(),
+        close: async (_tab: unknown) => true,
     },
     visibleTextEditors: [] as Array<{ document: { uri: Uri }; viewColumn?: ViewColumn }>,
     activeTextEditor: undefined as { document: { uri: Uri }; viewColumn?: ViewColumn } | undefined,
@@ -302,6 +306,13 @@ export const languages = {
     registerHoverProvider: (_selector: unknown, _provider: unknown) => ({
         dispose: () => {},
     }),
+    registerDefinitionProvider: (_selector: unknown, _provider: unknown) => ({
+        dispose: () => {},
+    }),
+    registerReferenceProvider: (_selector: unknown, _provider: unknown) => ({
+        dispose: () => {},
+    }),
+
     createDiagnosticCollection: (_name: string) => {
         const entries = new Map<string, unknown[]>();
         return {
@@ -316,3 +327,12 @@ export const languages = {
         dispose: () => {},
     }),
 };
+
+export class Selection extends Range {
+    constructor(
+        public readonly anchor: { line: number; character: number },
+        public readonly active: { line: number; character: number },
+    ) {
+        super(anchor.line, anchor.character, active.line, active.character);
+    }
+}

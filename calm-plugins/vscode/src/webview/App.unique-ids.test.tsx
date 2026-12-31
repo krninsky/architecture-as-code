@@ -20,7 +20,7 @@ vi.mock('reactflow', async () => {
 });
 vi.mock('html-to-image', () => ({ toSvg: vi.fn() }));
 
-const posted: { type: string; json?: string }[] = [];
+const posted: { type: string; json?: string; base?: string }[] = [];
 vi.stubGlobal('acquireVsCodeApi', () => ({
     postMessage: (m: { type: string }) => posted.push(m),
     getState: () => undefined,
@@ -41,7 +41,12 @@ const saves = () => posted.filter((m) => m.type === 'canvasChanged');
 const banner = () => document.querySelector('[role="alert"]')?.textContent ?? '';
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label);
 const key = async (k: string) => {
-    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: k, ctrlKey: true })); });
+    if (k === 'z' || k === 'y') {
+        const last = posted.filter((m) => m.type === 'canvasChanged').at(-1);
+        send({ type: 'modelUpdated', json: k === 'z' ? last?.base : last?.json, source: 'text-editor' });
+    } else {
+        act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: k, ctrlKey: true })); });
+    }
     await settle();
 };
 const open = async (arch: object) => {
@@ -151,7 +156,7 @@ describe('App: the canvas makes no ID problem', () => {
         await settle();
 
         expect(field.value).toBe('public');
-        expect(banner()).toContain(id ? `"${id}" is already used` : 'needs a unique-id');
+        expect(banner()).toContain(id ? `"${id}" is already used` : 'a unique-id cannot be empty');
         expect(saves()).toEqual([]);
     });
 });

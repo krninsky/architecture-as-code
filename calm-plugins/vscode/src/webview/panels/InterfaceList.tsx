@@ -1,7 +1,10 @@
 import { valueText } from '../transforms/value-text';
 import { ValueField } from './ValueField';
 import { AddField } from './AddField';
-import { useCanvasStore } from '../stores/canvas-store';
+import { useRows } from './use-rows';
+import { nameRefusal } from './name-refusal';
+import { refuseEdit } from '../stores/canvas-store';
+import { IdField } from './IdField';
 import React, { useState } from 'react';
 import { SyncedInput } from './SyncedField';
 
@@ -10,55 +13,18 @@ interface CalmInterface { 'unique-id': string; [key: string]: unknown }
 interface InterfaceListProps {
     interfaces: CalmInterface[];
     onUpdate: (interfaces: CalmInterface[]) => void;
+    /** Without it, an ID cannot be changed. */
+    idRename?: (from: string, to: string) => void;
     readonly?: boolean;
-    /** The IDs of the document, which a new interface ID must differ from. */
-    takenIds?: () => Set<string>;
 }
 
-export function InterfaceList({ interfaces = [], onUpdate, readonly = false, takenIds = () => new Set() }: InterfaceListProps) {
+export function InterfaceList({ interfaces = [], onUpdate, idRename, readonly = false }: InterfaceListProps) {
     const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
-
-    const handleFieldChange = (idx: number, field: string, value: unknown) => {
-        const updated = [...interfaces];
-        updated[idx] = { ...updated[idx], [field]: value };
-        onUpdate(updated);
-    };
-
-    /** False when the ID is empty or another item has it. The user is then told why. */
-    const handleIdChange = (idx: number, id: string): boolean => {
-        const own = interfaces[idx]?.['unique-id'];
-        if (id === own) return true;
-        if (!id || takenIds().has(id) || interfaces.some((other) => other['unique-id'] === id)) {
-            useCanvasStore.setState({ rejectedEdit: [id ? `unique-id "${id}" is already used` : 'an interface needs a unique-id'] });
-            return false;
-        }
-        handleFieldChange(idx, 'unique-id', id);
-        return true;
-    };
 
     const handlePropertyAdd = (idx: number, value: unknown) => {
         const updated = [...interfaces];
         const newKey = `property-${Date.now()}`;
         updated[idx] = { ...updated[idx], [newKey]: value };
-        onUpdate(updated);
-    };
-
-    const handlePropertyDelete = (idx: number, key: string) => {
-        const updated = [...interfaces];
-        const copy = { ...updated[idx] };
-        delete copy[key];
-        updated[idx] = copy;
-        onUpdate(updated);
-    };
-
-    const handlePropertyKeyRename = (idx: number, oldKey: string, newKey: string) => {
-        if (oldKey === newKey || !newKey) return;
-        const updated = [...interfaces];
-        const copy = { ...updated[idx] };
-        const value = copy[oldKey];
-        delete copy[oldKey];
-        copy[newKey] = value;
-        updated[idx] = copy;
         onUpdate(updated);
     };
 
@@ -91,7 +57,6 @@ export function InterfaceList({ interfaces = [], onUpdate, readonly = false, tak
             {interfaces.length > 0 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginBottom: '6px' }}>
                     {interfaces.map((iface, idx) => {
-                        const extraProps = Object.entries(iface).filter(([k]) => k !== 'unique-id');
                         return (
                             <div key={idx} style={cardStyle}>
                                 <div
@@ -110,25 +75,16 @@ export function InterfaceList({ interfaces = [], onUpdate, readonly = false, tak
                                     <div style={cardBodyStyle}>
                                         <div style={rowStyle}>
                                             <span style={{ ...rowLabelStyle, color: 'var(--calm-fg)' }}>unique-id *</span>
-                                            <SyncedInput style={{ ...inputStyle, flex: 1, minWidth: 0 }} type="text" value={iface['unique-id']}
-                                                key={`${idx}-uid`}
-                                                // On blur: while it is typed, an ID can be one that another item has
-                                                onBlur={(e) => { if (!handleIdChange(idx, e.target.value)) e.target.value = iface['unique-id']; }}
-                                                readOnly={readonly} />
+                                            <IdField style={{ ...inputStyle, flex: 1, minWidth: 0 }} id={iface['unique-id']}
+                                                key={`${idx}-uid`} rename={idRename} readOnly={readonly} />
                                         </div>
 
-                                        {extraProps.map(([key, value]) => (
-                                            <PropertyRow
-                                                key={key}
-                                                propKey={key}
-                                                value={value}
-                                                readonly={readonly}
-                                                onKeyRename={(newKey) => handlePropertyKeyRename(idx, key, newKey)}
-                                                onValueChange={(val) => handleFieldChange(idx, key, val)}
-                                                onNestedChange={(obj) => handleFieldChange(idx, key, obj)}
-                                                onDelete={() => handlePropertyDelete(idx, key)}
-                                            />
-                                        ))}
+                                        <PropertyList
+                                            object={iface}
+                                            hidden="unique-id"
+                                            readonly={readonly}
+                                            onChange={(changed) => onUpdate(interfaces.map((other, i) => (i === idx ? changed as CalmInterface : other)))}
+                                        />
 
                                         {!readonly && (
                                             <AddField label="+ Add Property" onAdd={(value) => handlePropertyAdd(idx, value)} buttonStyle={addPropBtnStyle} />
@@ -148,62 +104,81 @@ export function InterfaceList({ interfaces = [], onUpdate, readonly = false, tak
     );
 }
 
+interface PropertyListProps {
+    object: Record<string, unknown>;
+    /** An entry that has a field of its own. */
+    hidden?: string;
+    readonly: boolean;
+    onChange: (object: Record<string, unknown>) => void;
+    depth?: number;
+}
+
+/** A row for each entry of an object. */
+function PropertyList({ object, hidden, readonly, onChange, depth = 0 }: PropertyListProps) {
+    const { rows, rename } = useRows(Object.keys(object).filter((name) => name !== hidden));
+
+    /** False when the name cannot be used. */
+    const handleRename = (from: string, to: string): boolean => {
+        const refusal = nameRefusal(to, object);
+        if (refusal) {
+            refuseEdit(refusal);
+            return false;
+        }
+        rename(from, to);
+        onChange(Object.fromEntries(Object.entries(object).map(([name, value]) => [name === from ? to : name, value])));
+        return true;
+    };
+
+    return rows.map(({ id, name }) => Object.prototype.hasOwnProperty.call(object, name) && (
+        <PropertyRow
+            key={id}
+            propKey={name}
+            value={object[name]}
+            readonly={readonly}
+            depth={depth}
+            onKeyRename={(to) => handleRename(name, to)}
+            onValueChange={(value) => onChange({ ...object, [name]: value })}
+            onDelete={() => {
+                const rest = { ...object };
+                delete rest[name];
+                onChange(rest);
+            }}
+        />
+    ));
+}
+
 interface PropertyRowProps {
     propKey: string;
     value: unknown;
     readonly: boolean;
-    onKeyRename: (newKey: string) => void;
+    onKeyRename: (name: string) => boolean;
     onValueChange: (value: unknown) => void;
-    onNestedChange: (obj: Record<string, unknown>) => void;
     onDelete: () => void;
-    depth?: number;
+    depth: number;
 }
 
-function PropertyRow({ propKey, value, readonly, onKeyRename, onValueChange, onNestedChange, onDelete, depth = 0 }: PropertyRowProps) {
+function PropertyRow({ propKey, value, readonly, onKeyRename, onValueChange, onDelete, depth }: PropertyRowProps) {
     const [expanded, setExpanded] = useState(true);
-    const isObject = typeof value === 'object' && value !== null && !Array.isArray(value);
-    const obj = isObject ? value as Record<string, unknown> : null;
+    const obj = typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
+    const renameOnBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+        if (e.target.value !== propKey && !onKeyRename(e.target.value)) e.target.value = propKey;
+    };
 
-    if (isObject && obj) {
-        const entries = Object.entries(obj);
+    if (obj) {
         return (
             <div style={{ marginBottom: '4px', marginLeft: depth > 0 ? '12px' : 0 }}>
                 <div style={{ ...rowStyle, marginBottom: '2px' }}>
                     <span style={nestedChevronStyle} onClick={() => setExpanded(!expanded)}>{expanded ? '▾' : '▸'}</span>
                     <SyncedInput style={{ ...inputStyle, flex: '0 0 80px', minWidth: 0, fontSize: '10px', fontWeight: 600 }}
-                        type="text" value={propKey} readOnly={readonly}
-                        onBlur={(e) => onKeyRename(e.target.value)} />
-                    <span style={{ fontSize: '9px', color: 'var(--calm-fg-muted)' }}>{`{${entries.length}}`}</span>
+                        type="text" value={propKey} readOnly={readonly} onBlur={renameOnBlur} />
+                    <span style={{ fontSize: '9px', color: 'var(--calm-fg-muted)' }}>{`{${Object.keys(obj).length}}`}</span>
                     {!readonly && <button onClick={onDelete} style={propDeleteBtnStyle}>&times;</button>}
                 </div>
                 {expanded && (
                     <div style={nestedContainerStyle}>
-                        {entries.map(([childKey, childVal]) => (
-                            <PropertyRow
-                                key={childKey}
-                                propKey={childKey}
-                                value={childVal}
-                                readonly={readonly}
-                                depth={depth + 1}
-                                onKeyRename={(newKey) => {
-                                    if (newKey === childKey || !newKey) return;
-                                    const updated = { ...obj };
-                                    const v = updated[childKey];
-                                    delete updated[childKey];
-                                    updated[newKey] = v;
-                                    onNestedChange(updated);
-                                }}
-                                onValueChange={(val) => onNestedChange({ ...obj, [childKey]: val })}
-                                onNestedChange={(nested) => onNestedChange({ ...obj, [childKey]: nested })}
-                                onDelete={() => {
-                                    const updated = { ...obj };
-                                    delete updated[childKey];
-                                    onNestedChange(updated);
-                                }}
-                            />
-                        ))}
+                        <PropertyList object={obj} readonly={readonly} depth={depth + 1} onChange={onValueChange} />
                         {!readonly && (
-                            <AddField label="+ Add" onAdd={(added) => onNestedChange({ ...obj, [`field-${Date.now()}`]: added })} buttonStyle={addPropBtnStyle} />
+                            <AddField label="+ Add" onAdd={(added) => onValueChange({ ...obj, [`field-${Date.now()}`]: added })} buttonStyle={addPropBtnStyle} />
                         )}
                     </div>
                 )}
@@ -214,8 +189,7 @@ function PropertyRow({ propKey, value, readonly, onKeyRename, onValueChange, onN
     return (
         <div style={{ ...rowStyle, marginLeft: depth > 0 ? '12px' : 0 }}>
             <SyncedInput style={{ ...inputStyle, flex: '0 0 80px', minWidth: 0, fontSize: '10px', fontWeight: 600 }}
-                type="text" value={propKey} readOnly={readonly}
-                onBlur={(e) => onKeyRename(e.target.value)} />
+                type="text" value={propKey} readOnly={readonly} onBlur={renameOnBlur} />
             <ValueField style={{ ...inputStyle, flex: 1, minWidth: 0, fontSize: '10px' }}
                 value={value} readOnly={readonly} onChange={onValueChange} />
             {!readonly && <button onClick={onDelete} style={propDeleteBtnStyle}>&times;</button>}

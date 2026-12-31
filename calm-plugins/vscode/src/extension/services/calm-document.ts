@@ -51,6 +51,7 @@ function hasCalmContent(text: string): boolean | undefined {
  */
 export function calmStatus(document: vscode.TextDocument): boolean | undefined {
     if (!document.uri.fsPath.endsWith('.json')) return false;
+    if (document.uri.fsPath.endsWith('.pattern.json')) return true;
     return matchesCalmGlobs(document) || hasCalmContent(document.getText());
 }
 

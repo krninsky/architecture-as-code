@@ -72,11 +72,15 @@ export type ExtToWebviewMessage =
           type: 'modelUpdated';
           json: string;
           source: 'file' | 'ai' | 'text-editor' | 'import';
+          readonly?: boolean;
       }
     | { type: 'hubLoading'; loading: boolean }
     | { type: 'patternsLoaded'; patterns: unknown[] }
     | { type: 'standardNodesLoaded'; nodes: unknown[] }
     | { type: 'packsLoaded'; packs: unknown[] }
+    | { type: 'insertNeighbors'; hits: unknown[] }
+    | { type: 'insertWorkspaceNode'; stub: { uniqueId: string; name: string; nodeType: string; description: string; definingPath: string } }
+    | { type: 'extractDiagramResult'; ok: boolean; relativePath?: string; error?: string }
     | {
           type: 'drillResult';
           json: string;
@@ -119,21 +123,28 @@ export type ExtToWebviewMessage =
 
 export type WebviewToExtMessage =
     | { type: 'ready' }
+    | { type: 'showJson' }
     | { type: 'canvasChanged'; json: string; base: string }
     | { type: 'showProblems' }
     | { type: 'saveDocument'; requestId: number }
     /** No element removes the highlight. */
     | { type: 'revealElement'; element?: ModelElement }
     | { type: 'requestSchemas'; requestId: string; patternRef?: string }
-    | { type: 'drillInto'; label: string; path: string; calmType: string }
+    | { type: 'drillInto'; label: string; path: string; calmType: string; focusNodeId?: string }
     | { type: 'drillUp'; index: number; filePath?: string; readonly?: boolean }
     | { type: 'requestGenerateSpec' }
     | { type: 'saveStandardNode'; filename: string; content: string }
-    | { type: 'exportDiagram'; format: 'svg' | 'png'; data: string }
+    | { type: 'exportDiagram'; format: 'svg' | 'png' | 'mermaid-mmd' | 'mermaid-md'; data: string }
+    | { type: 'copyMermaid'; text: string }
+    | { type: 'openMermaid'; text: string; markdown?: boolean }
     | { type: 'resolveDefinitionId'; nodeId: string; curie: string; hubId?: string; path?: string; variant?: string }
     | { type: 'requestImportSvg' }
     | { type: 'requestExportBundle' }
     | { type: 'requestImportBundle' }
+    | { type: 'requestExtractDiagram'; rootId: string; document: string }
+    | { type: 'writeExtractFile' }
+    | { type: 'openAdr'; ref: string }
+    | { type: 'adrPreviewResult'; ref: string; body: string }
     | { type: 'requestControlBrowse'; requestId: string }
     | { type: 'requestControlsForDomain'; requestId: string; domain: string }
     | {

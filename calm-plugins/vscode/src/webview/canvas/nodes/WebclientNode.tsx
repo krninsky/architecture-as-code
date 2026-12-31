@@ -4,6 +4,7 @@ import { isStandardNode, getNodeStyleOverride } from '../../utils/standard-node-
 import { onSurface, theme, blockBorder, readableTextOn } from '../theme-colors';
 import { ValidationBadge } from './ValidationBadge';
 import { NodeHandles } from './NodeHandles';
+import { ReferenceMark } from './ReferenceMark';
 
 export function WebclientNode({ id, data, selected }: NodeProps) {
     const isBlock = isStandardNode(data as Record<string, unknown>);
@@ -13,6 +14,7 @@ export function WebclientNode({ id, data, selected }: NodeProps) {
     return (
         <>
             <NodeHandles />
+            <ReferenceMark details={(data as { details?: unknown }).details} />
 
             <NodeResizer isVisible={selected} minWidth={40} minHeight={40} lineStyle={{ borderColor: theme.focus }} />
             <div style={{

@@ -39,11 +39,18 @@ describe('canvas feature registry', () => {
         expect(new Set(featureIds).size).toBe(featureIds.length);
         expect(new Set(actionIds).size).toBe(actionIds.length);
         expect(new Set(featureIds)).toEqual(new Set([
+            'align-selection',
+            'adr-preview',
             'appearance',
+            'diagram-filter',
+            'duplicate-node',
+            'extract-diagram',
             'export-pattern',
             'generate-spec',
             'import-export',
+            'metadata-editor',
             'patterns',
+            'relationship-draw',
             'standards-controls',
         ]));
     });

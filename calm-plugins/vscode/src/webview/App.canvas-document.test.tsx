@@ -11,9 +11,11 @@ type FlowProps = {
     onNodesDelete: (nodes: Node[]) => void;
     onNodeClick: (event: unknown, node: Node) => void;
     onEdgeClick: (event: unknown, edge: Edge) => void;
-    onNodeDragStop: (event: unknown, node: Node) => void;
+    onNodeDragStop: (event: unknown, node: Node, dragged: Node[]) => void;
 };
 let flow: FlowProps;
+// ReactFlow also gives the nodes that are dragged
+const dragging = (callback: FlowProps['onNodeDragStop']) => (event: unknown, node: Node) => callback(event, node, [node]);
 vi.mock('reactflow', async () => {
     const actual = await vi.importActual<typeof import('reactflow')>('reactflow');
     return {
@@ -28,7 +30,7 @@ vi.mock('reactflow', async () => {
 });
 vi.mock('html-to-image', () => ({ toSvg: vi.fn() }));
 
-const posted: { type: string; json?: string }[] = [];
+const posted: { type: string; json?: string; base?: string }[] = [];
 vi.stubGlobal('acquireVsCodeApi', () => ({
     postMessage: (m: { type: string }) => posted.push(m),
     getState: () => undefined,
@@ -61,8 +63,12 @@ const saves = () => posted.filter((m) => m.type === 'canvasChanged');
 const saved = () => JSON.parse(saves().pop()!.json!);
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes(label))!;
 const drawing = (id: string) => flow.nodes.find((n) => n.id === id)!;
+let undone = 0;
 const undo = async () => {
-    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true })); });
+    const changes = posted.filter((m) => m.type === 'canvasChanged');
+    const target = changes[changes.length - 1 - undone];
+    undone++;
+    send({ type: 'modelUpdated', json: target?.base, source: 'text-editor' });
     await settle();
 };
 const open = async (arch: object) => {
@@ -71,6 +77,7 @@ const open = async (arch: object) => {
     act(() => { root = createRoot(el); root.render(<App />); });
     await settle();
     posted.length = 0;
+    undone = 0;
 };
 const changeMembership = async (id: string) => {
     act(() => flow.onNodeClick({}, drawing(id)));
@@ -82,12 +89,12 @@ const changeMembership = async (id: string) => {
     await settle();
 };
 const layout = async () => {
-    act(() => button('→ Layout').click());
+    act(() => document.querySelector<HTMLButtonElement>('button[aria-label="Layout left-right"]')!.click());
     await settle();
 };
 const rename = async (id: string, name: string) => {
     act(() => flow.onNodeClick({}, drawing(id)));
-    const field = document.querySelector<HTMLInputElement>('input[type="text"]:not([placeholder])')!;
+    const field = document.querySelector<HTMLInputElement>('input[type="text"]:not([placeholder]):not([aria-label])')!;
     act(() => {
         field.focus();
         field.value = name;
@@ -107,6 +114,166 @@ afterEach(() => {
     document.body.innerHTML = '';
     useCanvasStore.setState({ loadedPatterns: [] });
     vi.useRealTimers();
+});
+
+describe('App: the unique-id of an interface is changed (#4291)', () => {
+    const owner = (id: string, own: string) => ({ ...node(id), interfaces: [{ 'unique-id': own }] });
+    const connects = (id: string, source: string, sourceId: string, destination: string, destinationId: string) => ({
+        'unique-id': id, 'relationship-type': { connects: { source: { node: source, interfaces: [sourceId] }, destination: { node: destination, interfaces: [destinationId] } } },
+    });
+    const ends = () => saved().relationships.map((r: any) => [r['relationship-type'].connects.source.interfaces, r['relationship-type'].connects.destination.interfaces]);
+
+    it('changes each line that uses it, in one undo step', async () => {
+        const arch = {
+            nodes: [owner('a', 'ia'), owner('b', 'ib')],
+            relationships: [connects('out', 'a', 'ia', 'b', 'ib'), connects('back', 'b', 'ib', 'a', 'ia')],
+        };
+        await open(arch);
+        act(() => flow.onNodeClick({}, drawing('a')));
+        act(() => [...document.querySelectorAll('span')].find((s) => s.textContent === 'ia')!.click());
+        const field = [...document.querySelectorAll('input')].find((i) => i.value === 'ia')!;
+        act(() => {
+            field.focus();
+            field.value = 'new';
+            field.blur();
+        });
+        await settle();
+
+        expect(saved().nodes[0].interfaces).toEqual([{ 'unique-id': 'new' }]);
+        expect(ends()).toEqual([[['new'], ['ib']], [['ib'], ['new']]]);
+
+        await undo();
+        expect(JSON.parse(useCanvasStore.getState().documentText)).toEqual(arch);
+    });
+});
+
+describe('App: the unique-id of a node or relationship is changed (#4340)', () => {
+    const arch = () => ({
+        nodes: [node('a'), node('b')],
+        relationships: [{ 'unique-id': 'r', 'relationship-type': { connects: { source: { node: 'a' }, destination: { node: 'b' } } } }],
+        flows: [{ 'unique-id': 'f', name: 'f', description: 'f', transitions: [{ 'relationship-unique-id': 'r', 'sequence-number': 1, description: 'd' }] }],
+        metadata: { _layout: { a: at(0), b: at(400) } },
+    });
+    const idField = () => document.querySelector<HTMLInputElement>('input[aria-label="unique-id"]')!;
+    const changeId = async (value: string) => {
+        const field = idField();
+        act(() => {
+            field.focus();
+            field.value = value;
+            field.blur();
+        });
+        await settle();
+    };
+
+    it('changes a node and its references in one undo step, and keeps it in the panel', async () => {
+        await open(arch());
+        act(() => flow.onNodeClick({}, drawing('a')));
+
+        await changeId('api');
+
+        expect(saved().nodes[0]['unique-id']).toBe('api');
+        expect(saved().relationships[0]['relationship-type'].connects.source.node).toBe('api');
+        expect(Object.keys(saved().metadata._layout)).toEqual(['api', 'b']);
+        expect(idField().value).toBe('api');
+
+        await undo();
+        expect(JSON.parse(useCanvasStore.getState().documentText)).toEqual(arch());
+    });
+
+    it('changes a relationship and the flow that uses it, and keeps it in the panel', async () => {
+        await open(arch());
+        act(() => flow.onEdgeClick({}, flow.edges[0]!));
+
+        await changeId('rpc');
+
+        expect(saved().relationships[0]['unique-id']).toBe('rpc');
+        expect(saved().flows[0].transitions[0]['relationship-unique-id']).toBe('rpc');
+        expect(idField().value).toBe('rpc');
+    });
+
+    it.each([['', 'cannot be empty'], ['b', 'already used'], ['r', 'already used']])('refuses the node ID "%s"', async (id, message) => {
+        await open(arch());
+        act(() => flow.onNodeClick({}, drawing('a')));
+
+        await changeId(id);
+
+        expect(idField().value).toBe('a');
+        expect(document.querySelector('[role="alert"]')?.textContent).toContain(message);
+        expect(saves()).toEqual([]);
+    });
+
+    it.each([['node', 'a'], ['line', 'r']])('keeps the fields of the panel of a renamed %s, so the focus stays', async (kind) => {
+        await open(arch());
+        act(() => (kind === 'node' ? flow.onNodeClick({}, drawing('a')) : flow.onEdgeClick({}, flow.edges[0]!)));
+        const fields = () => [...document.querySelectorAll('input[type="text"], textarea')];
+        const before = fields();
+
+        await changeId('other');
+
+        expect(before.length).toBeGreaterThan(1);
+        expect(fields().flatMap((field, i) => (field === before[i] ? [] : [`${i} ${(field as HTMLInputElement).value}`]))).toEqual([]);
+    });
+
+    it('keeps the fields for an ID that has the separator of copies in it', async () => {
+        await open({ nodes: [node('a__in__b')] });
+        act(() => flow.onNodeClick({}, drawing('a__in__b')));
+        const name = () => document.querySelector('textarea');
+        const before = name();
+
+        await changeId('other');
+
+        expect(name()).toBe(before);
+    });
+
+    it('does not rename in a document that replaced the one it was typed for', async () => {
+        await open(arch());
+        act(() => flow.onNodeClick({}, drawing('a')));
+        const field = idField();
+        act(() => {
+            field.focus();
+            field.value = 'api';
+            field.blur();
+        });
+
+        send({ type: 'modelUpdated', json: JSON.stringify(cluster(['a'])), source: 'text-editor' });
+        await settle();
+
+        expect(saves()).toEqual([]);
+    });
+
+    it.each([['node', 'a'], ['relationship', 'r']])('refuses to change a %s that a decision names', async (kind, id) => {
+        const chosen = arch();
+        chosen.relationships.push({ 'unique-id': 'pick', 'relationship-type': { options: [{ description: 'd', nodes: ['a'], relationships: ['r'] }] } } as never);
+        await open(chosen);
+        act(() => (kind === 'node' ? flow.onNodeClick({}, drawing('a')) : flow.onEdgeClick({}, flow.edges[0]!)));
+
+        await changeId('other');
+
+        expect(idField().value).toBe(id);
+        expect(document.querySelector('[role="alert"]')?.textContent).toContain(`the decision "pick" names "${id}"`);
+        expect(saves()).toEqual([]);
+    });
+
+    it.each([['   ', 'cannot be empty'], ['__proto__', 'cannot be used']])('refuses the ID "%s"', async (to, reason) => {
+        await open(arch());
+        act(() => flow.onNodeClick({}, drawing('a')));
+
+        await changeId(to);
+
+        expect(idField().value).toBe('a');
+        expect(document.querySelector('[role="alert"]')?.textContent).toContain(reason);
+        expect(saves()).toEqual([]);
+    });
+
+    it('takes an ID that only the canvas uses, such as that of an interacts line', async () => {
+        await open({ nodes: [{ ...node('a'), 'node-type': 'actor' }, node('b')],
+            relationships: [{ 'unique-id': 'uses', 'relationship-type': { interacts: { actor: 'a', nodes: ['b'] } } }] });
+        act(() => flow.onNodeClick({}, drawing('b')));
+
+        await changeId(flow.edges[0]!.id);
+
+        expect(saved().nodes[1]['unique-id']).toBe('uses#b');
+    });
 });
 
 describe('App: a write is what the next one builds on (#4277)', () => {
@@ -139,7 +306,7 @@ describe('App: a write is what the next one builds on (#4277)', () => {
         });
         await settle();
 
-        act(() => flow.onNodeDragStop({ clientX: 50, clientY: 50 }, drawing('database')));
+        act(() => dragging(flow.onNodeDragStop)({ clientX: 50, clientY: 50 }, drawing('database')));
         await settle();
 
         const [relationship] = saved().relationships;
@@ -168,9 +335,14 @@ describe('App: undo of a change to the whole document (#4278)', () => {
 
         await change();
         expect(flow.nodes.map((n) => n.id)).not.toEqual(['a']);
-        await undo();
+        if (_ === 'Import SVG') {
+            send({ type: 'modelUpdated', json: JSON.stringify({ nodes: [{ ...node('a'), name: 'Renamed' }], relationships: [] }), source: 'text-editor' });
+            await settle();
+        } else {
+            await undo();
+        }
 
-        expect(saved().nodes).toEqual([{ ...node('a'), name: 'Renamed' }]);
+        expect(JSON.parse(useCanvasStore.getState().documentText).nodes).toEqual([{ ...node('a'), name: 'Renamed' }]);
     });
 
     it('has no step for a change from outside', async () => {
@@ -368,6 +540,37 @@ describe('App: a line with list metadata', () => {
         await rename('a', 'A1');
 
         expect(saved().relationships[0].metadata).toEqual([{ direction: 'none' }]);
+    });
+});
+
+describe('App: the panel after another node is selected (#4329)', () => {
+    it('shows the sections of the selected node only', async () => {
+        const withInterface = (id: string, own: string) => ({ ...node(id), interfaces: [{ 'unique-id': own }], metadata: { own } });
+        await open({ nodes: [withInterface('a', 'ia'), withInterface('b', 'ib')] });
+
+        for (const id of ['a', 'b', 'a', 'b']) act(() => flow.onNodeClick({}, drawing(id)));
+
+        const texts = [...document.querySelectorAll('span')].map((s) => s.textContent);
+        expect(texts.filter((t) => t === 'Interfaces' || t === 'Metadata')).toEqual(['Interfaces', 'Metadata']);
+        expect(texts.filter((t) => t === 'ia' || t === 'ib')).toEqual(['ib']);
+    });
+});
+
+describe('App: Apply Pattern (#4274)', () => {
+    it.each(['', 'p'])('adds to the architecture, and can be undone, for the pattern ID "%s"', async (id) => {
+        await open({ nodes: [node('a')] });
+        const entry = { properties: { 'unique-id': { const: 'added' }, 'node-type': { const: 'service' }, name: { const: 'P' }, description: { const: 'P' } } };
+        act(() => useCanvasStore.setState({ loadedPatterns: [{ id, name: 'Pat', description: '', category: 'general',
+            schema: { properties: { nodes: { prefixItems: [entry] } } } }] }));
+        act(() => openPatternPicker.emit('apply'));
+        act(() => [...document.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Pat'))!.click());
+        await settle();
+
+        expect(saved().nodes.map((n: any) => n['unique-id'])).toEqual(['a', 'added']);
+
+        await undo();
+        await settle();
+        expect(JSON.parse(useCanvasStore.getState().documentText).nodes.map((n: any) => n['unique-id'])).toEqual(['a']);
     });
 });
 

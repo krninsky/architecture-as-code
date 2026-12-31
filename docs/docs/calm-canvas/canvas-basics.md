@@ -11,8 +11,9 @@ sidebar_label: Canvas basics
 | Part | Use |
 | --- | --- |
 | Toolbar | Layout, patterns, import, export, and the `⋮` menu |
+| **Canvas** / **JSON** | Switch the same tab. The switch is in the top-right corner of the canvas |
 | Model pane (left, top) | Search the nodes, relationships and flows of the file |
-| **Components** pane (left) | Drag nodes onto the canvas |
+| **Components** pane (left) | Drag nodes onto the canvas. Each pack has a **Relationships** section that you can close |
 | Canvas | The diagram, with zoom controls and a minimap |
 | **Properties** panel (right) | Edit the selected node or line |
 
@@ -20,7 +21,9 @@ You can change the size of the panes, and collapse the **Properties** panel. The
 
 ## Which files open
 
-The canvas opens a `.json` file when:
+A `*.calm.json`, `*.architecture.json`, or `*.pattern.json` file opens as the canvas in that tab. Use **JSON** in the top-right corner of the canvas, **JSON** in the editor title, or `Ctrl+Shift+V`, to see the text of the same file. A `.json` file that is CALM only by its content opens as JSON. **CALM: View in CALM Canvas** then opens the canvas for it.
+
+The canvas also opens a `.json` file when:
 
 - its path matches `calm.files.globs` (by default `*.calm.json` and `*.architecture.json`), or
 - its content is a CALM architecture.
@@ -36,32 +39,53 @@ you why.
 | Problem | What to do |
 |---|---|
 | Items with no `unique-id` | Select **Add IDs**. You can undo it. |
-| Duplicate `unique-id`s | Change them in the text editor. |
+| Duplicate `unique-id`s | Switch to **JSON** and change them there. |
+
+## Change an ID
+
+Select a node or a relationship and type in **ID** or **Edge ID**. For an interface, open it and type
+in **unique-id**. The canvas also changes the references to it in the file, such as relationships and
+flows. An ID that is in use is refused, and so is a change to a node or relationship that a decision
+(an `options` relationship) names. Container relationships have no line, so change their ID in
+the text editor.
+
+The names of controls, metadata fields and interface properties can be changed in the same way. The
+canvas refuses a name that is in use, or one that it uses itself, and says why.
 
 ## Move and arrange
 
 - Drag the background to move the view. Use the wheel or the controls to zoom.
 - Hold `Shift` and drag to select more than one item.
-- **↓ Layout** arranges the diagram from top to bottom. **→ Layout** arranges it from left to right.
+- The layout icons arrange the diagram. **Layout top-down** goes from top to bottom. **Layout left-right** goes from left to right. The view then fits the diagram. It also fits when you open a file or a detailed architecture, apply a pattern or import an SVG. **Arrange in grid** and the align icons sit in the same toolbar group, before the other actions.
 
 ## Edit
 
 | Action | How |
 | --- | --- |
-| Undo | `Ctrl+Z` / `Cmd+Z` |
+| Undo | `Ctrl+Z` / `Cmd+Z`. This undoes the last edit of the file. |
 | Redo | `Ctrl+Shift+Z` or `Ctrl+Y` / `Cmd+Shift+Z` |
 | Copy and paste a node | `Ctrl+C`, `Ctrl+V` / `Cmd+C`, `Cmd+V` |
 | Delete the selection | `Delete` or `Backspace` |
 | Remove everything | **Clear** in the toolbar, then confirm. You can undo it. |
+
+The delete keys work on the canvas, not while the focus is in the Properties panel.
 
 A value keeps its type when you edit it: a number stays a number, and you choose `true` or `false`
 from a list. The canvas shows `[list]`, `[object]` or `null` for a value that you can only change in
 the text editor. When you add a metadata field or an interface property, first choose its type:
 text, number or true/false.
 
+## Delete
+
+A delete also removes the references to what it deletes, and one Undo brings everything back. A line
+that used a deleted interface stays. If a flow step uses a node or relationship that you delete, the
+canvas first names the flows, and you choose **Delete** or **Cancel**. **Delete** removes those steps,
+and a flow with no step left. The canvas does not delete what a decision (an `options` relationship)
+names.
+
 ## Save
 
-A canvas change updates the file in the editor. To write it to disk, save as usual. `Ctrl+S` also works when the canvas has the focus.
+A canvas change updates the file in the editor. In a single-line field, `Enter` applies the value. To write it to disk, save as usual. `Ctrl+S` also works when the canvas has the focus.
 
 ## Layout and styles in the file
 

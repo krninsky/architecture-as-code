@@ -20,6 +20,8 @@ A [pattern](../core-concepts/patterns.md) is a JSON Schema that sets the shape o
 
 <CanvasDemo name="patterns" title="Demo: start from a pattern" />
 
+Open a `*.pattern.json` file to edit that pattern on the canvas.
+
 Select **⋮ → New from Pattern** and choose a pattern. The canvas replaces the architecture with the nodes, relationships and flows of the pattern.
 
 Replace each `[[PLACEHOLDER]]` value.
@@ -36,4 +38,4 @@ calm validate -p my.pattern.json -a my.architecture.json
 
 ## Make a pattern
 
-Select **⋮ → Export as Pattern** and give a name. The pattern goes into `patterns/`. It does not include colours or line styles.
+Select **⋮ → Export as Pattern** and give a name. The pattern goes into `patterns/`, in a file named after it. A long name is cut to the 255 bytes that a file name can have, and the pattern's title keeps the whole name. It does not include colours or line styles. If the file cannot be written, an error message says why.

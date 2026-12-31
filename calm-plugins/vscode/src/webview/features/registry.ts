@@ -1,10 +1,10 @@
 import type { CanvasFeatureCanvasView, CanvasFeatureDefinition, CanvasFeatureDropContext, CanvasFeatureId } from './types';
 import type { NodeTypes } from 'reactflow';
 
-// Vite expands this glob at build time; adding a feature folder needs no core import change.
-const featureModules = import.meta.glob<Record<string, CanvasFeatureDefinition>>('./**/feature.ts', {
+// Vite expands this glob at build time. A type argument makes the Vitest transform keep an old file list.
+const featureModules = import.meta.glob('./**/feature.ts', {
     eager: true,
-});
+}) as Record<string, Record<string, CanvasFeatureDefinition>>;
 
 export function validateFeatureDefinitions(
     definitions: readonly CanvasFeatureDefinition[],

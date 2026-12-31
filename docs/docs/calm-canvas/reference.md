@@ -11,6 +11,7 @@ sidebar_label: Settings and commands
 | Command | Action |
 | --- | --- |
 | **CALM: View in CALM Canvas** | Open the canvas |
+| **Insert on Canvas** | Insert a CALM Workspace node as a reference stub. Use the node context menu. |
 | **CALM: Connect to Hub** | Connect to CALM Hub |
 | **CALM: Disconnect from Hub** | Sign out of CALM Hub |
 | **CALM: Refresh from Hub** | Get Hub assets again |
@@ -22,7 +23,7 @@ sidebar_label: Settings and commands
 
 | Action | Windows and Linux | macOS |
 | --- | --- | --- |
-| Open the canvas | `Ctrl+Shift+K` | `Cmd+Shift+K` |
+| Switch canvas and JSON | `Ctrl+Shift+V`, or **JSON** in the top-right corner of the canvas | `Cmd+Shift+V`, or **JSON** in the top-right corner of the canvas |
 | Save | `Ctrl+S` | `Cmd+S` |
 | Undo | `Ctrl+Z` | `Cmd+Z` |
 | Redo | `Ctrl+Shift+Z` or `Ctrl+Y` | `Cmd+Shift+Z` |

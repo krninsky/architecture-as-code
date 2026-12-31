@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { StandardNodeDef } from '../../core/asset-types';
 import { useCanvasStore } from '../stores/canvas-store';
 import { instantiateFromPattern } from './pattern-instantiation';
+import { patternChoices } from '../transforms/pattern-graph';
 
 interface PatternEntry { id: string; name: string; description: string; category: string; schema: unknown }
 
@@ -15,6 +16,8 @@ interface PatternPickerProps {
 
 export function PatternPicker({ visible, mode = 'apply', patterns, onApply, onClose }: PatternPickerProps) {
     const [search, setSearch] = useState('');
+    const [pending, setPending] = useState<PatternEntry | null>(null);
+    const [choice, setChoice] = useState(0);
     if (!visible) return null;
 
     const filtered = patterns.filter((p) =>
@@ -29,15 +32,19 @@ export function PatternPicker({ visible, mode = 'apply', patterns, onApply, onCl
         categoryGroups.get(cat)!.push(p);
     }
 
-    const handleApply = (entry: PatternEntry) => {
+    const applySchema = (entry: PatternEntry, schema: unknown) => {
         const standardNodes = useCanvasStore.getState().standardNodes as StandardNodeDef[];
-        const arch = instantiateFromPattern(entry.schema, standardNodes, entry.id);
+        const arch = instantiateFromPattern(schema, standardNodes, entry.id);
         onApply(arch, entry.id);
         onClose();
     };
+    const handleApply = (entry: PatternEntry) => {
+        if (patternChoices(entry.schema).length > 0) { setPending(entry); return; }
+        applySchema(entry, entry.schema);
+    };
 
     return (
-        <div style={overlayStyle}>
+        <div style={overlayStyle} role="dialog" aria-label={mode === 'new' ? 'New from Pattern' : 'Apply Pattern'}>
             <div style={modalStyle}>
                 <div style={headerStyle}>
                     <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 600 }}>{mode === 'new' ? 'New from Pattern' : 'Apply Pattern'}</h3>
@@ -61,6 +68,27 @@ export function PatternPicker({ visible, mode = 'apply', patterns, onApply, onCl
                     {filtered.length === 0 && <div style={{ textAlign: 'center', color: 'var(--calm-fg-muted)', fontSize: '12px', padding: '40px' }}>No patterns found</div>}
                 </div>
             </div>
+            {pending && (
+                <div className="calm-dialog-overlay">
+                <div className="calm-dialog" role="dialog" aria-label="Pattern choices" onKeyDown={(e) => { if (e.key === 'Escape') setPending(null); }}>
+                    {patternChoices(pending.schema).map((group) => (
+                        <select className="calm-select" key={group.index} aria-label="Choice" value={choice} onChange={(e) => setChoice(Number(e.target.value))}>
+                            {group.labels.map((label, index) => <option key={label} value={index}>{label}</option>)}
+                        </select>
+                    ))}
+                    <div className="calm-dialog-actions">
+                    <button type="button" className="calm-btn calm-btn-primary" onClick={() => {
+                        const schema = JSON.parse(JSON.stringify(pending.schema));
+                        const items = schema.properties.nodes.prefixItems;
+                        for (const group of patternChoices(pending.schema)) items[group.index] = items[group.index].oneOf[choice];
+                        applySchema(pending, schema);
+                        setPending(null);
+                    }}>OK</button>
+                    <button type="button" className="calm-btn" onClick={() => setPending(null)}>Cancel</button>
+                    </div>
+                </div>
+                </div>
+            )}
         </div>
     );
 }

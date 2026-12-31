@@ -21,6 +21,7 @@ export default defineConfig({
             // touches a small, deterministic slice of the API.
             // fileURLToPath is required on Windows: URL.pathname is `/C:/...`.
             vscode: fileURLToPath(new URL('./src/test/__mocks__/vscode.ts', import.meta.url)),
+
         },
     },
 });

@@ -38,7 +38,7 @@ describe('calmStatus by content', () => {
 describe('isCalmDocument', () => {
     afterEach(() => vi.restoreAllMocks());
 
-    it.each(['/w/a.calm.json', '/w/deep/a.architecture.json'])('accepts %s by default', (fsPath) => {
+    it.each(['/w/a.calm.json', '/w/deep/a.architecture.json', '/w/sample.pattern.json'])('accepts %s by default', (fsPath) => {
         expect(isCalmDocument(textDocument(fsPath))).toBe(true);
     });
 

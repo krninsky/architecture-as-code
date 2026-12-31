@@ -10,9 +10,11 @@ type FlowProps = {
     onNodesChange: (changes: NodeChange[]) => void;
     onNodeClick: (event: unknown, node: Node) => void;
     onNodeDoubleClick: (event: unknown, node: Node) => void;
-    onNodeDragStop: (event: unknown, node: Node) => void;
+    onNodeDragStop: (event: unknown, node: Node, dragged: Node[]) => void;
 };
 let flow: FlowProps;
+// ReactFlow also gives the nodes that are dragged
+const dragging = (callback: FlowProps['onNodeDragStop']) => (event: unknown, node: Node) => callback(event, node, [node]);
 vi.mock('reactflow', async () => {
     const actual = await vi.importActual<typeof import('reactflow')>('reactflow');
     return {
@@ -27,7 +29,7 @@ vi.mock('reactflow', async () => {
 });
 vi.mock('html-to-image', () => ({ toSvg: vi.fn() }));
 
-const posted: { type: string; json?: string }[] = [];
+const posted: { type: string; json?: string; base?: string }[] = [];
 vi.stubGlobal('acquireVsCodeApi', () => ({
     postMessage: (m: { type: string }) => posted.push(m),
     getState: () => undefined,
@@ -48,7 +50,6 @@ const node = (id: string, owner: string) => ({
     description: id,
     interfaces: [{ 'unique-id': `${id}-public`, region: 'West', owner: 'Finance' }],
     controls: control(owner, `only-${owner}`),
-    details: { 'detailed-architecture': 'child.calm.json' },
 });
 const text = JSON.stringify({ nodes: [node('a', 'Alice'), node('b', 'Bob')] }, null, 2);
 
@@ -60,11 +61,13 @@ const saved = () => JSON.parse(saves().pop()!.json!);
 const types = () => posted.map((m) => m.type).filter((t) => ['canvasChanged', 'requestExportBundle', 'drillUp', 'drillInto', 'saveDocument'].includes(t));
 const select = (id: string) => act(() => flow.onNodeClick({}, flow.nodes.find((n) => n.id === id)!));
 const click = (label: string) => {
-    const match = [...document.querySelectorAll<HTMLElement>('button, span')].find((el) => el.textContent?.trim() === label);
+    const match = [...document.querySelectorAll<HTMLElement>('button, span')].find((el) => (el.getAttribute('aria-label') || el.textContent?.trim()) === label);
     if (!match) throw new Error(`No "${label}"`);
     act(() => match.click());
 };
-const inputWith = (value: string) => [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')]
+const inputWith = (value: string) => [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:not([aria-label="unique-id"]), textarea')]
+    .find((el) => el.value === value)!;
+const idWith = (value: string) => [...document.querySelectorAll<HTMLInputElement>('input[aria-label="unique-id"]')]
     .find((el) => el.value === value)!;
 /** Types without waiting, so that the write is still to come. */
 const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => act(() => {
@@ -108,10 +111,15 @@ describe('App: an edit that is not yet written', () => {
     });
 
     it('writes before it opens a detailed architecture (#4273)', () => {
-        select('a');
-        click('a-public');
+        const drillText = JSON.stringify({
+            nodes: [{ ...node('a', 'Alice'), details: { 'detailed-architecture': 'child.calm.json' } }, node('b', 'Bob')],
+        }, null, 2);
+        send({ type: 'modelUpdated', json: drillText, source: 'file' });
+        settle();
+        select('b');
+        click('b-public');
         type(inputWith('West'), 'North');
-        act(() => flow.onNodeDoubleClick({}, flow.nodes[0]));
+        act(() => flow.onNodeDoubleClick({}, flow.nodes.find((n) => n.id === 'a')!));
         settle();
 
         expect(types()).toEqual(['canvasChanged', 'drillInto']);
@@ -122,7 +130,7 @@ describe('App: an edit that is not yet written', () => {
         const name = inputWith('a');
         type(name, 'Revised');
         blur(name);
-        click('→ Layout');
+        click('Layout left-right');
         settle();
 
         expect(saved().nodes[0].name).toBe('Revised');
@@ -142,7 +150,7 @@ describe('App: an edit that is not yet written', () => {
     it('keeps the focus while an interface ID is typed (#4275)', () => {
         select('a');
         click('a-public');
-        const id = inputWith('a-public');
+        const id = idWith('a-public');
         type(id, 'a-publi');
         settle();
 
@@ -183,10 +191,12 @@ describe('App: an edit that is not yet written', () => {
         type(inputWith('West'), 'North');
         const field = document.activeElement as HTMLElement;
         blur(field);
-        act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true })); });
+        settle();
+        const edited = posted.filter((m) => m.type === 'canvasChanged').at(-1);
+        act(() => { window.dispatchEvent(new MessageEvent('message', { data: { type: 'modelUpdated', json: edited?.base, source: 'text-editor' } })); });
         settle();
 
-        expect(saved().nodes[0].interfaces[0].region).toBe('West');
+        expect(JSON.parse(useCanvasStore.getState().documentText).nodes[0].interfaces[0].region).toBe('West');
     });
 
     it('writes where a node is dragged to straight after a field is left', () => {
@@ -194,7 +204,7 @@ describe('App: an edit that is not yet written', () => {
         blur((() => { const name = inputWith('a'); act(() => name.focus()); return name; })());
         const moved = { x: 700, y: 500 };
         act(() => flow.onNodesChange([{ id: 'a', type: 'position', position: moved, dragging: false }]));
-        act(() => flow.onNodeDragStop({ clientX: 700, clientY: 500 }, { ...flow.nodes[0]!, position: moved }));
+        act(() => dragging(flow.onNodeDragStop)({ clientX: 700, clientY: 500 }, { ...flow.nodes[0]!, position: moved }));
         settle();
 
         expect(saved().metadata._layout.a).toMatchObject(moved);
@@ -204,7 +214,7 @@ describe('App: an edit that is not yet written', () => {
         send({ type: 'modelUpdated', json: text.replace('"name": "a"', '"name": "Outside"'), source: 'text-editor' });
         const before = flow.nodes[0];
 
-        click('→ Layout');
+        click('Layout left-right');
         act(() => { vi.advanceTimersByTime(0); });
 
         expect(flow.nodes[0]).not.toBe(before);
@@ -223,7 +233,7 @@ describe('App: an edit that is not yet written', () => {
 
     it.each([
         ['Clear', () => { act(() => document.querySelector<HTMLButtonElement>('[title="Clear the whole document"]')!.click()); click('Clear'); }],
-        ['Layout', () => click('→ Layout')],
+        ['Layout', () => click('Layout left-right')],
     ])('does not apply %s to a file that changed while it waited', async (_, choose) => {
         choose();
         send({ type: 'modelUpdated', json: text.replace('"name": "a"', '"name": "Outside"'), source: 'text-editor' });

@@ -10,7 +10,7 @@ import Screenshot from '@site/src/components/Screenshot';
 
 CALM Canvas is a visual editor for [CALM](../core-concepts/index.md) architectures in VS Code. You edit a diagram, and it changes the JSON file.
 
-<Screenshot name="problems" alt="CALM Canvas beside its JSON file, with one error in the Problems panel" />
+<Screenshot name="problems" alt="CALM Canvas with one error in the Problems panel" />
 
 ## What you can do
 
@@ -34,7 +34,8 @@ CALM Canvas is a visual editor for [CALM](../core-concepts/index.md) architectur
 The JSON file is your architecture. The canvas has no storage of its own.
 
 - A change on the canvas changes only the applicable parts of the file. Your formatting stays.
-- A change in the JSON editor shows on the canvas before you save.
+- A `*.calm.json`, `*.architecture.json`, or `*.pattern.json` file opens as the canvas in that tab. **JSON** and **Canvas** switch the same tab. On the canvas, the switch is in the top-right corner. The window does not split.
+- A change in the JSON editor shows on the canvas before you save. Undo is the undo of the file.
 - The files work with the other CALM tools, such as the [CALM CLI](../working-with-calm/cli.md) and CALM Hub.
 
 ## If you used CALM Tools

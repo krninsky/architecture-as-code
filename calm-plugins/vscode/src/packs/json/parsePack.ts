@@ -152,6 +152,30 @@ function parseRelationship(
 			rel.calmCoreVariant = variant as NonNullable<RelationshipTypeEntry['calmCoreVariant']>;
 		}
 	}
+	const lineStyle = value['line-style'];
+	if (lineStyle !== undefined) {
+		if (lineStyle === 'solid' || lineStyle === 'dashed' || lineStyle === 'dotted') rel.lineStyle = lineStyle;
+		else errors.push(`${path}.line-style is not a line style`);
+	}
+	const routing = value['routing'];
+	if (routing !== undefined) {
+		if (routing === 'bezier' || routing === 'smoothstep' || routing === 'straight') rel.routing = routing;
+		else errors.push(`${path}.routing is not a routing`);
+	}
+	const display = value['description-display'];
+	if (display !== undefined) {
+		if (display === 'tooltip' || display === 'label') rel.descriptionDisplay = display;
+		else errors.push(`${path}.description-display is not tooltip or label`);
+	}
+	for (const [key, field] of [['line-color', 'lineColor'], ['text-color', 'textColor']] as const) {
+		const color = value[key];
+		if (color === undefined) continue;
+		if (typeof color === 'string' && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(color)) {
+			rel[field] = color;
+		} else {
+			errors.push(`${path}.${key} is not a hex color`);
+		}
+	}
 	return rel;
 }
 

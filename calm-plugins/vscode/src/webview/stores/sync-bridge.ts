@@ -4,6 +4,7 @@ import type { ControlBrowseGroup } from '../../extension/services/control-asset-
 import type { ParsedRequirement } from '../../extension/services/requirement-parser';
 import type { LocalSchema } from '../../core/local-schema';
 import { postMessage } from '../vscode-api';
+import { commitField } from '../utils/commit-field';
 
 // --- Correlated request/response result shapes (mirror the discriminated
 // unions in messages.ts, minus the transport `type`/`requestId` fields). ---
@@ -23,7 +24,8 @@ export type SaveControlResult = { ok: true } | { ok: false; error: string };
 
 type ModelUpdateCallback = (
     json: string,
-    source: 'file' | 'ai' | 'text-editor' | 'import'
+    source: 'file' | 'ai' | 'text-editor' | 'import',
+    readonly?: boolean,
 ) => void;
 type PatternsLoadedCallback = (patterns: unknown[]) => void;
 type StandardNodesLoadedCallback = (nodes: unknown[]) => void;
@@ -105,6 +107,18 @@ export function setStandardNodesLoadedCallback(
 export function setPacksLoadedCallback(cb: PacksLoadedCallback): void {
     packsLoadedCallback = cb;
 }
+let extractResultCallback: ((result: { ok: boolean; relativePath?: string; error?: string }) => void) | undefined;
+export function setExtractResultCallback(cb: typeof extractResultCallback): void {
+    extractResultCallback = cb;
+}
+let insertNeighborsCallback: ((hits: unknown[]) => void) | undefined;
+export function setInsertNeighborsCallback(cb: (hits: unknown[]) => void): void {
+    insertNeighborsCallback = cb;
+}
+let insertWorkspaceNodeCallback: ((stub: { uniqueId: string; name: string; nodeType: string; description: string; definingPath: string }) => void) | undefined;
+export function setInsertWorkspaceNodeCallback(cb: typeof insertWorkspaceNodeCallback): void {
+    insertWorkspaceNodeCallback = cb;
+}
 export function setDrillResultCallback(cb: DrillResultCallback): void {
     drillResultCallback = cb;
 }
@@ -142,7 +156,7 @@ export function initBridge(): void {
             const msg = event.data;
             switch (msg.type) {
                 case 'modelUpdated':
-                    modelUpdateCallback?.(msg.json, msg.source);
+                    modelUpdateCallback?.(msg.json, msg.source, msg.readonly);
                     break;
                 case 'patternsLoaded':
                     patternsLoadedCallback?.(msg.patterns);
@@ -155,6 +169,18 @@ export function initBridge(): void {
                     break;
                 case 'packsLoaded':
                     packsLoadedCallback?.(msg.packs);
+                    break;
+                case 'insertNeighbors':
+                    insertNeighborsCallback?.(msg.hits);
+                    break;
+                case 'insertWorkspaceNode':
+                    insertWorkspaceNodeCallback?.(msg.stub);
+                    break;
+                case 'extractDiagramResult':
+                    extractResultCallback?.(msg);
+                    break;
+                case 'adrPreviewResult':
+                    window.dispatchEvent(new CustomEvent('calm-adr-preview', { detail: msg.body }));
                     break;
                 case 'drillResult':
                     drillResultCallback?.(
@@ -175,10 +201,7 @@ export function initBridge(): void {
                     useCanvasStore.getState().setProblems(msg.problems);
                     break;
                 case 'saveRequested': {
-                    // A field with focus gives its edit on blur
-                    const field = document.activeElement as HTMLElement | null;
-                    field?.blur();
-                    field?.focus();
+                    commitField(document.activeElement as HTMLElement | null);
                     saveRequestedCallback?.(msg.requestId);
                     break;
                 }
@@ -244,9 +267,10 @@ export function notifyCanvasChanged(json: string, base: string): void {
 export function notifyDrillInto(
     label: string,
     path: string,
-    calmType: string
+    calmType: string,
+    focusNodeId?: string,
 ): void {
-    postMessage({ type: 'drillInto', label, path, calmType });
+    postMessage({ type: 'drillInto', label, path, calmType, focusNodeId });
 }
 
 export function notifyDrillUp(

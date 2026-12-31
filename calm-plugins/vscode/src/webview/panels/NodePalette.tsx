@@ -1,8 +1,9 @@
 import React, { useState, useMemo, type ReactNode } from 'react';
-import { initAllPacks, getAllPacks, type PackDefinition, type NodeTypeEntry } from '@finos/calm-diagram/packs';
+import { initAllPacks, getAllPacks, type PackDefinition, type NodeTypeEntry, type RelationshipTypeEntry } from '@finos/calm-diagram/packs';
 import { useCanvasStore } from '../stores/canvas-store';
 import { buildPaletteDragPayload } from '../canvas/node-drop';
 import { getCanvasNodeIconMarkup } from '../canvas/nodes/CanvasNodeIcon';
+import { PackRelationships } from '../features/relationship-draw/RelationshipPalette';
 import { PaletteItem, Section } from './PalettePrimitives';
 
 initAllPacks();
@@ -10,9 +11,11 @@ initAllPacks();
 interface NodePaletteProps {
     /** Optional feature sections receive the core search term through the generic palette slot. */
     renderFeatureContent?: (searchQuery: string) => ReactNode;
+    enabledFeatures?: ReadonlySet<string>;
 }
 
-export function NodePalette({ renderFeatureContent }: NodePaletteProps) {
+export function NodePalette({ renderFeatureContent, enabledFeatures }: NodePaletteProps) {
+    const relationshipsEnabled = enabledFeatures?.has('relationship-draw') ?? false;
     const packRevision = useCanvasStore((s) => s.packRevision);
     const [searchQuery, setSearchQuery] = useState('');
     const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -29,7 +32,7 @@ export function NodePalette({ renderFeatureContent }: NodePaletteProps) {
             filtered = filtered.map((p) => ({
                 ...p,
                 nodes: p.nodes.filter((n) => !excludeSet.has(n.typeId)),
-            })).filter((p) => p.nodes.length > 0);
+            })).filter((p) => p.nodes.length > 0 || (p.relationships?.length ?? 0) > 0);
         }
         return filtered;
     }, [packRevision]);
@@ -46,8 +49,11 @@ export function NodePalette({ renderFeatureContent }: NodePaletteProps) {
         packs.map((p: PackDefinition) => ({
             ...p,
             nodes: p.nodes.filter((n: NodeTypeEntry) => matchesSearch(n.label, n.description)),
-        })).filter((p: PackDefinition) => p.nodes.length > 0),
-        [packs, lowerQuery] // eslint-disable-line
+            relationships: relationshipsEnabled
+                ? (p.relationships ?? []).filter((rel: RelationshipTypeEntry) => matchesSearch(rel.label, rel.description))
+                : [],
+        })).filter((p: PackDefinition) => p.nodes.length > 0 || (p.relationships?.length ?? 0) > 0),
+        [packs, lowerQuery, relationshipsEnabled] // eslint-disable-line
     );
 
     // A section is closed until a click opens it
@@ -114,6 +120,12 @@ export function NodePalette({ renderFeatureContent }: NodePaletteProps) {
                             title={node.description}
                         />
                     ))}
+                    <PackRelationships
+                        pack={pack}
+                        relationships={pack.relationships ?? []}
+                        collapsed={!isSearching && isCollapsed(`rel:${pack.id}`)}
+                        onToggle={() => toggleSection(`rel:${pack.id}`)}
+                    />
                 </Section>
             ))}
         </>

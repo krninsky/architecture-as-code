@@ -18,6 +18,8 @@ export interface CanvasFeatureRuntime {
     nodes: Node[];
     edges: Edge[];
     selectedNode: Node | null;
+    /** Keys the fields for the selected node. It stays the same when the node gets a new ID. */
+    selectedKey?: string;
     selectedEdge: Edge | null;
     expandControlKey: string | null;
     containerRef: RefObject<HTMLElement | null>;
@@ -50,6 +52,8 @@ export interface CanvasFeatureDropContext {
     nodes: Node[];
     edges: Edge[];
     setNodes: CanvasFeatureRuntime['setNodes'];
+    /** Adds a node that is dropped on the canvas, and writes it. It joins the node that it is dropped on. */
+    addNode: (node: Node) => void;
     setEdges: CanvasFeatureRuntime['setEdges'];
     getCurrentNodes: CanvasFeatureRuntime['getCurrentNodes'];
     enrichNodeControls: CanvasFeatureRuntime['enrichNodeControls'];
@@ -72,6 +76,8 @@ export interface CanvasToolbarAction {
     label: string | ((runtime: CanvasFeatureRuntime) => string);
     title?: string | ((runtime: CanvasFeatureRuntime) => string);
     className?: string;
+    /** When set, the toolbar shows this icon and uses `label` as the accessible name. */
+    icon?: string;
     execute?: (runtime: CanvasFeatureRuntime) => void;
     group: string;
     order: number;

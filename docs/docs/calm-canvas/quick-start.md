@@ -32,9 +32,9 @@ Make a small architecture: a user who calls a service.
 
 <Screenshot name="open-canvas" alt="The View in CALM Canvas link above an architecture file" />
 
-Select **View in CALM Canvas** at the top of the file. You can also use `Ctrl+Shift+K` (`Cmd+Shift+K` on macOS), the editor title button, or a context menu.
+A `*.calm.json`, `*.architecture.json`, or `*.pattern.json` file opens as the canvas. Use **JSON** in the top-right corner of the canvas, **JSON** in the editor title, or `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS), to see the text of the same file in the same tab.
 
-The canvas opens beside the file.
+The canvas opens in the file's tab. The window does not split.
 
 ## Add two nodes
 

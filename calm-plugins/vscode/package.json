@@ -21,10 +21,24 @@
   "activationEvents": [
     "workspaceContains:**/*.calm.json",
     "workspaceContains:**/*.architecture.json",
-    "onLanguage:json"
+    "workspaceContains:**/*.pattern.json",
+    "onLanguage:json",
+    "onCustomEditor:calm.canvas"
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "customEditors": [
+      {
+        "viewType": "calm.canvas",
+        "displayName": "CALM Canvas",
+        "priority": "default",
+        "selector": [
+          { "filenamePattern": "*.calm.json" },
+          { "filenamePattern": "*.architecture.json" },
+          { "filenamePattern": "*.pattern.json" }
+        ]
+      }
+    ],
     "commands": [
       {
         "command": "calm.openCanvas",
@@ -36,8 +50,38 @@
         }
       },
       {
+        "command": "calm.newFromTemplate",
+        "title": "New from Template",
+        "category": "CALM"
+      },
+      {
+        "command": "calm.findNeighbors",
+        "title": "Find Neighbors",
+        "category": "CALM"
+      },
+      {
+        "command": "calm.insertWorkspaceNode",
+        "title": "Insert on Canvas",
+        "category": "CALM"
+      },
+      {
         "command": "calm.saveDocument",
         "title": "Save CALM Document",
+        "category": "CALM"
+      },
+      {
+        "command": "calm.showJson",
+        "title": "JSON",
+        "category": "CALM"
+      },
+      {
+        "command": "calm.showCanvas",
+        "title": "Canvas",
+        "category": "CALM"
+      },
+      {
+        "command": "calm.toggleCanvasJson",
+        "title": "Toggle CALM Canvas and JSON",
         "category": "CALM"
       },
       {
@@ -72,16 +116,10 @@
     ],
     "keybindings": [
       {
-        "command": "calm.openCanvas",
-        "key": "ctrl+shift+k",
-        "mac": "cmd+shift+k",
-        "when": "resourcePath in calm.documentPaths"
-      },
-      {
-        "command": "calm.saveDocument",
-        "key": "ctrl+s",
-        "mac": "cmd+s",
-        "when": "activeWebviewPanelId == 'calmCanvas'"
+        "command": "calm.toggleCanvasJson",
+        "key": "ctrl+shift+v",
+        "mac": "cmd+shift+v",
+        "when": "resourcePath in calm.documentPaths || activeCustomEditorId == 'calm.canvas'"
       }
     ],
     "menus": {
@@ -89,12 +127,28 @@
         {
           "command": "calm.saveDocument",
           "when": "false"
+        },
+        {
+          "command": "calm.insertWorkspaceNode",
+          "when": "false"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "calm.insertWorkspaceNode",
+          "when": "view == calm.workspaceArchitectures && viewItem == workspaceNode",
+          "group": "navigation"
         }
       ],
       "editor/title": [
         {
-          "command": "calm.openCanvas",
-          "when": "resourcePath in calm.documentPaths",
+          "command": "calm.showJson",
+          "when": "activeCustomEditorId == 'calm.canvas'",
+          "group": "navigation"
+        },
+        {
+          "command": "calm.showCanvas",
+          "when": "resourcePath in calm.documentPaths && activeCustomEditorId != 'calm.canvas'",
           "group": "navigation"
         }
       ],
@@ -128,6 +182,11 @@
         }
       ]
     },
+    "views": {
+      "explorer": [
+        { "id": "calm.workspaceArchitectures", "name": "CALM Workspace" }
+      ]
+    },
     "configuration": {
       "title": "CALM Canvas",
       "properties": {
@@ -153,6 +212,18 @@
           "type": "string",
           "default": "",
           "markdownDescription": "Absolute path to an external folder containing shared `nodes/`, `standards/`, `patterns/`, `templates/`, and `extensions/` folders."
+        },
+        "calm.templates.folders": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "markdownDescription": "Workspace-relative folders of architecture JSON templates."
+        },
+        "calm.urlMapping": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "markdownDescription": "Workspace-relative path of `url-mapping.json`. Empty looks for `url-mapping.json` in the workspace root."
         },
         "calm.schemas.additionalFolders": {
           "type": "array",

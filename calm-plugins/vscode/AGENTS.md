@@ -36,8 +36,10 @@ src/
 
 `package.json` is the source of truth for the public surface:
 
-- Command: `calm.openCanvas` (**CALM: View in CALM Canvas**).
-- Command: `calm.saveDocument` (Ctrl+S or Cmd+S in the canvas). It saves the file that the canvas shows.
+- Command: `calm.openCanvas` (**CALM: View in CALM Canvas**). It opens the `calm.canvas` custom editor.
+- Commands: `calm.showJson`, `calm.showCanvas`, and `calm.toggleCanvasJson` (`Ctrl+Shift+V`). They switch the same tab. The canvas toolbar has a **Canvas** / **JSON** switch in the top-right corner.
+- Command: `calm.saveDocument`. It saves the file that the canvas shows.
+- Command: `calm.insertWorkspaceNode` (**Insert on Canvas**). The CALM Workspace node context menu inserts that node as a reference stub on the active canvas.
 - CALM documents: files that `calm.files.globs` matches, and other JSON files that
   `src/extension/services/calm-document.ts` identifies from their content.
 - Settings: `calm.files.globs`, `calm.externalAssetsPath`, `calm.packs.enabled`,
@@ -63,13 +65,14 @@ The editor title, context menus, keybinding, and CodeLens open the same canvas.
 - The canvas edits only a document in which each item has its own `unique-id` (`src/core/ids.ts`),
   so code that writes does not handle missing ones. `acceptEdit` refuses a write that breaks this.
   A new ID uses only `a-z`, `0-9` and `-`, and differs from each ID of the file.
-- `src/webview/stores/canvas-document.ts` holds the text of the document and the undo steps.
-  Replace the document with `changeDocument`, so that it is one undo step.
+- `src/webview/stores/canvas-document.ts` holds the text of the document. Undo and redo are the
+  `TextDocument` stack. The webview does not take `Ctrl+Z` or `Ctrl+Y`.
+  Replace the document with `changeDocument`, so that a canvas write is one `WorkspaceEdit`.
 - What the canvas writes must pass the schema. A containment relationship needs a
-  member, so `metadata._layout` records a new container that has none. `metadata` can be an object
+  member, so `metadata._layout` records a container that has none. `metadata` can be an object
   or a list: read and write tool keys with `src/webview/transforms/metadata-key.ts`. A container
-  that an edit empties is an ordinary node again, with no record. Add each new
-  canvas action to `src/webview/transforms/canvas-output-schema.test.ts`.
+  that an edit empties stays a container: only the **Container** checkbox makes it a plain node.
+  Add each new canvas action to `src/webview/transforms/canvas-output-schema.test.ts`.
 - `acceptEdit` (`src/webview/stores/schema-guard.ts`) refuses a canvas write that
   would make a valid document fail the schema. Call it for each new write path.
   It never blocks a document that already fails, or a VS Code save.
@@ -107,6 +110,63 @@ extension manifest. Feature code is compiled into the extension; configuration
 enables or disables registered IDs and does not load code dynamically. Keep VS
 Code API access in the extension host, use the typed message contract for host
 requests, and preserve the file/canvas synchronization guards.
+
+## Editing rules
+
+Keep these when you add or change a field or an edit. Prefer one rule in one place to a fix for each
+field. If a change needs special cases, look again at the cause.
+
+**What the user sees**
+
+- A field shows what the file has, not a display name from elsewhere. To leave it unchanged writes
+  nothing.
+- A field writes back the type of the value. A list, an object or `null` that has no fields of its
+  own is read-only, with a placeholder.
+- In a single-line field, Enter does what Ctrl+S does: it applies the value and the cursor stays.
+  Use `SyncedInput`, which also ignores Enter while an input method composes text.
+- Do not drop or change a value without telling the user. Refuse an edit that cannot be made: the
+  field goes back, and `refuseEdit` says why.
+
+**Renames**
+
+- A rename changes the name and the references to it, and nothing else. The entry keeps its place and
+  its text, and one undo reverts the whole rename.
+- A new `unique-id` goes through `renameId` (`src/webview/transforms/rename-id.ts`), which edits the
+  text of the file. The canvas is then drawn from the file. When the schema gets a new reference to a
+  node, interface or relationship, add it to `pathsOf`. Never write an ID that only the canvas uses,
+  such as that of a drawing or a line.
+- Refuse a name that is empty, in use, or one that the canvas uses itself (`nameRefusal`).
+- Refuse to rename what a decision (an `options` relationship) names: a decision records a choice
+  from a pattern, which fixes those names (`decisionNaming`).
+
+**Deletes**
+
+- A delete removes what the user picked and each reference to it, and nothing else. One undo reverts it.
+- Put the IDs that the user deletes in `pendingRemoval`: the write then removes the references to those
+  that leave the file (`src/webview/transforms/remove-references.ts`). Do not remove references for an
+  ID that leaves for another reason.
+- Ask before a delete removes what the canvas does not show, such as flow steps. Refuse to delete what
+  a decision names.
+
+**Drag and drop**
+
+- A canvas drag and a palette drop use one rule (`planDrop` in `src/webview/utils/drag-drop.ts`). The
+  outlines show the plan, and the drop applies it. Do not add a second rule for one kind of drag.
+- A drop changes a membership only as the outlines show. A node that a drop puts in a container is
+  wholly inside it, and the containers that hold it grow.
+
+**Focus and timing**
+
+- Delete and Backspace remove the selection, except from a text field or an element with the class
+  `nokey`, such as the Properties panel (`deletePicked` in `App.tsx`).
+- The canvas keys do nothing while a dialog is open. Give each dialog `role="dialog"` or
+  `role="alertdialog"`, which `dialogOpen` in `App.tsx` looks for.
+- An edit must not build again a field that has the focus or can get it next: the focus would leave
+  the panel, and the next Delete or Backspace would delete the element. Do not key a field or a row by
+  a name or an ID that the user can change: use `useRows`, or `panelKey` in `App.tsx`.
+- A change that waits for a write must not reach another document: use `changeAfterWrite`.
+- jsdom does not show each focus or timing fault. Check such a change in the built webview in a real
+  browser: make the edit, go on to type and press Backspace, then read the file.
 
 ## Development commands
 
