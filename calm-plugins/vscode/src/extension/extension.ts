@@ -23,7 +23,7 @@ import { ReferenceDefinitionProvider } from './services/reference-definition';
 import { CalmReferenceProvider } from './services/calm-references';
 import { WorkspaceArchitectureTree, WorkspaceNodeDrag } from './services/workspace-tree';
 import { listTemplates } from './services/template-scan';
-import { findNeighbors, neighborPickItems } from './services/workspace-scan';
+import { neighborPickItems, relativeDefiningPath } from './services/workspace-scan';
 import { ValidationDiagnostics } from './services/validation-diagnostics';
 
 let outputChannel: vscode.OutputChannel;
@@ -269,7 +269,7 @@ async function closeOtherEditorTabs(uri: vscode.Uri, keepCanvas: boolean): Promi
                 for (const uri of found) files.push({ path: uri.fsPath, text: Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8') });
             }
             return files;
-        }, () => vscode.window.activeTextEditor?.document.uri.fsPath),
+        }, () => activeCanvasSession()?.documentUri()?.fsPath ?? vscode.window.activeTextEditor?.document.uri.fsPath),
         dragAndDropController: new WorkspaceNodeDrag(),
     }));
     context.subscriptions.push(vscode.commands.registerCommand('calm.findNeighbors', async () => {
@@ -284,11 +284,13 @@ async function closeOtherEditorTabs(uri: vscode.Uri, keepCanvas: boolean): Promi
             const found = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, '**/*.{calm,architecture}.json'), '**/node_modules/**');
             for (const uri of found) files[uri.fsPath] = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
         }
-        const open = vscode.window.activeTextEditor?.document.uri.fsPath ?? '';
-        const hits = findNeighbors(focus.id, files, open);
+        const open = session.documentUri()?.fsPath ?? '';
         const picked = await vscode.window.showQuickPick(neighborPickItems(focus.id, files, open), { canPickMany: true });
         if (!picked) return;
-        session.postNeighborInsert(picked.map((item) => item.hit));
+        session.postNeighborInsert(picked.map((item) => ({
+            ...item.hit,
+            definingPath: relativeDefiningPath(open, item.hit.definingPath),
+        })));
     }));
 
     diagnostics = new ValidationDiagnostics(

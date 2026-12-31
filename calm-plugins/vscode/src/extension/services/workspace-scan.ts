@@ -2,9 +2,11 @@ export interface NeighborHit {
     file: string;
     nodeId: string;
     name: string;
+    description: string;
     nodeType: string;
     relationshipId: string;
     relationshipType: string;
+    relationship: Record<string, unknown>;
     definingPath: string;
 }
 
@@ -65,9 +67,11 @@ export function findNeighbors(focusId: string, files: Record<string, string>, op
                     file,
                     nodeId: id,
                     name: String(node.name ?? id),
+                    description: String(node.description ?? node.name ?? id),
                     nodeType: String(node['node-type'] ?? 'system'),
                     relationshipId: String(rel['unique-id'] ?? ''),
                     relationshipType: Object.keys((rel['relationship-type'] as object) ?? {})[0] ?? '',
+                    relationship: JSON.parse(JSON.stringify(rel)) as Record<string, unknown>,
                     definingPath: definingPath(file, id, files),
                 });
             }
@@ -78,6 +82,20 @@ export function findNeighbors(focusId: string, files: Record<string, string>, op
 
 export function neighborPickItems(focusId: string, files: Record<string, string>, openFile: string): Array<{ label: string; description: string; hit: NeighborHit }> {
     return findNeighbors(focusId, files, openFile).map((hit) => ({ label: hit.name, description: hit.file, hit }));
+}
+
+/** Path stored on the inserted reference: relative to the open file, or the URL. */
+export function relativeDefiningPath(openFile: string, definingPath: string): string {
+    if (!definingPath || /^https?:\/\//i.test(definingPath)) return definingPath;
+    const slash = Math.max(openFile.lastIndexOf('/'), openFile.lastIndexOf('\\'));
+    const dir = slash >= 0 ? openFile.slice(0, slash) : '';
+    if (!definingPath.startsWith('/') || !dir) return definingPath.replace(/\\/g, '/');
+    const from = dir.split('/');
+    const to = definingPath.split('/');
+    let i = 0;
+    while (i < from.length && i < to.length && from[i] === to[i]) i++;
+    const rel = [...from.slice(i).map(() => '..'), ...to.slice(i)].join('/');
+    return rel || definingPath;
 }
 
 export function findUsage(id: string, files: Record<string, string>, openFile: string): string[] {

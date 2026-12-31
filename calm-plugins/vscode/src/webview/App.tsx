@@ -204,6 +204,8 @@ function CanvasApp() {
     const [edges, setEdges, onEdgesChangeBase] = useEdgesState([]);
     const [initialized, setInitialized] = useState(() => !!getInitialCalmJson());
     const [selectedNode, setSelectedNode] = useState<Node | null>(null);
+    const selectedNodeRef = useRef<Node | null>(null);
+    useEffect(() => { selectedNodeRef.current = selectedNode; }, [selectedNode]);
     const [selectedEdge, setSelectedEdge] = useState<Edge | null>(null);
     const [containmentAsk, setContainmentAsk] = useState<{ nodes: Node[]; plan: DropPlan } | null>(null);
     const [duplicateAsk, setDuplicateAsk] = useState<{ sourceId: string; position: { x: number; y: number }; defaultName: string } | null>(null);
@@ -609,16 +611,17 @@ function CanvasApp() {
         setHubLoadingCallback((loading) => useCanvasStore.setState({ hubLoading: loading }));
         setStandardNodesLoadedCallback((n) => useCanvasStore.setState({ standardNodes: n }));
         setExtractResultCallback((result) => {
-            if (!result.ok || !result.relativePath || !selectedNode) return;
-            const next = applyExtractToParent(JSON.parse(doc.text || '{}'), selectedNode.id, result.relativePath);
+            const selected = selectedNodeRef.current;
+            if (!result.ok || !result.relativePath || !selected) return;
+            const next = applyExtractToParent(JSON.parse(doc.text || '{}'), selected.id, result.relativePath);
             if (!doc.changeDocument(JSON.stringify(next, null, 2), { check: true })) return;
             loadArchitecture(doc.text);
             postMessage({ type: 'writeExtractFile' });
         });
         setInsertNeighborsCallback((hits) => {
             let arch = JSON.parse(doc.text || '{}');
-            const focusId = selectedNode?.id ?? '';
-            for (const hit of hits as Array<{ nodeId: string; name: string; nodeType: string; relationshipId: string; definingPath: string }>) {
+            const focusId = selectedNodeRef.current?.id ?? '';
+            for (const hit of hits as Array<{ nodeId: string; name: string; description?: string; nodeType: string; relationshipId: string; relationship?: Record<string, unknown>; definingPath: string }>) {
                 arch = insertNeighbor(arch, { ...hit, focusId });
             }
             doc.changeDocument(JSON.stringify(arch, null, 2), { check: true });
