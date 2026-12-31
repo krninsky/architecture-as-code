@@ -61,7 +61,7 @@ const saved = () => JSON.parse(saves().pop()!.json!);
 const types = () => posted.map((m) => m.type).filter((t) => ['canvasChanged', 'requestExportBundle', 'drillUp', 'drillInto', 'saveDocument'].includes(t));
 const select = (id: string) => act(() => flow.onNodeClick({}, flow.nodes.find((n) => n.id === id)!));
 const click = (label: string) => {
-    const match = [...document.querySelectorAll<HTMLElement>('button, span')].find((el) => el.textContent?.trim() === label);
+    const match = [...document.querySelectorAll<HTMLElement>('button, span')].find((el) => (el.getAttribute('aria-label') || el.textContent?.trim()) === label);
     if (!match) throw new Error(`No "${label}"`);
     act(() => match.click());
 };
@@ -130,7 +130,7 @@ describe('App: an edit that is not yet written', () => {
         const name = inputWith('a');
         type(name, 'Revised');
         blur(name);
-        click('→ Layout');
+        click('Layout left-right');
         settle();
 
         expect(saved().nodes[0].name).toBe('Revised');
@@ -214,7 +214,7 @@ describe('App: an edit that is not yet written', () => {
         send({ type: 'modelUpdated', json: text.replace('"name": "a"', '"name": "Outside"'), source: 'text-editor' });
         const before = flow.nodes[0];
 
-        click('→ Layout');
+        click('Layout left-right');
         act(() => { vi.advanceTimersByTime(0); });
 
         expect(flow.nodes[0]).not.toBe(before);
@@ -233,7 +233,7 @@ describe('App: an edit that is not yet written', () => {
 
     it.each([
         ['Clear', () => { act(() => document.querySelector<HTMLButtonElement>('[title="Clear the whole document"]')!.click()); click('Clear'); }],
-        ['Layout', () => click('→ Layout')],
+        ['Layout', () => click('Layout left-right')],
     ])('does not apply %s to a file that changed while it waited', async (_, choose) => {
         choose();
         send({ type: 'modelUpdated', json: text.replace('"name": "a"', '"name": "Outside"'), source: 'text-editor' });

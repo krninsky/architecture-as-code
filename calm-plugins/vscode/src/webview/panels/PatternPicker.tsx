@@ -69,20 +69,24 @@ export function PatternPicker({ visible, mode = 'apply', patterns, onApply, onCl
                 </div>
             </div>
             {pending && (
-                <div role="dialog" aria-label="Pattern choices" onKeyDown={(e) => { if (e.key === 'Escape') setPending(null); }}>
+                <div className="calm-dialog-overlay">
+                <div className="calm-dialog" role="dialog" aria-label="Pattern choices" onKeyDown={(e) => { if (e.key === 'Escape') setPending(null); }}>
                     {patternChoices(pending.schema).map((group) => (
-                        <select key={group.index} aria-label="Choice" value={choice} onChange={(e) => setChoice(Number(e.target.value))}>
+                        <select className="calm-select" key={group.index} aria-label="Choice" value={choice} onChange={(e) => setChoice(Number(e.target.value))}>
                             {group.labels.map((label, index) => <option key={label} value={index}>{label}</option>)}
                         </select>
                     ))}
-                    <button type="button" onClick={() => {
+                    <div className="calm-dialog-actions">
+                    <button type="button" className="calm-btn calm-btn-primary" onClick={() => {
                         const schema = JSON.parse(JSON.stringify(pending.schema));
                         const items = schema.properties.nodes.prefixItems;
                         for (const group of patternChoices(pending.schema)) items[group.index] = items[group.index].oneOf[choice];
                         applySchema(pending, schema);
                         setPending(null);
                     }}>OK</button>
-                    <button type="button" onClick={() => setPending(null)}>Cancel</button>
+                    <button type="button" className="calm-btn" onClick={() => setPending(null)}>Cancel</button>
+                    </div>
+                </div>
                 </div>
             )}
         </div>

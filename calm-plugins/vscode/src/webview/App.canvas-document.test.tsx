@@ -89,7 +89,7 @@ const changeMembership = async (id: string) => {
     await settle();
 };
 const layout = async () => {
-    act(() => button('→ Layout').click());
+    act(() => document.querySelector<HTMLButtonElement>('button[aria-label="Layout left-right"]')!.click());
     await settle();
 };
 const rename = async (id: string, name: string) => {

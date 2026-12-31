@@ -139,6 +139,7 @@ import { ContainerField } from './panels/ContainerField';
 import { dropMarks, type DropMarks, type DropRefusal } from './utils/drop-marks';
 import { createPaletteNodeFromDrop, resolveFlowNodeType, CALM_NODE_TYPE_MIME, CALM_CONTROLS_ONLY_MIME } from './canvas/node-drop';
 import { CanvasToolbar } from './features/CanvasToolbar';
+import { ToolbarIcon } from './panels/ToolbarIcon';
 import { dispatchFeatureDrop, getEnabledFeatureDefinitions, getEnabledNodeTypes, notifyRelationshipsDeleted, resolveEnabledFeatures, transformCanvasView } from './features/registry';
 import type { CanvasFeatureDropContext } from './features/types';
 import { CanvasFeatureSlot } from './features/CanvasFeatureSlot';
@@ -1677,11 +1678,20 @@ function CanvasApp() {
             <div style={toolbarStyle}>
                 <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--calm-fg)', marginRight: '12px', flex: '0 0 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>CALM Canvas</span>
                 <div style={{ display: 'flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
-                    <button onClick={() => handleLayout('DOWN')} className="fid-toolbar-btn" title="Top-to-bottom layout">↓ Layout</button>
-                    <button onClick={() => handleLayout('RIGHT')} className="fid-toolbar-btn" title="Left-to-right layout">→ Layout</button>
-                    <button onClick={() => setGridAsk(true)} className="fid-toolbar-btn" title="Arrange container children in a grid">Arrange in grid</button>
+                    <div className="fid-toolbar-group" role="group" aria-label="Layout and alignment">
+                        <button onClick={() => handleLayout('DOWN')} className="fid-toolbar-btn fid-toolbar-btn--icon" title="Layout top-down" aria-label="Layout top-down"><ToolbarIcon name="layout-down" /></button>
+                        <button onClick={() => handleLayout('RIGHT')} className="fid-toolbar-btn fid-toolbar-btn--icon" title="Layout left-right" aria-label="Layout left-right"><ToolbarIcon name="layout-right" /></button>
+                        <button onClick={() => setGridAsk(true)} className="fid-toolbar-btn fid-toolbar-btn--icon" title="Arrange in grid" aria-label="Arrange in grid"><ToolbarIcon name="grid" /></button>
+                        <CanvasToolbar
+                            section="layout"
+                            enabledFeatures={enabledCanvasFeatures}
+                            state={{ readonlyMode: store.readonlyMode }}
+                            runtime={featureRuntime}
+                        />
+                    </div>
                     <span className="fid-toolbar-sep" />
                     <CanvasToolbar
+                        section="actions"
                         enabledFeatures={enabledCanvasFeatures}
                         state={{ readonlyMode: store.readonlyMode }}
                         runtime={featureRuntime}
@@ -1940,14 +1950,18 @@ function CanvasApp() {
             )}
 
             {gridAsk && (
-                <div role="dialog" aria-label="Grid columns" onKeyDown={(e) => { if (e.key === 'Escape') setGridAsk(false); }}>
-                    <label>Columns <input aria-label="Columns" value={gridColumns} onChange={(e) => setGridColumns(e.target.value)} /></label>
-                    <button type="button" onClick={() => {
+                <div className="calm-dialog-overlay">
+                <div className="calm-dialog" role="dialog" aria-label="Grid columns" onKeyDown={(e) => { if (e.key === 'Escape') setGridAsk(false); }}>
+                    <label>Columns <input className="calm-input" aria-label="Columns" value={gridColumns} onChange={(e) => setGridColumns(e.target.value)} /></label>
+                    <div className="calm-dialog-actions">
+                    <button type="button" className="calm-btn calm-btn-primary" onClick={() => {
                         const columns = Number(gridColumns);
                         setGridAsk(false);
                         arrangeContainerGrid(Number.isInteger(columns) && columns > 0 ? columns : undefined);
                     }}>Apply</button>
-                    <button type="button" onClick={() => setGridAsk(false)}>Cancel</button>
+                    <button type="button" className="calm-btn" onClick={() => setGridAsk(false)}>Cancel</button>
+                    </div>
+                </div>
                 </div>
             )}
 
@@ -1968,12 +1982,14 @@ function CanvasApp() {
             )}
 
             {containmentAsk && (
-                <div role="dialog" aria-label="Containment type" style={clearOverlayStyle}>
-                    <div style={{ background: 'var(--calm-bg)', padding: 16, border: '1px solid var(--calm-border)' }}>
+                <div role="dialog" aria-label="Containment type" className="calm-dialog-overlay" style={clearOverlayStyle}>
+                    <div className="calm-dialog">
                         <p>Nest with</p>
-                        <button type="button" onClick={() => finishContainmentAsk('composed-of')}>composed-of</button>
-                        <button type="button" onClick={() => finishContainmentAsk('deployed-in')}>deployed-in</button>
-                        <button type="button" onClick={() => finishContainmentAsk(null)}>Cancel</button>
+                        <div className="calm-dialog-actions">
+                        <button type="button" className="calm-btn" onClick={() => finishContainmentAsk('composed-of')}>composed-of</button>
+                        <button type="button" className="calm-btn" onClick={() => finishContainmentAsk('deployed-in')}>deployed-in</button>
+                        <button type="button" className="calm-btn" onClick={() => finishContainmentAsk(null)}>Cancel</button>
+                        </div>
                     </div>
                 </div>
             )}

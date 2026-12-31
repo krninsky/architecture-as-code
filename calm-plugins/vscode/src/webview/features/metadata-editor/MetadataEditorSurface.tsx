@@ -15,7 +15,7 @@ export function MetadataEditorSurface({ runtime }: { runtime: CanvasFeatureRunti
         : {};
     return (
         <div style={{ padding: '0 12px 12px' }}>
-            <button type="button" onClick={() => setOpen(true)}>Edit metadata</button>
+            <button type="button" className="calm-btn" onClick={() => setOpen(true)}>Edit metadata</button>
             {fields.length > 0 && <pre>{JSON.stringify(preview, null, 2)}</pre>}
             {open && <MetadataDialog runtime={runtime} onClose={() => setOpen(false)} />}
         </div>

@@ -50,8 +50,8 @@ describe('App: align selection', () => {
             { id: 'c', type: 'select', selected: true },
         ]));
         expect(flow.nodes.filter((n) => n.selected).map((n) => n.id)).toEqual(['a', 'b', 'c']);
-        expect([...document.querySelectorAll('button')].map((b) => b.textContent)).toContain('Align left');
-        act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Align left')!.click());
+        expect([...document.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toContain('Align left');
+        act(() => document.querySelector<HTMLButtonElement>('button[aria-label="Align left"]')!.click());
         act(() => vi.runAllTimers());
         expect(flow.nodes.map((n) => n.position.x)).toEqual([10, 10, 10]);
         const changes = posted.filter((m) => m.type === 'canvasChanged');

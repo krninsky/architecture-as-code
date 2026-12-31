@@ -43,6 +43,7 @@ export const alignSelectionFeature: CanvasFeatureDefinition = {
     toolbarActions: actions.map(([action, label, order]) => ({
         id: `align-${action}`,
         label,
+        icon: action,
         group: 'layout',
         order,
         visibleWhen: (runtime) => selected(runtime).length >= 2 && (action.startsWith('distribute') ? selected(runtime).length >= 3 : true),

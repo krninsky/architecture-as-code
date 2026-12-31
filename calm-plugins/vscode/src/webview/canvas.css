@@ -212,11 +212,179 @@ body {
     border: 1px solid var(--vscode-editorError-foreground, #f14c4c);
 }
 
+.fid-toolbar-btn--icon {
+    padding: 3px 5px;
+}
+
+.fid-toolbar-btn:focus-visible,
+.calm-btn:focus-visible,
+.calm-input:focus-visible,
+.calm-select:focus-visible,
+.calm-palette-btn:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder, var(--calm-focus));
+    outline-offset: 1px;
+}
+
+.fid-toolbar-btn:disabled,
+.calm-btn:disabled,
+.calm-palette-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.fid-toolbar-group {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
 .fid-toolbar-sep {
     width: 1px;
     height: 18px;
-    background: var(--calm-border-heavy);
-    margin: 0 4px;
+    background: var(--vscode-contrastBorder, var(--calm-border-heavy));
+    margin: 0 6px;
+}
+
+.calm-btn {
+    font-size: 12px;
+    padding: 4px 10px;
+    cursor: pointer;
+    color: var(--vscode-button-secondaryForeground, var(--calm-fg));
+    background: var(--vscode-button-secondaryBackground, var(--calm-bg-secondary));
+    border: 1px solid var(--vscode-contrastBorder, var(--calm-border-input));
+    border-radius: 2px;
+}
+
+.calm-btn:hover:not(:disabled) {
+    background: var(--vscode-button-secondaryHoverBackground, var(--calm-hover));
+}
+
+.calm-btn-primary {
+    color: var(--vscode-button-foreground, var(--calm-btn-fg));
+    background: var(--vscode-button-background, var(--calm-btn-bg));
+    border-color: var(--vscode-contrastBorder, transparent);
+}
+
+.calm-btn-primary:hover:not(:disabled) {
+    background: var(--vscode-button-hoverBackground, var(--calm-btn-bg));
+}
+
+.calm-btn-compact {
+    padding: 0 4px;
+    font-size: 10px;
+}
+
+.calm-input,
+.calm-select {
+    box-sizing: border-box;
+    padding: 3px 6px;
+    font-size: 12px;
+    color: var(--vscode-input-foreground, var(--calm-fg));
+    background: var(--vscode-input-background, var(--calm-bg-input));
+    border: 1px solid var(--vscode-input-border, var(--vscode-contrastBorder, var(--calm-border-input)));
+    border-radius: 2px;
+}
+
+.calm-select {
+    color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground, var(--calm-fg)));
+    background: var(--vscode-dropdown-background, var(--vscode-input-background, var(--calm-bg-input)));
+    border-color: var(--vscode-dropdown-border, var(--vscode-input-border, var(--calm-border-input)));
+}
+
+.calm-palette-btn {
+    display: block;
+    width: 100%;
+    text-align: left;
+    margin: 2px 0;
+    padding: 3px 6px;
+    cursor: pointer;
+    color: var(--calm-fg);
+    background: var(--calm-bg-secondary);
+    border: 1px solid var(--vscode-contrastBorder, var(--calm-border));
+    border-left: 3px solid var(--calm-border-heavy);
+    border-radius: 2px;
+}
+
+.calm-palette-btn[aria-pressed="true"] {
+    background: var(--vscode-list-activeSelectionBackground, var(--calm-hover));
+    color: var(--vscode-list-activeSelectionForeground, var(--calm-fg));
+}
+
+.calm-filter {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 5;
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    padding: 6px;
+    color: var(--calm-fg);
+    background: var(--calm-bg-widget);
+    border: 1px solid var(--vscode-contrastBorder, var(--calm-border-heavy));
+    border-radius: 2px;
+}
+
+.calm-adr {
+    padding: 12px;
+    color: var(--calm-fg);
+}
+
+.calm-adr-row {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    margin-top: 6px;
+}
+
+.calm-adr-row .calm-input {
+    flex: 1;
+    min-width: 0;
+}
+
+.calm-dialog-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--calm-overlay);
+}
+
+.calm-dialog {
+    min-width: 240px;
+    max-width: 90vw;
+    padding: 16px;
+    color: var(--calm-fg);
+    background: var(--vscode-editorWidget-background, var(--calm-bg));
+    border: 1px solid var(--vscode-contrastBorder, var(--calm-border-heavy));
+    border-radius: 4px;
+    box-shadow: 0 8px 24px var(--calm-shadow);
+}
+
+.calm-dialog label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 8px;
+    font-size: 12px;
+}
+
+.calm-dialog label:has(> input[type="checkbox"]) {
+    flex-direction: row;
+    align-items: center;
+}
+
+.calm-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.calm-dialog input[type="checkbox"] {
+    accent-color: var(--vscode-focusBorder, var(--calm-focus));
 }
 
 /* ── Node resize handles — centered on corners/edges, visible in dark theme ── */

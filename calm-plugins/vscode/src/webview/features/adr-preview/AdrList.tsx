@@ -21,20 +21,20 @@ export function AdrList({ runtime }: { runtime: CanvasFeatureRuntime }) {
         runtime.changeDocument(runtime.editedDocument(arch));
     };
     return (
-        <div aria-label="ADRs" style={{ padding: 12 }}>
+        <div className="calm-adr" aria-label="ADRs">
             <strong>ADRs</strong>
             {adrs.map((adr, index) => (
-                <div key={`${adr}-${index}`}>
+                <div className="calm-adr-row" key={`${adr}-${index}`}>
                     {runtime.readonlyMode ? <span>{adr}</span> : (
-                        <input aria-label={`ADR ${index}`} defaultValue={adr} onBlur={(e) => {
+                        <input className="calm-input" aria-label={`ADR ${index}`} defaultValue={adr} onBlur={(e) => {
                             const value = e.target.value.trim();
                             if (!value || (value !== adr && adrs.includes(value))) { e.target.value = adr; return; }
                             write(adrs.map((item, at) => at === index ? value : item));
                         }} />
                     )}
-                    <button type="button" onClick={() => runtime.postMessage({ type: 'openAdr', ref: adr })}>View</button>
-                    {!runtime.readonlyMode && <button type="button" onClick={() => write(adrs.filter((_, at) => at !== index))}>Remove</button>}
-                    {!runtime.readonlyMode && index > 0 && <button type="button" onClick={() => {
+                    <button type="button" className="calm-btn" onClick={() => runtime.postMessage({ type: 'openAdr', ref: adr })}>View</button>
+                    {!runtime.readonlyMode && <button type="button" className="calm-btn" onClick={() => write(adrs.filter((_, at) => at !== index))}>Remove</button>}
+                    {!runtime.readonlyMode && index > 0 && <button type="button" className="calm-btn" onClick={() => {
                         const next = [...adrs];
                         [next[index - 1], next[index]] = [next[index]!, next[index - 1]!];
                         write(next);
@@ -43,25 +43,27 @@ export function AdrList({ runtime }: { runtime: CanvasFeatureRuntime }) {
             ))}
             {!runtime.readonlyMode && (
                 <>
-                    <input aria-label="New ADR" value={draft} onChange={(e) => setDraft(e.target.value)} />
-                    <button type="button" onClick={() => {
+                    <div className="calm-adr-row">
+                    <input className="calm-input" aria-label="New ADR" value={draft} onChange={(e) => setDraft(e.target.value)} />
+                    <button type="button" className="calm-btn calm-btn-primary" onClick={() => {
                         const value = draft.trim();
                         if (!value || adrs.includes(value)) return;
                         write([...adrs, value]);
                         setDraft('');
                     }}>Add</button>
+                    </div>
                 </>
             )}
             {preview && (
-                <div data-adr-backdrop="" onClick={(e) => e.stopPropagation()}>
-                <div role="dialog" aria-label="ADR preview" onKeyDown={(e) => { if (e.key === 'Escape') setPreview(null); }}>
+                <div className="calm-dialog-overlay" data-adr-backdrop="" onClick={(e) => e.stopPropagation()}>
+                <div className="calm-dialog" role="dialog" aria-label="ADR preview" onKeyDown={(e) => { if (e.key === 'Escape') setPreview(null); }}>
                     {renderSafeMarkdown(preview).map((node, index) => {
                         if (node.kind === 'table') return <table key={index}><tbody>{node.rows.map((row, r) => <tr key={r}>{row.map((cell) => <td key={cell}>{cell}</td>)}</tr>)}</tbody></table>;
                         if (node.kind === 'heading') return <h3 key={index}>{node.text}</h3>;
                         if (node.kind === 'list') return <ul key={index}>{node.items.map((item) => <li key={item}>{item}</li>)}</ul>;
                         return <p key={index}>{node.kind === 'text' ? node.text : node.text}</p>;
                     })}
-                    <button type="button" onClick={() => setPreview(null)}>Close</button>
+                    <button type="button" className="calm-btn" onClick={() => setPreview(null)}>Close</button>
                 </div>
                 </div>
             )}

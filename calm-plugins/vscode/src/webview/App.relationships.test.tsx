@@ -270,7 +270,7 @@ describe('App: change the type of a line', () => {
 
 describe('App: review cases', () => {
     const layout = () => run(() =>
-        [...document.querySelectorAll('button')].find((b) => b.textContent!.includes('Layout'))!.click());
+        document.querySelector<HTMLButtonElement>('button[aria-label="Layout left-right"]')!.click());
 
     it('keeps the copied fields after Layout', () => {
         open({ nodes, relationships: [interacts('r', 'user', ['web', 'api'], { 'x-owner': 'me' })] });

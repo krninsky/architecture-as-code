@@ -41,7 +41,7 @@ const fromHost = (data: object) => act(() => {
     vi.runAllTimers();
 });
 const press = (text: string) => act(() => {
-    const button = [...document.querySelectorAll<HTMLElement>('button, a, span')].find((e) => e.textContent?.trim() === text)!;
+    const button = [...document.querySelectorAll<HTMLElement>('button, a, span')].find((e) => (e.getAttribute('aria-label') || e.textContent?.trim()) === text)!;
     button.click();
     vi.runAllTimers();
 });
@@ -67,7 +67,7 @@ afterEach(() => {
 });
 
 describe('App: the view fits the diagram (#4348)', () => {
-    it.each(['↓ Layout', '→ Layout'])('after %s', (button) => {
+    it.each(['Layout top-down', 'Layout left-right'])('after %s', (button) => {
         press(button);
 
         expect(fitView).toHaveBeenCalledOnce();

@@ -26,7 +26,7 @@ export function MetadataDialog({ runtime, onClose }: { runtime: CanvasFeatureRun
     const renderField = (field: MetadataField, value: unknown, onChange: (next: unknown) => void) => {
         if (field.kind === 'enum') {
             return (
-                <select aria-label={field.path} value={String(value ?? '')} disabled={readOnly} onChange={(e) => onChange(e.target.value)}>
+                <select className="calm-select" aria-label={field.path} value={String(value ?? '')} disabled={readOnly} onChange={(e) => onChange(e.target.value)}>
                     {(field.enumValues ?? []).map((item) => <option key={item} value={item}>{item}</option>)}
                 </select>
             );
@@ -37,15 +37,15 @@ export function MetadataDialog({ runtime, onClose }: { runtime: CanvasFeatureRun
                 <div>
                     {items.map((item, index) => (
                         <div key={index}>
-                            <input aria-label={`${field.path}-${index}`} value={String(item ?? '')} disabled={readOnly} onChange={(e) => {
+                            <input className="calm-input" aria-label={`${field.path}-${index}`} value={String(item ?? '')} disabled={readOnly} onChange={(e) => {
                                 const next = [...items];
                                 next[index] = e.target.value;
                                 onChange(next);
                             }} />
-                            <button type="button" disabled={readOnly} onClick={() => onChange(items.filter((_, i) => i !== index))}>Remove</button>
+                            <button type="button" className="calm-btn" disabled={readOnly} onClick={() => onChange(items.filter((_, i) => i !== index))}>Remove</button>
                         </div>
                     ))}
-                    <button type="button" disabled={readOnly} onClick={() => onChange([...items, emptyItem(field.itemSchema)])}>Add</button>
+                    <button type="button" className="calm-btn" disabled={readOnly} onClick={() => onChange([...items, emptyItem(field.itemSchema)])}>Add</button>
                 </div>
             );
         }
@@ -59,7 +59,7 @@ export function MetadataDialog({ runtime, onClose }: { runtime: CanvasFeatureRun
                 </div>
             );
         }
-        return <input aria-label={field.path} value={String(value ?? '')} disabled={readOnly} onChange={(e) => onChange(e.target.value)} />;
+        return <input className="calm-input" aria-label={field.path} value={String(value ?? '')} disabled={readOnly} onChange={(e) => onChange(e.target.value)} />;
     };
 
     const save = () => {
@@ -71,14 +71,18 @@ export function MetadataDialog({ runtime, onClose }: { runtime: CanvasFeatureRun
     };
 
     return (
-        <div role="dialog" aria-label="Metadata" onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
+        <div className="calm-dialog-overlay">
+        <div className="calm-dialog" role="dialog" aria-label="Metadata" onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
             {!schema && <p>The schema does not describe metadata.</p>}
             {fields.map((field) => (
                 <label key={field.path}>{field.path}{renderField(field, draft[field.path], (next) => setPath(field.path, next))}</label>
             ))}
             <pre>{JSON.stringify(Object.fromEntries(fields.map((field) => [field.path, draft[field.path]])), null, 2)}</pre>
-            <button type="button" onClick={save} disabled={readOnly}>Save</button>
-            <button type="button" onClick={onClose}>Cancel</button>
+            <div className="calm-dialog-actions">
+            <button type="button" className="calm-btn calm-btn-primary" onClick={save} disabled={readOnly}>Save</button>
+            <button type="button" className="calm-btn" onClick={onClose}>Cancel</button>
+            </div>
+        </div>
         </div>
     );
 }

@@ -21,9 +21,11 @@ export function RelationshipPalette({ runtime }: { runtime: CanvasFeatureRuntime
                         <button
                             key={rel.typeId}
                             type="button"
+                            className="calm-palette-btn"
+                            aria-pressed={selected === rel.typeId}
                             disabled={readonly}
                             onClick={() => useCanvasStore.getState().setDrawRelationshipTypeId(rel.typeId)}
-                            style={{ display: 'block', width: '100%', textAlign: 'left', borderLeft: `3px solid ${pack.color.stroke}` }}
+                            style={{ borderLeftColor: pack.color.stroke }}
                         >
                             {rel.label}
                         </button>

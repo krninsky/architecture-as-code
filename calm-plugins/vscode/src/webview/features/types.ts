@@ -76,6 +76,8 @@ export interface CanvasToolbarAction {
     label: string | ((runtime: CanvasFeatureRuntime) => string);
     title?: string | ((runtime: CanvasFeatureRuntime) => string);
     className?: string;
+    /** When set, the toolbar shows this icon and uses `label` as the accessible name. */
+    icon?: string;
     execute?: (runtime: CanvasFeatureRuntime) => void;
     group: string;
     order: number;

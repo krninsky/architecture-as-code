@@ -43,7 +43,7 @@ describe('App: container grid undo', () => {
     it('writes a square grid and one undo restores the previous layout', () => {
         act(() => flow.onNodeClick?.({}, flow.nodes.find((n) => n.id === 'box')!));
         const before = flow.nodes.find((n) => n.id === 'a')!.position;
-        act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Arrange in grid')!.click());
+        act(() => [...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Arrange in grid')!.click());
         act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Apply')!.click());
         act(() => vi.runAllTimers());
         expect(posted.map((m) => m.type)).toContain('canvasChanged');
@@ -59,10 +59,10 @@ describe('App: container grid undo', () => {
 
     it('uses two columns when the popover sets them, and cancel writes nothing', () => {
         act(() => flow.onNodeClick?.({}, flow.nodes.find((n) => n.id === 'box')!));
-        act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Arrange in grid')!.click());
+        act(() => [...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Arrange in grid')!.click());
         act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!.click());
         expect(posted.filter((m) => m.type === 'canvasChanged')).toHaveLength(0);
-        act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Arrange in grid')!.click());
+        act(() => [...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Arrange in grid')!.click());
         const input = document.querySelector('input[aria-label="Columns"]') as HTMLInputElement;
         act(() => {
             const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
